@@ -1,0 +1,62 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cpSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { ROOT, tempDir } from './helpers.mjs';
+
+/** Temp copy of what a version bump touches and needs, safe to mutate. node_modules is linked for esbuild. */
+function releaseCopy() {
+  const dir = tempDir('agent-setup-bump-');
+  for (const name of ['.claude-plugin', 'tools', 'src', 'dist', 'package.json', 'package-lock.json']) {
+    cpSync(join(ROOT, name), join(dir, name), { recursive: true });
+  }
+  symlinkSync(join(ROOT, 'node_modules'), join(dir, 'node_modules'), 'junction');
+  return dir;
+}
+
+function bump(dir, ...args) {
+  return spawnSync(process.execPath, [join(dir, 'tools', 'bump-version.mjs'), ...args], { encoding: 'utf8' });
+}
+
+const json = (dir, rel) => JSON.parse(readFileSync(join(dir, rel), 'utf8'));
+
+test('bump sets the version in the three manifests and rebuilds the dist bundle', () => {
+  const dir = releaseCopy();
+  const res = bump(dir, '0.1.1');
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(json(dir, 'package.json').version, '0.1.1');
+  assert.equal(json(dir, 'package-lock.json').version, '0.1.1');
+  assert.equal(json(dir, 'package-lock.json').packages[''].version, '0.1.1');
+  assert.equal(json(dir, '.claude-plugin/plugin.json').version, '0.1.1');
+  assert.equal(json(dir, '.claude-plugin/marketplace.json').plugins[0].version, '0.1.1');
+  const banner = readFileSync(join(dir, 'dist', 'agent-setup-check.mjs'), 'utf8').split('\n')[0];
+  assert.match(banner, /^\/\/ agent-setup-check v0\.1\.1\. /);
+  assert.equal(bump(dir, '--check').status, 0);
+});
+
+test('--check exits 1 when the manifests disagree', () => {
+  const dir = releaseCopy();
+  const file = join(dir, '.claude-plugin', 'plugin.json');
+  writeFileSync(file, JSON.stringify({ ...json(dir, '.claude-plugin/plugin.json'), version: '0.0.9' }, null, 2));
+  const res = bump(dir, '--check');
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /plugin\.json=0\.0\.9/);
+});
+
+test('--check exits 1 when the dist banner lags the manifests', () => {
+  const dir = releaseCopy();
+  const file = join(dir, 'dist', 'agent-setup-check.mjs');
+  writeFileSync(file, readFileSync(file, 'utf8').replace(/^\/\/ agent-setup-check v[^.]+\.[^.]+\.[^.]+\./, '// agent-setup-check v9.9.9.'));
+  const res = bump(dir, '--check');
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /dist=9\.9\.9/);
+});
+
+test('a version that is not semver is refused and nothing changes', () => {
+  const dir = releaseCopy();
+  const before = readFileSync(join(dir, 'package.json'), 'utf8');
+  const res = bump(dir, 'v1');
+  assert.equal(res.status, 2);
+  assert.equal(readFileSync(join(dir, 'package.json'), 'utf8'), before);
+});
