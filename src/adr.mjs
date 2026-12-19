@@ -11,7 +11,7 @@ const INDEX_NAMES = ['readme.md', 'index.md', 'decisions.md'];
 const EMBEDDED_MIN = 3;
 const INDEX_SHARE = 0.5;
 
-const REJECTED_ALTERNATIVES = /rejected alternatives|alternatives considered|considered options|відхилені альтернативи|розглянуті варіанти/i;
+const REJECTED_ALTERNATIVES = /alternatives|options considered|considered options|rejected options|other options|альтернатив|розглянуті варіанти|варіанти/i;
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
 const STATUS_LINE = /^\s*(?:[-*>]\s+)?(?:status|статус)\s*:\s*(.+?)\s*$/i;
@@ -70,15 +70,16 @@ function rawStatus(lines) {
 function normaliseStatus(raw) {
   if (raw === null) return null;
   const s = raw.toLowerCase().replace(/[`*_]/g, '').trim();
-  if (/^(accepted|approved|прийнят\p{L}*|прийнято|затверджен\p{L}*)/u.test(s)) return 'accepted';
+  // "Accepted, superseded by 0005" is superseded: the later state wins, so this is checked before `accepted`
   if (/^(rejected|відхилен\p{L}*)/u.test(s)) return 'rejected';
   if (/^(deprecated|застарі\p{L}*|скасован\p{L}*)/u.test(s)) return 'deprecated';
   if (/^(proposed|запропонован\p{L}*)/u.test(s)) return 'proposed';
-  const sup = /^(?:superseded|replaced|замінен\p{L}*|заміщен\p{L}*)(.*)$/u.exec(s);
+  const sup = /(?:\bsuperseded\b|\breplaced\b|замінен\p{L}*|заміщен\p{L}*)(.*)$/u.exec(s);
   if (sup) {
     const num = /(\d+)/.exec(sup[1]);
     return num ? `superseded by ${num[1]}` : 'superseded';
   }
+  if (/^(accepted|approved|прийнят\p{L}*|затверджен\p{L}*)/u.test(s)) return 'accepted';
   return s;
 }
 
@@ -110,14 +111,14 @@ function recordFromFile(root, path, adrHeading) {
   const name = basename(path, '.md');
   if (/template/i.test(name)) return null;
 
-  let digits = /^(?:adr[-_ ]?)?(\d+)(?:\D|$)/i.exec(name)?.[1];
+  const isDated = /^\d{4}-\d{2}-\d{2}/.test(name);
+  const titleNumber = /^(\d+)[.)]\s/.exec(heading?.h[1] ?? '')?.[1];
+  let digits = titleNumber ?? (isDated ? undefined : /^(?:adr[-_ ]?)?(\d{1,4})(?:[-_ .]|$)/i.exec(name)?.[1]);
   let title = heading ? heading.h[1] : name.replace(/^(?:adr[-_ ]?)?\d+[-_ ]*/i, '').replace(/[-_]+/g, ' ');
   const inTitle = adrHeading.exec(heading ? `# ${heading.h[1]}` : '');
   if (inTitle) {
     digits ??= inTitle[1];
     title = inTitle[2];
-  } else {
-    digits ??= /^(\d+)[.)]\s/.exec(heading?.h[1] ?? '')?.[1];
   }
   if (digits === undefined) return null;
 

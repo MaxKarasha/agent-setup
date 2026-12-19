@@ -6,16 +6,17 @@ import { hooksOf, readSettings } from './settings.mjs';
 import { isInactiveStatus } from './adr.mjs';
 
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
-const SEPARATOR = /^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+const SEPARATOR = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
 const COLUMNS = [
-  ['id', /^(?:id|№)$/],
+  ['id', /^(?:rule\s*)?(?:id|#|№)$/],
   ['rule', /rule|правило/],
   ['scope', /scope|область|охоплення/],
   ['tier', /tier|рівень/],
   ['enforcedBy', /enforce|check|перевірка|забезпеч/],
   ['source', /source|adr|джерело/],
 ];
-const ALWAYS_VALID = /^(?:review|human)$/i;
+// Words people write in an "Enforced by" cell when no tool enforces the rule: not check names.
+const ALWAYS_VALID = /^(?:review|human|manual|ci|tests?|code[- ]?review|ревʼю|рев'ю|рев’ю|людина|вручну)$/iu;
 const EMPTY_CHECK = /^(?:-+|—|–|n\/a)$/i;
 
 /** Cells of one table row; `\|` is a literal pipe. */
@@ -57,7 +58,7 @@ export function parseRulesIndex(text) {
     if (at.id === undefined) continue;
     found = true;
     let j = i + 2;
-    for (; j < lines.length && lines[j].trim().startsWith('|'); j++) {
+    for (; j < lines.length && lines[j].trim() !== '' && lines[j].includes('|'); j++) {
       const cells = cellsOf(lines[j]);
       const line = j + 1;
       if (cells.length !== header.length) errors.push({ line, detail: `expected ${header.length} columns, found ${cells.length}` });
@@ -133,7 +134,7 @@ const tokenRe = (name) => new RegExp(`(?<![\\w:.-])${escapeRe(name)}(?![\\w:-])`
 /**
  * Problems in a parsed registry: {code, id, line, detail}[] in file order.
  * - dup-id: an id used by an earlier row;
- * - missing-adr: a source `ADR-NNNN` that has no record;
+ * - missing-adr: a source `ADR-NNNN` that has no record (not reported when no ADRs were found at all);
  * - inactive-adr: a source ADR that is rejected, deprecated or superseded;
  * - missing-check: a named check that is not a package.json script, in a CI file, in a shared hook command or a file.
  *   `review` and `human` are always valid; free text with spaces is not read as a check name.
@@ -160,8 +161,10 @@ export function validateRegistry(rows, { root, files, adr }) {
       seen.add(n);
       const record = byNumber.get(n);
       const label = `ADR-${String(n).padStart(4, '0')}`;
-      if (!record) issues.push({ code: 'missing-adr', id: row.id, line: row.line, detail: `${label} has no record` });
-      else if (isInactiveStatus(record.status)) issues.push({ code: 'inactive-adr', id: row.id, line: row.line, detail: `${record.id} is ${record.status}` });
+      if (!record) {
+        // no records at all: the ADRs may live somewhere that was not detected, so a missing reference proves nothing
+        if (adr.records.length > 0) issues.push({ code: 'missing-adr', id: row.id, line: row.line, detail: `${label} has no record` });
+      } else if (isInactiveStatus(record.status)) issues.push({ code: 'inactive-adr', id: row.id, line: row.line, detail: `${record.id} is ${record.status}` });
     }
 
     for (const name of checkNames(row.enforcedBy)) {

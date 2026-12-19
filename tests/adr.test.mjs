@@ -230,3 +230,64 @@ test('validateRegistry: only workflow and GitLab CI files count as CI; a lookali
   assert.deepEqual(registryIssues(repo('lint', { '.github/workflows/ci.yml': 'run: npm run lint:styles\n' })).map((i) => i.code), ['missing-check']);
   assert.deepEqual(registryIssues(repo('lint', { '.github/workflows/ci.yml': 'run: npm run lint -- --fix\n' })), []);
 });
+
+// --- fix round 1 -------------------------------------------------------------
+
+test('rejected-alternatives: bare Alternatives, Options considered, Ukrainian headings count; a prose sentence does not', () => {
+  const rec = (body) => `# T\nStatus: accepted\n\n${body}\n`;
+  const root = makeRepo({
+    'docs/adr/0001-a.md': rec('## Alternatives\n- x'),
+    'docs/adr/0002-b.md': rec('## Options considered\n- x'),
+    'docs/adr/0003-c.md': rec('## Альтернативи\n- x'),
+    'docs/adr/0004-d.md': rec('## Rejected options\n- x'),
+    'docs/adr/0005-e.md': rec('## Варіанти\n- x'),
+    'docs/adr/0006-f.md': rec('We looked at several alternatives and chose this one.'),
+  });
+  assert.deepEqual(detect(root).adr.records.map((r) => r.hasRejectedAlternatives), [true, true, true, true, true, false]);
+});
+
+test('parseRulesIndex: one-dash separator cells and tables without a leading pipe', () => {
+  const a = parseRulesIndex('| ID | Rule |\n|-|-|\n| R-1 | x |\n');
+  assert.deepEqual(a.rows.map((r) => r.id), ['R-1']);
+  const b = parseRulesIndex('| ID | Rule |\n|:-:|:-|\n| R-1 | x |\n');
+  assert.deepEqual(b.rows.map((r) => r.id), ['R-1']);
+  const c = parseRulesIndex('ID | Rule\n---|---\nR-1 | x\nR-2 | y\n\nafter | table\n');
+  assert.deepEqual(c.rows.map((r) => [r.id, r.rule, r.line]), [['R-1', 'x', 3], ['R-2', 'y', 4]]);
+  assert.deepEqual(c.errors, []);
+});
+
+test('parseRulesIndex: "Rule ID", "#" and "Rule #" headers are the id column', () => {
+  for (const h of ['Rule ID', '#', 'Rule #', '№']) {
+    const { rows } = parseRulesIndex(`| ${h} | Rule |\n|--|--|\n| R-1 | x |\n`);
+    assert.deepEqual([rows[0]?.id, rows[0]?.rule], ['R-1', 'x'], h);
+  }
+});
+
+test('validateRegistry: prose enforcement words are not check names', () => {
+  const words = ['manual', 'CI', 'tests', 'code-review', 'ревʼю', "рев'ю", 'людина', 'вручну', 'Human'];
+  const table = ['| ID | Rule | Scope | Tier | Enforced by | Source |', '|--|--|--|--|--|--|', ...words.map((w, i) => `| R-${i + 1} | x | * | T2 | ${w} | |`), ''].join('\n');
+  assert.deepEqual(registryIssues(makeRepo({ 'docs/rules/INDEX.md': table })), []);
+});
+
+test('validateRegistry: no missing-adr when no ADR was found anywhere; inactive/missing still reported otherwise', () => {
+  const table = '| ID | Rule | Scope | Tier | Enforced by | Source |\n|--|--|--|--|--|--|\n| R-1 | x | * | T2 | review | ADR-0007 |\n';
+  assert.deepEqual(registryIssues(makeRepo({ 'docs/rules/INDEX.md': table })), []);
+});
+
+test('date-prefixed files are not read as ADR-2024; a "# N." title number wins', () => {
+  const root = makeRepo({
+    'docs/adr/2024-03-01-notes.md': '# Meeting notes\nStatus: accepted\n',
+    'docs/adr/2024-03-02-decision.md': '# 7. Use queues\nStatus: accepted\n',
+    'docs/adr/0003-x.md': '# 3. X\nStatus: accepted\n',
+  });
+  assert.deepEqual(detect(root).adr.records.map((r) => r.id).sort(), ['ADR-0003', 'ADR-0007']);
+});
+
+test('status: "Accepted, superseded by 0005" is superseded; "supersedes" does not make a record superseded', () => {
+  const root = makeRepo({
+    'docs/adr/0001-a.md': '# A\nStatus: Accepted, superseded by 0005\n',
+    'docs/adr/0002-b.md': '# B\nStatus: Accepted (supersedes ADR-0001)\n',
+    'docs/adr/0003-c.md': '# C\nСтатус: прийнято, замінено ADR-0006\n',
+  });
+  assert.deepEqual(detect(root).adr.records.map((r) => r.status), ['superseded by 0005', 'accepted', 'superseded by 0006']);
+});
