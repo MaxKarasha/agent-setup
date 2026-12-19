@@ -49,6 +49,32 @@ test('PB007: a bare file name in a sentence is prose; the same name after a cue 
   assert.equal(broken('Refer to `CONTRIBUTING.md` for the process.').length, 1);
 });
 
+test('PB007: code symbols, variable paths, machine-local files, placeholders, output dirs and "create X" are not pointers', () => {
+  assert.deepEqual(broken('Check `src/core/utils.rs::strip_ansi()` if ANSI codes are involved.', { 'src/core/utils.rs': 'x\n' }), []);
+  assert.deepEqual(broken('Logins are listed in `$TOOL_HOME/logins.json`.'), []);
+  assert.deepEqual(broken('Keep `.tool/settings.local.json` for machine-local overrides.'), []);
+  assert.deepEqual(broken('Hooks live in `src/hooks/useX/index.js` and `src/hooks/my-feature/index.js`.'), []);
+  assert.deepEqual(broken('The `build/out/`, `crates/app/target/` and `web/dist/` directories contain output.'), []);
+  assert.deepEqual(broken('Never recreate `ui/api/client.ts` by hand.'), []);
+  assert.equal(broken('Never edit `ui/api/client.ts` by hand.').length, 1, 'editing something assumes it exists');
+});
+
+test('PB007: optional files, files of the past, abbreviated paths, other repositories, run-time dot directories, a dependency\'s own files', () => {
+  assert.deepEqual(broken('Read `modes/custom.md` (if it exists) after the profile.'), []);
+  assert.deepEqual(broken('The old `tests/utils/page/index.ts` exported the page objects.'), []);
+  assert.deepEqual(broken('`reference/brand.md` and `reference/product.md` are gone.'), []);
+  assert.deepEqual(broken('- `server/.../CoreModule.java` - core module definition'), []);
+  assert.deepEqual(broken('Update `inline-skill.ts` in the evals repo.'), []);
+  assert.deepEqual(broken('The release script reads `../sibling-site/changelog.astro` from here.'), []);
+  assert.deepEqual(broken('Snapshots: `catalog/YYYY-MM-DD.yaml`; hooks: `use[Component].ts`.'), []);
+  assert.deepEqual(broken('The proxy writes `.tool/agent.lock.json` in your project.'), []);
+  assert.deepEqual(broken('See `/frontend/CONTRIBUTING.md` for patterns.', { 'app/frontend/CONTRIBUTING.md': 'x\n' }), []);
+  assert.equal(broken('See `.claude/rules/missing.md` for patterns.').length, 1, '.claude is a repository directory by convention');
+  assert.equal(broken('Read [the guide](docs/guide.md); the old guide was removed.').length, 1, 'a markdown link is a pointer whatever else the line says');
+  const vendored = scan(makeRepo({ 'CLAUDE.md': '# X\n', 'vendor/lib/AGENTS.md': '# Lib\n\nSee `docs/PLAN.md`.\n' }), { home: HOME }).findings.filter((f) => f.id === 'PB007');
+  assert.deepEqual(vendored, [], 'a vendored instruction file points into its own repository');
+});
+
 test('extractPointers: a bare extension is not a file', () => {
   assert.deepEqual(extractPointers('The `.md` and `.yml` files; `a.md` is one.\n').map((p) => p.target), ['a.md']);
 });

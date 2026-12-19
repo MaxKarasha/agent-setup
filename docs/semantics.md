@@ -162,12 +162,17 @@ relative to the citing file, then to the root, and names compare case-exactly (a
 break that a Linux clone shows). Confidence low for a bare file name, for a target under a build directory and for a
 gitignored target. Claude Code's personal files (`CLAUDE.local.md`, `.claude/settings.local.json`) are not reported, nor
 are targets inside paths the repository excludes with `ignore` in `.agent-setup.json`. Prose that only looks like a
-pointer is not reported, because a field study (20 hits read by hand, 1 real) showed it was most of the hits: a target
+pointer is not reported, because two field-study samples of 20 hits read by hand (1 and 6 real) showed it was most of the hits: a target
 that exists below another directory (the tail of a tracked path), a target in a build or dependency directory, a line
 that calls it generated, a target after an example marker ("e.g.", "for example", "por ejemplo"), a bare extension such
 as `.md`, a single-segment name without an extension (a module specifier such as `./lib`) or a dot directory without an
-extension (a user-created folder), a target followed by "in owner/repo", and a bare file name in backticks that no cue
-("see", "read", "in", "refer to" …) precedes. A markdown link is always a pointer. The rules are heuristics, tuned on that
+extension (a user-created folder), a target followed by "in owner/repo", a code symbol (`utils.rs::strip()`), a path
+with `$VAR`, `%VAR%` or `~`, a machine-local file (`*.local.*`), a placeholder segment (`useX`, `foo`, `my-feature`), a
+Cargo or Gradle output directory (`target`, `.gradle`), a target right after "create" or "generate", a line that says the file is optional ("if it exists") or of the past
+("old", "removed", "renamed"; not for a markdown link), an abbreviated path (`a/.../b.java`), a template date or bracket
+(`YYYY-MM-DD`, `use[Name].ts`), a path in a dot directory the repository does not have (a tool creates it at run time;
+`.claude`, `.github` and the like are always checked), a `../` path that leaves the repository, a pointer written in a file
+under `vendor`, `third_party`, `node_modules`, `dist` or `build`, and a bare file name that no cue ("see", "read", "refer to", "documented in" …) precedes. A markdown link is always a pointer. The rules are heuristics, tuned on that
 sample.
 
 **Basis (vendor documentation):** the built-in `/doctor prompt-audit` looks for "instructions written for older models,
