@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // agent-setup command line. `scan`, `explain` and `version` read the repository and never write into it, except the
-// `--out` and `--html` files the user names and, with `--html`, one compact history file in `.agent-setup/history/`
-// (the trend of the report). With no command it runs `scan . --html agent-setup-report.html`.
+// `--out` and `--html` files the user names. With `--html` one compact history file (the trend of the report) goes to
+// the user's cache (`$AGENT_SETUP_CACHE_DIR`, `$XDG_CACHE_HOME/agent-setup`, `~/.cache/agent-setup`, or
+// `%LOCALAPPDATA%\agent-setup`), never into the repository. With no command it runs `scan . --html agent-setup-report.html`.
 // Exit codes: 0 done, 1 unexpected failure, 2 usage or configuration error.
 // Runtime imports: node:* and ../src only.
 import { mkdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
@@ -25,8 +26,8 @@ Usage:
       Same as "agent-setup scan . --html agent-setup-report.html": a one-page HTML report and a short summary.
   agent-setup scan [root] [--out file] [--html file] [--run-hooks] [--start dir]... [--area dir]
       Scan a repository (default: the current directory) and print the JSON result, or write it to --out.
-      --html file  write the executive HTML report, print a summary instead of the JSON, and add one
-                   history file to .agent-setup/history/ (the report's trend)
+      --html file  write the executive HTML report and print a summary instead of the JSON; one history
+                   file for the report's trend goes to the user cache (~/.cache/agent-setup), not the repo
       --run-hooks  run the SessionStart hooks of .claude/settings.json to measure their output
                    (this executes commands from the repository: pass it only if you trust them)
       --start dir  start directory to model (repeatable); default: the root and every directory with a CLAUDE.md
@@ -41,6 +42,8 @@ Usage:
 All token numbers are estimated.`;
 
 class UsageError extends Error {}
+/** A file the user asked for cannot be written (no permission, read-only disk …). */
+class WriteError extends Error {}
 
 // Entries whose text reaches the model (a truncated entry counts with what is delivered).
 const DELIVERED = new Set(['ok', 'personal', 'external', 'truncated']);
@@ -99,8 +102,14 @@ function cmdScan(args, out) {
 
 function writeFile(path, text) {
   const file = resolve(path);
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, text);
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+  } catch (e) {
+    const why = { EACCES: 'permission denied', EPERM: 'permission denied', EROFS: 'read-only file system', EISDIR: 'it is a directory', ENOTDIR: 'a parent is not a directory', ENOSPC: 'no space left' }[e.code];
+    if (!why) throw e;
+    throw new WriteError(`cannot write ${path} (${why}). Run it in a directory you can write to, or name another file: agent-setup scan . --html <file>`);
+  }
 }
 
 /** The HTML report at `htmlPath`, one history file under `root`, and the terminal summary. */
@@ -110,7 +119,11 @@ function writeReport(root, result, htmlPath, out) {
   const prices = loadPricing();
   const history = readHistory(root);
   writeFile(htmlPath, renderHtml(result, { cost, prices, root, history }));
-  appendHistory(root, historyRecord(result, { root }));
+  try {
+    appendHistory(root, historyRecord(result, { root }));
+  } catch (e) {
+    out.stderr(`agent-setup: the report is written, but its history was not saved (${e.code ?? e.message}); the trend skips this run.\n`);
+  }
   out.stdout(renderSummary(result, cost, { prices, root, htmlPath }));
   return 0;
 }
@@ -182,6 +195,10 @@ export function main(argv, out = { stdout: (s) => process.stdout.write(s), stder
     if (e instanceof ConfigError) {
       out.stderr(`agent-setup: invalid ${CONFIG_FILE}: ${e.reason}\n`);
       return 2;
+    }
+    if (e instanceof WriteError) {
+      out.stderr(`agent-setup: ${e.message}\n`);
+      return 1;
     }
     if (e instanceof UsageError) {
       out.stderr(`agent-setup: ${e.message}\nRun "agent-setup --help" for usage.\n`);

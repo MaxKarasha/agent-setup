@@ -1,11 +1,13 @@
 // The executive report: one self-contained HTML page (inline CSS, no scripts, no external requests) that a developer
 // can forward to leadership, plus the numbers behind it (`reportMetrics`) that the terminal summary reuses, and the
-// compact run history (`.agent-setup/history/*.json`) behind its trend table.
+// compact run history behind its trend table. The history lives in the user's cache, never in the target repository.
 //
 // Every string that reaches the page passes through `redactSecretsStrict` and then HTML escaping, although the scan
 // result is already redacted. Every number is labelled estimated. Runtime imports: node:* and sibling modules only.
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { byId, SEVERITIES } from './catalog.mjs';
 import { DEFAULTS } from './config.mjs';
@@ -17,13 +19,19 @@ const PACKAGE = JSON.parse(readFileSync(fileURLToPath(new URL('../package.json',
 export const PROJECT_URL = PACKAGE.homepage;
 const VERSION = PACKAGE.version;
 
-export const HISTORY_DIR = '.agent-setup/history';
+export const CACHE_ENV = 'AGENT_SETUP_CACHE_DIR';
 const TREND_RUNS = 5;
 const TOP = 5;
 const UNSEEN_IDS = new Set(['PB003', 'PB008', 'PB014']);
 const STARTUP_EXCESS_IDS = new Set(['PB001', 'PB011']); // tokens that load at session start
 const POINTER_EXCESS_IDS = new Set(['PB005', 'PB011']); // tokens behind a pointer that fires for almost any work
 const CONFIDENCE = ['high', 'medium', 'low'];
+// "Do nothing when" texts for finding variants whose catalog text covers another variant. PB003's catalog text starts
+// with the 200K-only (medium) case; a cut on the configured window (high, critical) has only the second condition.
+const WHEN_NOT_VARIANT = {
+  PB003: { critical: 'Not while a safety rule sits past the cut; once it moves up, when the rest of the lost tail holds nothing anyone needs.', high: 'The lost tail holds nothing anyone needs.' },
+};
+const whenNotOf = (f) => WHEN_NOT_VARIANT[f.id]?.[f.severity] ?? byId(f.id)?.whenNot ?? null;
 const DELIVERED = new Set(['ok', 'personal', 'external', 'truncated']);
 
 // --- formatting ----------------------------------------------------------------------------------
@@ -130,8 +138,7 @@ export function reportMetrics(scan, { cost = DEFAULTS.cost, prices = loadPricing
   const top = [...findings].sort(rank).slice(0, TOP).map((f) => ({
     ...f,
     fix: byId(f.id)?.fix ?? null,
-    whenNot: byId(f.id)?.whenNot ?? null,
-    cost: f.tokens > 0 ? costOf(f.tokens, cost, priceRow) : null,
+    whenNot: whenNotOf(f),
   }));
 
   // Consistency: committed instructions of a root session vs everything personal (CLAUDE.local.md, untracked files,
@@ -185,9 +192,34 @@ export function historyRecord(scan, { root = null } = {}) {
 
 const isRecord = (r) => r !== null && typeof r === 'object' && typeof r.date === 'string' && r.startupTokens !== null && typeof r.startupTokens === 'object' && r.findings !== null && typeof r.findings === 'object';
 
-/** Earlier runs from `<root>/.agent-setup/history/*.json`, oldest first; unreadable files are skipped. */
-export function readHistory(root) {
-  const dir = join(root, HISTORY_DIR);
+/**
+ * The agent-setup cache: `cacheDir`, else `$AGENT_SETUP_CACHE_DIR`, else `%LOCALAPPDATA%\\agent-setup` on Windows and
+ * `${XDG_CACHE_HOME:-~/.cache}/agent-setup` elsewhere.
+ */
+export function cacheBase({ cacheDir = null, env = process.env } = {}) {
+  if (cacheDir) return resolve(cacheDir);
+  if (env[CACHE_ENV]) return resolve(env[CACHE_ENV]);
+  if (process.platform === 'win32') return join(env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'agent-setup');
+  return join(env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'agent-setup');
+}
+
+const realRoot = (root) => {
+  try {
+    return realpathSync(root);
+  } catch {
+    return resolve(root);
+  }
+};
+
+/** Where the history of `root` lives: `<cache>/<first 16 hex of sha1(absolute root path)>/history`. */
+export function historyDir(root, opts = {}) {
+  const key = createHash('sha1').update(realRoot(root)).digest('hex').slice(0, 16);
+  return join(cacheBase(opts), key, 'history');
+}
+
+/** Earlier runs of `root` from the cache (`historyDir`), oldest first; unreadable files are skipped. Options as `cacheBase`. */
+export function readHistory(root, opts = {}) {
+  const dir = historyDir(root, opts);
   let names;
   try {
     names = readdirSync(dir).filter((n) => n.endsWith('.json')).sort();
@@ -206,16 +238,16 @@ export function readHistory(root) {
   return out.sort((a, b) => a.date.localeCompare(b.date));
 }
 
-/** Writes `record` as `<root>/.agent-setup/history/<timestamp>.json` (no colons: valid on Windows). Returns the relative path. */
-export function appendHistory(root, record) {
-  const dir = join(root, HISTORY_DIR);
+/** Writes `record` as `<historyDir>/<timestamp>.json` (no colons: valid on Windows). Returns the absolute path. */
+export function appendHistory(root, record, opts = {}) {
+  const dir = historyDir(root, opts);
   mkdirSync(dir, { recursive: true });
   const stamp = record.date.replace(/[:.]/g, '-');
   for (let i = 0; ; i++) {
     const name = `${stamp}${i ? `-${i}` : ''}.json`;
     try {
       writeFileSync(join(dir, name), `${JSON.stringify(record)}\n`, { flag: 'wx' });
-      return `${HISTORY_DIR}/${name}`;
+      return join(dir, name);
     } catch (e) {
       if (e.code !== 'EEXIST') throw e;
     }
@@ -321,7 +353,7 @@ function moneyTile(m) {
     ? `<p class="small">Only sessions started at the repository root are priced here. Sessions started in ${m.otherStarts.map((d) => `<code>${h(d.dir)}/</code> (${fmt(d.tokens)} tokens against ${fmt(d.limit)})`).join(', ')} load more at start; see the proposals.</p>`
     : '';
   const assumptions = [
-    `<li>Excess = the larger of (tokens over the class budget, tokens of eager imports and decision history at start) plus tokens behind pointers that fire for almost any work, counted once each. Those pointer targets are priced as if every session read them.</li>`,
+    `<li>Excess = the larger of (tokens over the class budget, tokens of eager imports and decision history at start) plus tokens behind pointers that fire for almost any work, counted once each. Only imports and pointers in files that a session started at the repository root loads at start count. Those pointer targets are priced as if every session read them.</li>`,
     ...excess.cost.assumptions.map((a) => `<li>${md(a)}</li>`),
   ].join('');
   const source = m.pricing.source ? ` from <a href="${h(m.pricing.source)}">${h(m.pricing.source)}</a>` : '';
@@ -395,11 +427,9 @@ const EFFECT = {
   PB015: 'The credential no longer sits in a file every tool can read.',
 };
 
+// Dollars appear only in the money tile, so the page carries one figure; a proposal states its effect in tokens.
 function effectOf(f) {
-  if (f.tokens > 0) {
-    const money = f.cost && f.cost.perTeamMonth !== null ? `; at most ${h(usd(f.cost.perTeamMonth))} per team-month, if every session of the team loaded them` : '';
-    return `Up to ${fmt(f.tokens)} tokens (estimated) leave the context${money}.`;
-  }
+  if (f.tokens > 0) return `Up to ${fmt(f.tokens)} tokens per session (estimated) leave the context.`;
   return h(EFFECT[f.id] ?? 'Not measured in tokens; see the conclusion.');
 }
 
@@ -449,7 +479,7 @@ function trendSection(m) {
   const rows = m.trend.map((r) => `<tr><td>${h(String(r.date).slice(0, 16).replace('T', ' '))}</td><td>${num(r.startupTokens?.['.'])}</td>${SEVERITIES.map((s) => `<td>${num(r.findings?.[s] ?? 0)}</td>`).join('')}<td>${r.maturity === null || r.maturity === undefined ? '–' : `L${num(r.maturity)}`}</td></tr>`).join('');
   return `<section>
 <h2>Trend</h2>
-<p class="sub">The last ${m.trend.length} runs of <code>agent-setup scan --html</code> (UTC), from <code>${h(HISTORY_DIR)}/</code>.</p>
+<p class="sub">The last ${m.trend.length} runs of <code>agent-setup scan --html</code> (UTC), kept in this machine's agent-setup cache, not in the repository.</p>
 <table><thead><tr><th>Run</th><th>Start tokens (root)</th>${SEVERITIES.map((s) => `<th>${s}</th>`).join('')}<th>Maturity</th></tr></thead><tbody>${rows}</tbody></table>
 </section>`;
 }

@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
 import { DEFAULTS } from '../src/config.mjs';
 import { loadPricing } from '../src/cost.mjs';
-import { historyRecord, renderHtml, reportMetrics } from '../src/html-report.mjs';
+import { cacheBase, historyDir, historyRecord, renderHtml, reportMetrics } from '../src/html-report.mjs';
 import { renderSummary } from '../src/summary.mjs';
 import { scan } from '../src/scan.mjs';
 import { makeRepo, materialize, materializeBloated, materializeNoGit, ROOT, tempDir } from './helpers.mjs';
@@ -14,7 +15,15 @@ const HOME = tempDir('agent-setup-home-'); // empty: the real ~/.claude never le
 const PRICING = loadPricing();
 const PROJECT_URL = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).homepage;
 const CLI = join(ROOT, 'bin', 'agent-setup.mjs');
-const cli = (args, cwd) => spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', env: { ...process.env, HOME, USERPROFILE: HOME } });
+const CACHE = tempDir('agent-setup-cache-'); // the real ~/.cache is never touched
+const cli = (args, cwd, env = {}) => spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', env: { ...process.env, HOME, USERPROFILE: HOME, AGENT_SETUP_CACHE_DIR: CACHE, ...env } });
+const history = (root) => {
+  const dir = historyDir(root, { cacheDir: CACHE });
+  return existsSync(dir) ? readdirSync(dir) : [];
+};
+// Fixtures are staged, not committed: compare `git status` before and after a run.
+const status = (root) => execFileSync('git', ['status', '--porcelain', '--untracked-files=all', '--ignored'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
+const added = (before, root) => status(root).filter((l) => !before.includes(l));
 const TILES = ['Excess context', 'Context share', 'Rules the agent may never see', 'Maturity'];
 
 const cache = new Map();
@@ -131,7 +140,14 @@ test('top five proposals: highest severity, then confidence, then tokens; each w
   const page = html('bloated');
   const section = page.slice(page.indexOf('Top five proposals'));
   for (const part of ['Evidence', 'Conclusion', 'Proposal', 'Effect', 'Confidence', 'Do nothing when']) assert.ok(section.includes(part), `missing "${part}"`);
-  assert.match(section, /42,383 tokens \(estimated\)/);
+  assert.match(section, /42,383 tokens per session \(estimated\)/);
+  assert.doesNotMatch(section.slice(0, section.indexOf('Consistency')), /\$\d/, 'dollars appear only in the money tile');
+  // "Do nothing when" fits the variant: a cut on the configured window never shows the 200K-only condition
+  assert.doesNotMatch(m.top[0].whenNot, /smaller window/);
+  assert.match(m.top[0].whenNot, /safety rule/);
+  const medium = { ...result.findings.find((f) => f.id === 'PB003' && f.severity === 'medium') };
+  const onlyMedium = renderHtml({ ...result, findings: [medium] }, { cost: DEFAULTS.cost, prices: PRICING, root });
+  assert.match(onlyMedium, /smaller window \(medium findings only\)/);
 });
 
 test('consistency: committed vs personal share of startup tokens', () => {
@@ -240,6 +256,7 @@ test('trend: earlier runs appear in a table of the last five runs', () => {
 
 test('CLI: no arguments in a fixture writes agent-setup-report.html, one history file, prints the summary, exits 0', () => {
   const root = materialize('bloated');
+  const before = status(root);
   const res = cli([], root);
   assert.equal(res.status, 0, res.stderr);
   assert.equal(res.stderr, '');
@@ -247,15 +264,18 @@ test('CLI: no arguments in a fixture writes agent-setup-report.html, one history
   const lines = res.stdout.trimEnd().split('\n');
   assert.ok(lines.length <= 20);
   assert.match(lines.at(-1), /agent-setup-report\.html$/);
-  const hist = readdirSync(join(root, '.agent-setup', 'history'));
+  const hist = history(root);
   assert.equal(hist.length, 1);
   assert.match(hist[0], /^\d{4}-\d{2}-\d{2}T[\d-]+Z\.json$/);
-  const rec = JSON.parse(readFileSync(join(root, '.agent-setup', 'history', hist[0]), 'utf8'));
+  const rec = JSON.parse(readFileSync(join(historyDir(root, { cacheDir: CACHE }), hist[0]), 'utf8'));
   assert.ok(rec.startupTokens['.'] > 0);
+  // the repository gains the requested HTML file and nothing else
+  assert.deepEqual(added(before, root), ['?? agent-setup-report.html']);
   // a second run shows the first in the trend table
   assert.equal(cli([], root).status, 0);
-  assert.equal(readdirSync(join(root, '.agent-setup', 'history')).length, 2);
+  assert.equal(history(root).length, 2);
   assert.match(readFileSync(join(root, 'agent-setup-report.html'), 'utf8'), /Trend/);
+  assert.deepEqual(added(before, root), ['?? agent-setup-report.html']);
 });
 
 test('CLI: no arguments works in a non-git directory and an empty repository', () => {
@@ -269,13 +289,59 @@ test('CLI: no arguments works in a non-git directory and an empty repository', (
 
 test('CLI: scan --html writes the page and history; plain scan writes nothing', () => {
   const root = materialize('pointers');
+  const before = status(root);
   const plain = cli(['scan', '.', '--home', HOME], root);
   assert.equal(plain.status, 0, plain.stderr);
-  assert.ok(!existsSync(join(root, '.agent-setup')));
+  assert.deepEqual(added(before, root), []);
+  assert.equal(history(root).length, 0);
   const out = tempDir('agent-setup-out-');
   const res = cli(['scan', root, '--html', join(out, 'r.html'), '--home', HOME], out);
   assert.equal(res.status, 0, res.stderr);
   assert.ok(existsSync(join(out, 'r.html')));
-  assert.equal(readdirSync(join(root, '.agent-setup', 'history')).length, 1);
+  assert.equal(history(root).length, 1);
+  assert.deepEqual(status(root), before, 'scan --html writes nothing into the repository');
   assert.match(res.stdout.trimEnd().split('\n').at(-1), /r\.html$/);
+});
+
+test('history lives in the user cache: option, then AGENT_SETUP_CACHE_DIR, then XDG_CACHE_HOME or ~/.cache', () => {
+  const root = tempDir('agent-setup-root-');
+  const key = createHash('sha1').update(realpathSync(root)).digest('hex').slice(0, 16);
+  assert.equal(historyDir(root, { cacheDir: '/c' }), join(resolve('/c'), key, 'history'));
+  assert.equal(cacheBase({ env: { AGENT_SETUP_CACHE_DIR: '/e' } }), resolve('/e'));
+  assert.equal(cacheBase({ cacheDir: '/c', env: { AGENT_SETUP_CACHE_DIR: '/e' } }), resolve('/c'));
+  if (process.platform === 'win32') {
+    assert.equal(cacheBase({ env: { LOCALAPPDATA: 'C:\\L' } }), join('C:\\L', 'agent-setup'));
+  } else {
+    assert.equal(cacheBase({ env: { XDG_CACHE_HOME: '/x' } }), join('/x', 'agent-setup'));
+    assert.match(cacheBase({ env: {} }), /[/\\]\.cache[/\\]agent-setup$/);
+  }
+});
+
+const noChmod = (process.platform === 'win32' && 'chmod does not deny writes on Windows') || (process.getuid?.() === 0 && 'root ignores permissions');
+
+test('CLI: a directory without write permission fails with a clear message, not a stack trace', { skip: noChmod }, () => {
+  const root = materializeNoGit('empty');
+  chmodSync(root, 0o555);
+  try {
+    const res = cli([], root);
+    assert.equal(res.status, 1);
+    assert.match(res.stderr, /^agent-setup: cannot write agent-setup-report\.html \(permission denied\)/);
+    assert.doesNotMatch(res.stderr, /\n\s+at /);
+  } finally {
+    chmodSync(root, 0o755);
+  }
+});
+
+test('CLI: an unwritable cache only skips the history', { skip: noChmod }, () => {
+  const root = materializeNoGit('empty');
+  const cache = tempDir('agent-setup-ro-cache-');
+  chmodSync(cache, 0o555);
+  try {
+    const res = cli([], root, { AGENT_SETUP_CACHE_DIR: cache });
+    assert.equal(res.status, 0, res.stderr);
+    assert.ok(existsSync(join(root, 'agent-setup-report.html')));
+    assert.match(res.stderr, /history was not saved/);
+  } finally {
+    chmodSync(cache, 0o755);
+  }
 });
