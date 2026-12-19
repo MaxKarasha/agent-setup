@@ -16,12 +16,11 @@ installed plugin.
      `.agent-setup/measure.json` and copies the hook script to `.agent-setup/measure-log.mjs`. Nothing else in the
      repository changes.
    - Tell the user to add `.agent-setup/` to `.gitignore`. Do not edit it.
-   - The hook sits in `.claude/settings.local.json`, which the settings docs say Claude Code reads from the
-     repository root in a git repository, even for sessions started in a subdirectory, and reloads when it changes
-     (https://code.claude.com/docs/en/settings). Neither is measured here; a root hook in the shared
-     `.claude/settings.json` did not run for a subdirectory session (`docs/research/2026-12-19-loading-facts.md`,
-     caveat 1). Outside a git repository, tell the user to start sessions in the directory where `start` ran. Run
-     `stop` before uninstalling the plugin.
+   - Run `start` at the repository root. The hook sits in the root `.claude/settings.local.json`, which in a git
+     repository also applied to sessions started in a subdirectory (measured,
+     `docs/research/2026-12-19-loading-facts.md`, "Shared versus local settings"). Outside a git repository that is
+     untested: tell the user to start sessions in the directory where `start` ran. Run `stop` before uninstalling the
+     plugin.
 4. `stop`:
    - Run `measure stop`. It removes exactly the hook `start` added and prints the summary.
    - Read `.agent-setup/loads.jsonl`. List the always-on files (`session_start`) that no logged `trigger_file_path` or

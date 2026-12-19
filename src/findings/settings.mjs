@@ -138,7 +138,7 @@ function editTimeFindings(core) {
   const file = [claudeMd(lacking[0]), 'CLAUDE.md'].find((f) => core.files.all.has(f)) ?? (tool.startsWith('package.json') ? 'package.json' : tool);
   const rootHasHook = hasEditHook('');
   const where = sessionsInAll(lacking);
-  const inherited = rootHasHook ? ` The root's edit hook may not run there: the settings docs say the shared .claude/settings.json is read from the start directory (measured for an InstructionsLoaded hook only).` : '';
+  const inherited = rootHasHook ? ` The root's edit hook may not run there: the shared .claude/settings.json is read from the start directory (settings docs; measured for an InstructionsLoaded hook).` : '';
   return [
     finding('PB022', {
       file,

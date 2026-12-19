@@ -292,7 +292,7 @@ function cmdMeasure(args, out) {
       `agent-setup: measuring. Added the InstructionsLoaded hook to ${relativeTo(root, settingsPath)}:\n  ${safeText(command, { oneLine: true })}\n` +
         `Loads are logged to ${WORK_DIR}/loads.jsonl and the change is recorded in ${STATE_FILE}.\n` +
         `Add ${WORK_DIR}/ to .gitignore (this tool does not edit it).\n` +
-        `Start Claude Code from the repository root: project hooks are not inherited by sessions started in a subdirectory. Work normally in new sessions, then run "agent-setup measure stop" (also before uninstalling the plugin).\n`,
+        `In a git repository, sessions started in a subdirectory are logged too: Claude Code reads the root's .claude/settings.local.json for them (measured on 2.1.353). Outside git this is untested: start Claude Code in this directory. Work normally in new sessions, then run "agent-setup measure stop" (also before uninstalling the plugin).\n`,
     );
     return 0;
   }

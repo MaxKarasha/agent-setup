@@ -18,9 +18,12 @@ exact. Hook output is measured only when the user passes `--run-hooks`.
 Every finding carries a `confidence`. Checks whose signal can misfire on legitimate text (keywords, dated file names,
 bare file names) report `medium` or `low`, as their sections say.
 
-Settings and hooks are evaluated per start directory. Claude Code reads `.claude/settings.json` and
-`.claude/settings.local.json` from the directory a session starts in, not from its ancestors (measured: loading facts,
-caveat 1). A session started in `web/` therefore runs `web/.claude/settings.json` hooks and none of the root's.
+Shared settings are evaluated per start directory. Claude Code reads the shared `.claude/settings.json` from the
+directory a session starts in, not from its ancestors (measured: loading facts, caveat 1 and addendum), so a session
+started in `web/` runs `web/.claude/settings.json` hooks and none of the root's shared ones. The root
+`.claude/settings.local.json` is different: in a git repository it applied to sessions started in subdirectories
+(measured: loading facts, addendum "Shared versus local settings"). The scanner still models a start directory's own
+local file only; see the gate record.
 
 Each finding's `fingerprint` hashes its id, its file and an identity key inside that file: the pointer target, the
 glob, the registry row and issue, the start directory, or a digest of a secret (never the secret). Line numbers and
@@ -265,9 +268,9 @@ without running anything, a SessionStart or UserPromptSubmit hook that `cat`s a 
 **Basis (vendor documentation, summary):** the feature comparison lists hooks as costing "zero unless output returned"
 (https://code.claude.com/docs/en/features-overview): the output is the cost.
 
-**Basis (measured):** project hooks are read from the start directory only (loading facts, caveat 1), so each start
-directory's hooks are read from its own `.claude/settings.json` and `.claude/settings.local.json`, never inherited
-from the root.
+**Basis (measured):** hooks in the shared `.claude/settings.json` are read from the start directory only (loading
+facts, caveat 1), so each start directory's shared hooks come from its own file, never from the root's. The root
+`.claude/settings.local.json` did apply to subdirectory sessions in a git repository (loading facts, addendum).
 
 **Heuristic part:** the 2,000-character threshold is a project heuristic.
 
@@ -298,8 +301,10 @@ that's a sign the line belongs in a hook." (https://code.claude.com/docs/en/best
 working directory, so to use a file committed at the repository root, start Claude Code there."
 (https://code.claude.com/docs/en/settings#keep-personal-settings-out-of-a-repository)
 
-**Measured:** a root `InstructionsLoaded` hook did not run for a session started in a subdirectory (loading-facts,
-caveat 1). Other hook events, including the edit hooks this check looks for, were not measured.
+**Measured:** an `InstructionsLoaded` hook in the shared root `.claude/settings.json` did not run for a session
+started in a subdirectory, while the same hook in the root `.claude/settings.local.json` did (loading facts, caveat 1
+and addendum). Other hook events, including the edit hooks this check looks for, were not measured. A root local hook
+covers only the developer who has it, so this check looks at shared settings.
 
 ## PB023 archive-cited-as-current
 

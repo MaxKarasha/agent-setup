@@ -2736,7 +2736,7 @@ var CATALOG = Object.freeze([
     "low",
     "The repository has a linter or formatter but no hook runs it when the agent edits, so style rules rely on prose.",
     "Add a PostToolUse hook on Edit|Write that runs the formatter or linter on the changed file.",
-    "Instruction files and a lint/format tool configuration exist, and a start directory's own shared settings have no PreToolUse or PostToolUse hook (the settings docs say the shared file is read from the start directory; measured here for an `InstructionsLoaded` hook only). One finding lists every such start directory.",
+    "Instruction files and a lint/format tool configuration exist, and a start directory's own shared settings have no PreToolUse or PostToolUse hook (the shared `.claude/settings.json` is read from the start directory: settings docs, and measured for an `InstructionsLoaded` hook). One finding lists every such start directory.",
     "CI or a pre-commit hook already gives the agent the same feedback within the session."
   ),
   det(
@@ -3564,7 +3564,7 @@ function editTimeFindings(core) {
   const file = [claudeMd(lacking[0]), "CLAUDE.md"].find((f) => core.files.all.has(f)) ?? (tool.startsWith("package.json") ? "package.json" : tool);
   const rootHasHook = hasEditHook("");
   const where2 = sessionsInAll(lacking);
-  const inherited = rootHasHook ? ` The root's edit hook may not run there: the settings docs say the shared .claude/settings.json is read from the start directory (measured for an InstructionsLoaded hook only).` : "";
+  const inherited = rootHasHook ? ` The root's edit hook may not run there: the shared .claude/settings.json is read from the start directory (settings docs; measured for an InstructionsLoaded hook).` : "";
   return [
     finding("PB022", {
       file,

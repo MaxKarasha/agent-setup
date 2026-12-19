@@ -76,7 +76,7 @@ ids, scan fields (`scan.json`) or session evidence.
 - When not: the ban is on an argument (`--force`, `-f`, `+main`): prefix rules miss its variants, so it needs a
   PreToolUse hook that parses the command, proposed only for defiance (`apply.md`). Also not when the command is
   legitimate in flows the team runs through the agent: use `ask`. If sessions start in subdirectories, say that the
-  root's deny rules may not reach them (`judgement.md`, Loading consequences).
+  shared root settings do not reach them (`judgement.md`, Loading consequences).
 
 ## Edit-time hook
 
@@ -86,7 +86,7 @@ ids, scan fields (`scan.json`) or session evidence.
 - Cost: S. Effect: mechanical rules leave the prose; the hook prints errors to stderr and exits 2, which on
   PostToolUse "shows stderr to Claude" (https://code.claude.com/docs/en/hooks#exit-code-output).
 - When not: the tool is slow per file (over a few seconds), or sessions usually start in subdirectories, where the
-  root's hooks may not run (`judgement.md`).
+  shared root settings do not apply (`judgement.md`): put the hook in each area's own shared settings.
 
 ## Review step
 

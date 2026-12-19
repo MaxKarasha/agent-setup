@@ -19,7 +19,7 @@ This note records what Claude Code actually loads into context, measured with he
 
 Caveats on (a), both observed and reproducible:
 
-1. **Project settings are not inherited.** The `InstructionsLoaded` hook defined in the root `.claude/settings.json` fired for sessions started at the root and produced **0 events** for the session started in `app/`. The same session with the hook passed as `--settings <file>` produced all events. So project hooks are read from the starting directory only, while rules and memory files are read up the tree. (`-p` skips the workspace-trust dialog, so project settings applied at the root without any flag; the `--settings` flag was needed only for `app/`.)
+1. **The shared root `.claude/settings.json` is not inherited.** The `InstructionsLoaded` hook defined in the root `.claude/settings.json` fired for sessions started at the root and produced **0 events** for the session started in `app/`. The same session with the hook passed as `--settings <file>` produced all events. So the shared settings file is read from the starting directory only, while rules and memory files are read up the tree. The root `.claude/settings.local.json` behaves differently: see the addendum "Shared versus local settings". (`-p` skips the workspace-trust dialog, so project settings applied at the root without any flag; the `--settings` flag was needed only for `app/`.)
 2. **Imports of an ancestor `CLAUDE.md` were not expanded.** Root `CLAUDE.md` contains `@imp/imported.md`. From the root, `imp/imported.md` loaded (`load_reason: include`). From `app/`, the root `CLAUDE.md` loaded but `imp/imported.md` did not, in every run with transcript evidence (5 runs; the `instructions` attachment quoted under (a) lists no `imp/imported.md`, and neither does the hook log). The `@app-note.md` import inside `app/CLAUDE.md` did load from `app/`. Treat `@imports` of ancestor files as possibly not loaded when a session starts below the file.
 
 Any unclear result keeps the conservative default (counts as loaded / not triggered). None of the four was unclear.
@@ -239,5 +239,11 @@ Two further measurements on the same version (Claude Code 2.1.353, model `haiku`
 
 - **Method:** root `.claude/settings.json` with `{"permissions":{"deny":["Read(/secret.txt)","Read(/app/secret.txt)","Read(**/secret.txt)"]}}`, files `secret.txt` and `app/secret.txt`. One session started at the root asked to read `secret.txt`; one session started in `app/` asked to read `app/secret.txt`.
 - **Observed:** from the root, the Read was refused as denied by the permission settings. From `app/`, the Read returned the file's content.
-- **Result:** one `Read` deny rule in the root settings did not apply to a session started in `app/`, consistent with caveat 1 for hooks. Bash and Edit rules were not tested.
+- **Result:** one `Read` deny rule in the root `.claude/settings.json` did not apply to a session started in `app/`, consistent with caveat 1 for hooks. Bash and Edit rules were not tested, and neither was a deny rule in the root `.claude/settings.local.json`.
+
+### Shared versus local settings in subdirectory sessions
+
+- **Method:** a git repository in a non-temp folder with `app/` and `app/deep/`, Claude Code 2.1.353, model `haiku`, headless `claude -p`. An `InstructionsLoaded` hook that appends its stdin payload to a log was placed first in the root `.claude/settings.json`, then, in a separate setup, only in the root `.claude/settings.local.json`. One session was started at the root, one in `app/`, one in `app/deep/`. Two runs, with consistent results.
+- **Observed:** with the hook in the root `.claude/settings.json`: the root session logged 2 events, the `app/` session 0, the `app/deep/` session 0. With the hook in the root `.claude/settings.local.json`: the `app/` session logged 3 events and the `app/deep/` session 2.
+- **Result:** in a git repository the root `.claude/settings.local.json` applies to sessions started in subdirectories, as the settings docs say (they read the local file at the repository root since 2.1.211), while the shared root `.claude/settings.json` does not. The team's shared hooks and deny rules are the ones lost below the root; personal local settings survive. Outside a git repository the local file was not tested.
 

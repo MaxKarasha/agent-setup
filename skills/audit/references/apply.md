@@ -46,7 +46,8 @@ reads `tool_input.command` from the JSON on stdin, parses it, and on a match pri
 which blocks the call and shows Claude the reason; it exits 0 otherwise. Such a hook is for defiance (`evidence.md`).
 
 Describe the effect as "blocks the listed forms", never as "enforced", and tell the user that sessions started in a
-subdirectory may not get the root's deny rules or hooks (`judgement.md`, Loading consequences).
+subdirectory do not get the shared root `.claude/settings.json` (`judgement.md`, Loading consequences): the rule
+protects them only if each area's own shared settings repeat it.
 
 ## Decisions view (PB012)
 

@@ -290,7 +290,7 @@ test('CLI: measure start, status, stop; a bad subcommand is a usage error', () =
   assert.equal(start.code, 0);
   assert.match(start.out, /\.agent-setup\//);
   assert.match(start.out, /\.gitignore/);
-  assert.match(start.out, /repository root/);
+  assert.match(start.out, /subdirectory are logged too/);
   assert.match(start.out, /uninstalling/);
   assert.match(run(['measure', 'status', dir]).out, /measuring: on, 0 loads logged/);
   const stop = run(['measure', 'stop', dir]);
