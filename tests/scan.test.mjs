@@ -531,7 +531,7 @@ test('CLI: version, scan --out, explain, usage errors', () => {
   assert.equal(cli(['frobnicate']).status, 2);
   assert.equal(cli(['scan', '--bogus']).status, 2);
   assert.equal(cli(['scan', join(root, 'nope')]).status, 2);
-  assert.equal(cli([]).status, 0, 'no command: usage until Task 11 adds the HTML default');
+  assert.equal(cli(['--help']).status, 0); // no command writes the HTML report: tests/html-report.test.mjs runs it in temp dirs
 });
 
 test('CLI: runs through a symlink, as npm installs it in node_modules/.bin', { skip: process.platform === 'win32' && 'npm uses cmd shims on Windows' }, () => {

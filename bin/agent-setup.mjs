@@ -1,13 +1,18 @@
 #!/usr/bin/env node
 // agent-setup command line. `scan`, `explain` and `version` read the repository and never write into it, except the
-// `--out` file the user names. Exit codes: 0 done, 1 unexpected failure, 2 usage or configuration error.
+// `--out` and `--html` files the user names and, with `--html`, one compact history file in `.agent-setup/history/`
+// (the trend of the report). With no command it runs `scan . --html agent-setup-report.html`.
+// Exit codes: 0 done, 1 unexpected failure, 2 usage or configuration error.
 // Runtime imports: node:* and ../src only.
 import { mkdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { CONFIG_FILE, ConfigError } from '../src/config.mjs';
+import { CONFIG_FILE, ConfigError, loadConfig } from '../src/config.mjs';
+import { loadPricing } from '../src/cost.mjs';
+import { appendHistory, historyRecord, readHistory, renderHtml } from '../src/html-report.mjs';
+import { renderSummary } from '../src/summary.mjs';
 import { scan, VERSION } from '../src/scan.mjs';
 import { explain } from '../src/explain.mjs';
 import { SEVERITIES } from '../src/catalog.mjs';
@@ -16,8 +21,12 @@ import { fmt } from '../src/findings/common.mjs';
 const USAGE = `agent-setup ${VERSION}: audit how a repository's Claude Code instructions load into context.
 
 Usage:
-  agent-setup scan [root] [--out file] [--run-hooks] [--start dir]... [--area dir]
+  agent-setup
+      Same as "agent-setup scan . --html agent-setup-report.html": a one-page HTML report and a short summary.
+  agent-setup scan [root] [--out file] [--html file] [--run-hooks] [--start dir]... [--area dir]
       Scan a repository (default: the current directory) and print the JSON result, or write it to --out.
+      --html file  write the executive HTML report, print a summary instead of the JSON, and add one
+                   history file to .agent-setup/history/ (the report's trend)
       --run-hooks  run the SessionStart hooks of .claude/settings.json to measure their output
                    (this executes commands from the repository: pass it only if you trust them)
       --start dir  start directory to model (repeatable); default: the root and every directory with a CLAUDE.md
@@ -57,6 +66,7 @@ function requireDir(path, what) {
 function cmdScan(args, out) {
   const { values, positionals } = parse(args, {
     out: { type: 'string' },
+    html: { type: 'string' },
     'run-hooks': { type: 'boolean', default: false },
     start: { type: 'string', multiple: true },
     area: { type: 'string' },
@@ -72,16 +82,36 @@ function cmdScan(args, out) {
     home: values.home ? resolve(values.home) : homedir(),
   });
   const json = `${JSON.stringify(result, null, 2)}\n`;
+  if (values.html !== undefined) {
+    if (values.out) writeFile(values.out, json);
+    return writeReport(root, result, values.html, out);
+  }
   if (!values.out) {
     out.stdout(json);
     return 0;
   }
-  const file = resolve(values.out);
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, json);
+  writeFile(values.out, json);
   const counts = SEVERITIES.map((s) => [s, result.findings.filter((f) => f.severity === s).length]).filter(([, n]) => n > 0);
   const detail = counts.length ? ` (${counts.map(([s, n]) => `${n} ${s}`).join(', ')})` : '';
   out.stdout(`agent-setup: wrote ${values.out}: ${result.findings.length} findings${detail}, class ${result.profile.class}\n`);
+  return 0;
+}
+
+function writeFile(path, text) {
+  const file = resolve(path);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text);
+}
+
+/** The HTML report at `htmlPath`, one history file under `root`, and the terminal summary. */
+function writeReport(root, result, htmlPath, out) {
+  if (htmlPath === '') throw new UsageError('--html needs a file name');
+  const cost = loadConfig(root).cost;
+  const prices = loadPricing();
+  const history = readHistory(root);
+  writeFile(htmlPath, renderHtml(result, { cost, prices, root, history }));
+  appendHistory(root, historyRecord(result, { root }));
+  out.stdout(renderSummary(result, cost, { prices, root, htmlPath }));
   return 0;
 }
 
@@ -120,13 +150,9 @@ function cmdExplain(args, out) {
   return 0;
 }
 
-/**
- * No command. Task 11 turns this into `scan . --html agent-setup-report.html` plus the terminal summary;
- * until the HTML report exists it prints the usage.
- */
+/** No command: `scan . --html agent-setup-report.html` plus the terminal summary. */
 function cmdDefault(out) {
-  out.stdout(`${USAGE}\n`);
-  return 0;
+  return cmdScan(['.', '--html', 'agent-setup-report.html'], out);
 }
 
 export function main(argv, out = { stdout: (s) => process.stdout.write(s), stderr: (s) => process.stderr.write(s) }) {
