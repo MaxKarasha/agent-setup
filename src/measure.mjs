@@ -9,7 +9,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { BackupError, guardWorkDir } from './backup.mjs';
 import { readText } from './files.mjs';
-import { quoteHookPath } from './paths.mjs';
+import { quoteHookPath, tildePath } from './paths.mjs';
 import { safeText } from './safe-text.mjs';
 import { charCount, estimateTokens } from './tokens.mjs';
 
@@ -276,13 +276,6 @@ export function summarize(lines, root) {
     r.tokens += cost(l);
   }
   return { sessions: sessions.size, loads, byReason, labels: { sessions: 'measured', count: 'measured', chars: 'measured', tokens: 'estimated' } };
-}
-
-/** `path` with the user's home directory shown as `~` (shared output must not carry it). */
-function tildePath(path, home) {
-  if (path === home) return '~';
-  const prefix = home.endsWith(sep) ? home : home + sep;
-  return path.startsWith(prefix) ? `~/${path.slice(prefix.length).split(sep).join('/')}` : path;
 }
 
 /** Terminal text of a summary; logged paths are repository text, so they go through `safeText`. `home` replaces the real home directory (tests pass it). */

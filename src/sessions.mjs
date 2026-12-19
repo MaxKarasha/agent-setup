@@ -6,6 +6,7 @@
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { tildePath } from './paths.mjs';
 import { memorySlugs } from './settings.mjs';
 import { safeText } from './safe-text.mjs';
 
@@ -36,16 +37,19 @@ function projectFolder(root, home) {
 
 const isOutside = (rel) => rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel);
 
-/** `path` as a POSIX path relative to `root` (or to its real path, when `root` is a symlink) when it lies inside it, else as given. */
-function shownPath(root, realRoot, path) {
+/**
+ * `path` as a POSIX path relative to `root` (or to its real path, when `root` is a symlink) when it lies inside it;
+ * elsewhere under `home` as `~/…`; else as given.
+ */
+function shownPath({ root, realRoot, home }, path) {
   const abs = isAbsolute(path) ? path : resolve(root, path);
   let rel = relative(root, abs);
   if (isOutside(rel) && realRoot !== root) rel = relative(realRoot, abs);
-  return safeText(isOutside(rel) ? path : rel.split(sep).join('/'), { oneLine: true });
+  return safeText(isOutside(rel) ? tildePath(path, home) : rel.split(sep).join('/'), { oneLine: true });
 }
 
 /** The events of one `tool_use` block (a MultiEdit gives one per edit); none for a tool or input shape we do not read. */
-function eventsOfBlock(block, session, ts, root, realRoot) {
+function eventsOfBlock(block, session, ts, where) {
   const input = block.input;
   if (input === null || typeof input !== 'object') return [];
   const base = { session, ...(ts ? { ts } : {}), tool: block.name };
@@ -56,7 +60,7 @@ function eventsOfBlock(block, session, ts, root, realRoot) {
     return [{ ...base, command, snippet: command }];
   }
   if (typeof input.file_path !== 'string') return [];
-  const path = shownPath(root, realRoot, input.file_path);
+  const path = shownPath(where, input.file_path);
   let texts;
   if (block.name === 'Edit') texts = [input.new_string];
   else if (block.name === 'Write') texts = [input.content];
@@ -65,7 +69,7 @@ function eventsOfBlock(block, session, ts, root, realRoot) {
 }
 
 /** Events of one transcript file, in file order. Lines that do not parse are skipped. */
-function eventsOf(file, session, root, realRoot) {
+function eventsOf(file, session, where) {
   const out = [];
   for (const line of readFileSync(file, 'utf8').split('\n')) {
     if (!line.trim()) continue;
@@ -81,7 +85,7 @@ function eventsOf(file, session, root, realRoot) {
     const ts = typeof entry.timestamp === 'string' ? safeText(entry.timestamp, { oneLine: true }) : null;
     for (const block of content) {
       if (block?.type !== 'tool_use' || !['Bash', 'Edit', 'Write', 'MultiEdit'].includes(block.name)) continue;
-      out.push(...eventsOfBlock(block, session, ts, root, realRoot));
+      out.push(...eventsOfBlock(block, session, ts, where));
     }
   }
   return out;
@@ -139,7 +143,7 @@ export function extractSessions(projectDir, { since, max = DEFAULT_MAX_SESSIONS,
   for (const f of files.slice(0, Math.max(0, max))) {
     let found;
     try {
-      found = eventsOf(f.file, safeText(f.name, { oneLine: true }), root, realRoot);
+      found = eventsOf(f.file, safeText(f.name, { oneLine: true }), { root, realRoot, home });
     } catch {
       skipped++; // unreadable file
       continue;

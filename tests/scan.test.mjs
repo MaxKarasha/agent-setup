@@ -692,3 +692,25 @@ test('scan --home <empty dir> reads no personal layer: no personal entries, no p
   assert.deepEqual(r.personal, []);
   assert.ok(r.startDirs.every((d) => d.startup.every((f) => !f.personal || f.status !== 'ok')));
 });
+
+test('CLI: --start, --area and the explain target outside the root are usage errors (exit 2)', () => {
+  const root = makeRepo({ 'CLAUDE.md': '# X\n', 'app/CLAUDE.md': '# App\n' }, { git: false });
+  const outside = tempDir('agent-setup-outside-');
+  for (const args of [
+    ['scan', root, '--start', '..'],
+    ['scan', root, '--start', 'app', '--start', '../..'],
+    ['scan', root, '--start', outside],
+    ['scan', root, '--area', '../x'],
+    ['explain', '..', '--root', root],
+    ['explain', outside, '--root', root],
+    ['explain', 'app', '--root', root, '--start', '..'],
+  ]) {
+    const r = cli([...args, '--home', HOME]);
+    assert.equal(r.status, 2, `${args.slice(1).join(' ')}: ${r.stderr}`);
+    assert.match(r.stderr, /outside the root/, args.join(' '));
+    assert.equal(r.stdout, '');
+  }
+  assert.equal(cli(['scan', root, '--start', 'app', '--home', HOME]).status, 0);
+  assert.equal(cli(['scan', root, '--start', join(root, 'app'), '--home', HOME]).status, 0, 'an absolute path inside the root is fine');
+  assert.equal(cli(['explain', 'app', '--root', root, '--home', HOME]).status, 0);
+});

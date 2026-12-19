@@ -115,6 +115,16 @@ function requireDir(path, what) {
   if (!st.isDirectory()) throw new UsageError(`${what} ${path} is not a directory`);
 }
 
+/**
+ * `value` (a directory or file named relative to `root`) checked to lie inside the root: a UsageError names `flag` when it
+ * does not. An absolute path inside the root becomes a POSIX path relative to it; a relative one is returned as given.
+ */
+function insideRootArg(root, value, flag) {
+  const rel = relative(root, resolve(root, value));
+  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw new UsageError(`${flag} ${stripControls(value)} lies outside the root`);
+  return isAbsolute(value) ? rel.split(sep).join('/') || '.' : value;
+}
+
 function cmdScan(args, out) {
   const { values, positionals } = parse(args, {
     out: { type: 'string' },
@@ -132,10 +142,12 @@ function cmdScan(args, out) {
   }
   const root = resolve(positionals[0] ?? '.');
   requireDir(root, 'root');
+  const startDirs = values.start?.map((d) => insideRootArg(root, d, '--start')) ?? null;
+  const area = values.area === undefined ? null : insideRootArg(root, values.area, '--area');
   const result = scan(root, {
     runHooks: values['run-hooks'],
-    startDirs: values.start ?? null,
-    area: values.area ?? null,
+    startDirs,
+    area,
     home: values.home ? resolve(values.home) : homedir(),
     exclude: [values.out, values.html].map((f) => insideRoot(root, f)).filter(Boolean),
   });
@@ -144,7 +156,7 @@ function cmdScan(args, out) {
   const json = `${JSON.stringify(result, null, 2)}\n`;
   if (values.html !== undefined) {
     const summary = writeReport(root, result, values.html, out);
-    if (values.out) writeFile(values.out, json, '--out');
+    if (values.out) writeFile(values.out, json, '--out', 'agent-setup scan [root] --out <file>');
     out.stdout(summary);
     return 0;
   }
@@ -152,7 +164,7 @@ function cmdScan(args, out) {
     out.stdout(json);
     return 0;
   }
-  writeFile(values.out, json, '--out');
+  writeFile(values.out, json, '--out', 'agent-setup scan [root] --out <file>');
   const counts = SEVERITIES.map((s) => [s, result.findings.filter((f) => f.severity === s).length]).filter(([, n]) => n > 0);
   const detail = counts.length ? ` (${counts.map(([s, n]) => `${n} ${s}`).join(', ')})` : '';
   out.stdout(`agent-setup: wrote ${values.out}: ${result.findings.length} findings${detail}, class ${result.profile.class}\n`);
@@ -166,8 +178,8 @@ function insideRoot(root, file) {
   return rel === '' || rel.startsWith('..') || isAbsolute(rel) ? null : rel.split(sep).join('/');
 }
 
-/** Writes `text` to `path`; a file system refusal becomes a WriteError that names `flag` and the reason. */
-function writeFile(path, text, flag) {
+/** Writes `text` to `path`; a file system refusal becomes a WriteError that names `flag`, the reason and the `usage` to retry with. */
+function writeFile(path, text, flag, usage) {
   const file = resolve(path);
   try {
     mkdirSync(dirname(file), { recursive: true });
@@ -179,12 +191,13 @@ function writeFile(path, text, flag) {
       EROFS: 'read-only file system',
       EISDIR: 'it is a directory',
       ENOTDIR: 'a parent is not a directory',
+      EEXIST: 'a parent is not a directory', // mkdir of a parent that exists as a file
       ENOENT: 'a parent directory is missing',
       ENAMETOOLONG: 'file name too long',
       ENOSPC: 'no space left',
     }[e.code];
     if (!why) throw e;
-    throw new WriteError(`cannot write the ${flag} file ${path} (${why}). Run it in a directory you can write to, or name another file: agent-setup scan . ${flag} <file>`);
+    throw new WriteError(`cannot write the ${flag} file ${stripControls(path)} (${why}). Run it in a directory you can write to, or name another file: ${usage}`);
   }
 }
 
@@ -193,7 +206,7 @@ function writeReport(root, result, htmlPath, out) {
   const cost = loadConfig(root).cost;
   const prices = loadPricing();
   const history = readHistory(root);
-  writeFile(htmlPath, renderHtml(result, { cost, prices, root, history }), '--html');
+  writeFile(htmlPath, renderHtml(result, { cost, prices, root, history }), '--html', 'agent-setup scan [root] --html <file>');
   try {
     appendHistory(root, historyRecord(result, { root }));
   } catch (e) {
@@ -212,7 +225,9 @@ function cmdExplain(args, out) {
   if (positionals.length !== 1) throw new UsageError('explain takes exactly one <dir|file>');
   const root = resolve(values.root ?? '.');
   requireDir(root, 'root');
-  const r = explain(root, positionals[0], { startDir: values.start ?? '', home: values.home ? resolve(values.home) : homedir() });
+  const target = insideRootArg(root, positionals[0], 'explain target');
+  const startDir = values.start === undefined ? '' : insideRootArg(root, values.start, '--start');
+  const r = explain(root, target, { startDir, home: values.home ? resolve(values.home) : homedir() });
   if (values.json) {
     out.stdout(`${JSON.stringify(r, null, 2)}\n`);
     return 0;
@@ -375,7 +390,7 @@ function cmdSessions(args, out) {
     out.stdout(json);
     return 0;
   }
-  writeFile(values.out, json, '--out');
+  writeFile(values.out, json, '--out', 'agent-setup sessions [root] --out <file>');
   out.stdout(`agent-setup: wrote ${safeText(values.out, { oneLine: true })}: ${result.events.length} events from ${result.sessions} ${result.sessions === 1 ? 'session' : 'sessions'}\n`);
   return 0;
 }

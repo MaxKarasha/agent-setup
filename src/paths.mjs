@@ -41,6 +41,13 @@ export function quoteHookPath(abs) {
   return /["$`%\\\u0000-\u001f\u007f]/.test(p) ? null : `"${p}"`;
 }
 
+/** `path` with the user's home directory `home` shown as `~` (shared output must not carry it); other paths as they are. */
+export function tildePath(path, home) {
+  if (path === home) return '~';
+  const prefix = home.endsWith(sep) ? home : home + sep;
+  return path.startsWith(prefix) ? `~/${path.slice(prefix.length).split(sep).join('/')}` : path;
+}
+
 /** Directory an instruction file governs: `.claude/CLAUDE.md` belongs to its parent directory, `a/.claude/CLAUDE.md` to `a`. */
 export function areaOf(rel) {
   const d = dirOf(rel);

@@ -224,3 +224,30 @@ test('sessions: CLI prints JSON, writes --out, rejects bad --since and --max', (
   assert.equal(run(['sessions', join(root, 'missing')]).code, 2);
   assert.match(run(['--help']).out, /agent-setup sessions \[root\]/);
 });
+
+test('a path outside the root but under the home directory is shown as ~/…', () => {
+  const root = tempDir('agent-setup-proj-');
+  const home = tempDir('agent-setup-home-');
+  const dir = join(home, '.claude', 'projects', slugOf(root));
+  mkdirSync(dir, { recursive: true });
+  const edit = (file_path) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Write', input: { file_path, content: 'x' } }] } });
+  const elsewhere = join(tempDir('agent-setup-else-'), 'x.md');
+  writeFileSync(join(dir, 's.jsonl'), [edit(join(home, 'notes', 'todo.md')), edit(join(root, 'a.md')), edit(elsewhere)].join('\n'));
+  const paths = extractSessions(root, { home }).events.map((e) => e.path);
+  assert.deepEqual(paths.sort(), ['a.md', '~/notes/todo.md', elsewhere].sort());
+  assert.ok(!JSON.stringify(paths).includes(home));
+});
+
+test('sessions --out that cannot be written names the sessions command and strips control characters from the path', () => {
+  const root = tempDir('agent-setup-proj-');
+  const { home } = fakeHome(root);
+  const base = tempDir('agent-setup-out-');
+  const name = process.platform === 'win32' ? 'f' : 'f\u001b[31m'; // Windows file names cannot hold control characters
+  writeFileSync(join(base, name), 'a file, not a folder');
+  const r = run(['sessions', root, '--home', home, '--out', join(base, name, 'ev.json')]);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /cannot write the --out file .*\(a parent is not a directory\)/);
+  assert.ok(!r.err.includes('\u001b'), r.err);
+  assert.match(r.err, /agent-setup sessions \[root\] --out <file>/);
+  assert.doesNotMatch(r.err, /agent-setup scan/);
+});
