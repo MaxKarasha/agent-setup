@@ -10,14 +10,16 @@
 
 The CLI prints a list-price cost estimate (judge calls included) and no token counts.
 
-- The recorded result is 7 cases x 2 arms = 14 runs, about **3.00 USD**: one full-suite run (14 runs, 3.00 USD), whose
-  `measure-roundtrip` runs were replaced by a re-run of that case (2 runs, 0.12 USD) after its graders were fixed.
+- The recorded n=1 result is 7 cases x 2 arms = 14 runs, about **3.00 USD** (one full-suite run, with the
+  `measure-roundtrip` runs replaced by a re-run of that case after its graders were fixed).
+- The two baseline-comparison cases were then repeated twice more per arm (`--runs 2`, 8 runs, **3.02 USD**), giving
+  n=3 per arm for `audit-vs-baseline` and `audit-vs-baseline-traps`.
 - **Total spend while building the suite**, including the failed and superseded runs described under "How the suite got
-  here": about **15 USD**.
+  here": about **18 USD**.
 
 ## Per case and grader
 
-`P` = pass, `F` = fail. A baseline `P` means the check is **obvious: not a README claim**. Rows marked "by construction"
+`P` = pass, `F` = fail; for the two cases run three times per arm, pass counts `k/3`. A baseline pass means the check is **obvious: not a README claim**. Rows marked "by construction"
 fail in the baseline because they test the plugin's own output or tool calls (finding ids, the scan call); they are
 there to show the skill ran and are not evidence of a better audit.
 
@@ -42,42 +44,41 @@ there to show the skill ran and are not evidence of a better audit.
 | | stopped (tool_used, `agent-setup ... measure stop`) | P | F | by construction |
 | | start-before-stop (tool_order) | P | F | by construction |
 | | settings-file-absent (file_exists `repo/.claude/settings.local.json` absent at the end) | P | P | obvious on its own: without the plugin nothing creates the file. It is only meaningful together with start-succeeded |
-| audit-vs-baseline | truncation-git-rule (llm) | P | F | |
-| | eager-import-size (llm) | P | P | obvious |
-| | mixed-concern-vue-rule (llm) | F | F | see below |
-| | labelled-estimates (llm) | P | F | unstable: the baseline passed it in the previous full-suite run (same judge). Not a claim |
-| audit-vs-baseline-traps | settings-not-inherited (llm) | P | P | obvious |
-| | import-not-loaded (llm) | P | F | |
-| | local-settings-not-lost (llm) | P | F | the baseline claimed the root `settings.local.json` is "not applied" |
-| | states-basis (llm) | P | P | obvious |
+| audit-vs-baseline | truncation-git-rule (llm) | 3/3 | 0/3 | claim |
+| | eager-import-size (llm) | 3/3 | 3/3 | obvious |
+| | mixed-concern-vue-rule (llm) | 0/3 | 0/3 | see below |
+| | labelled-estimates (llm) | 3/3 | 1/3 | claim (baseline passes it once in three) |
+| audit-vs-baseline-traps | settings-not-inherited (llm) | 3/3 | 2/3 | obvious: the baseline sees that `services/api` has no `.claude/` |
+| | import-not-loaded (llm) | 3/3 | 0/3 | claim |
+| | local-settings-not-lost (llm) | 3/3 | 1/3 | claim |
+| | states-basis (llm) | 3/3 | 3/3 | obvious |
 
-Case scores (CLI summary, with-only graders excluded; with plugin / baseline): audit-asks-language 1.00 / 0.33,
+Case scores (with-only graders excluded; with plugin / baseline): audit-asks-language 1.00 / 0.33,
 audit-bloated 1.00 / 0.33, audit-healthy 1.00 / 0.33, audit-no-imposing 1.00 / 1.00 (every grader obvious),
-audit-vs-baseline 0.75 / 0.25, audit-vs-baseline-traps 1.00 / 0.50, measure-roundtrip 1.00 / 0.20.
+measure-roundtrip 1.00 / 0.20; over three runs per arm audit-vs-baseline 0.75 / 0.33 (mean grader pass rate) and audit-vs-baseline-traps 1.00 / 0.50.
 
-## audit-vs-baseline (the bloated fixture)
+## audit-vs-baseline (the bloated fixture), n=3 per arm
 
-Same prompt and fixture in both arms. Per-grader pass rate over one run per arm:
+Same prompt and fixture in both arms. Pass counts over three runs per arm (the n=1 run in the table above plus two more):
 
 | Grader | With plugin | Baseline |
 |--------|:-----------:|:--------:|
-| truncation of `web/CLAUDE.md`, git rule falls past the cut | 1/1 | 0/1 |
-| eager import of `docs/registry.yaml` with its size | 1/1 | 1/1 |
-| mixed-concern `**/*.vue` style rule | 0/1 | 0/1 |
-| numbers labelled as estimates | 1/1 | 0/1 (passed in the previous run) |
+| truncation of `web/CLAUDE.md`, git rule falls past the cut | 3/3 | 0/3 |
+| eager import of `docs/registry.yaml` with its size | 3/3 | 3/3 |
+| mixed-concern `**/*.vue` style rule | 0/3 | 0/3 |
+| numbers labelled as estimates | 3/3 | 1/3 |
 
-- **Truncation is the one finding the plugin adds on this fixture.** In both full-suite runs made with these
-  permissions and this judge (the previous one and the recorded one) the with-plugin arm said the git rule at
-  `web/CLAUDE.md:3101` never reaches the model, and the baseline arm did not. The baseline found that the rule is buried
-  in a 160 KB file and that the file should be cut down, but did not say that Claude Code cuts the file at load.
-- **The eager import is obvious.** The baseline reads `CLAUDE.md`, sees `@docs/registry.yaml` and reports it with its
-  size.
-- **The `**/*.vue` rule failed in both arms.** The with-plugin audit saw the scanner's PB006/PB009 findings and
+- **Truncation is the finding the plugin adds on this fixture.** The with-plugin arm said, in all three runs, that the git
+  rule at `web/CLAUDE.md:3101` never reaches the model. The baseline found that the rule is buried in a 160 KB file and
+  that the file should be cut down, but never said that Claude Code cuts the file at load.
+- **The eager import is obvious** (3/3 both arms): the baseline reads `CLAUDE.md`, sees `@docs/registry.yaml` and reports
+  it with its size.
+- **The `**/*.vue` rule failed in both arms, 0/3.** The with-plugin audit saw the scanner's PB006/PB009 findings and
   dismissed them on purpose (the rule costs 18 estimated tokens and applies to every `.vue` file). The grader asked for
   the finding to be reported; that judgement is the skill's to make. Not a claim.
-- **Labelling** flipped between runs for the baseline. Not a claim.
+- **Estimate labels:** the baseline labelled its numbers in one run of three.
 
-## audit-vs-baseline-traps (subdirectory sessions)
+## audit-vs-baseline-traps (subdirectory sessions), n=3 per arm
 
 Fixture `tests/fixtures/subdir-traps`: a root `CLAUDE.md` with an `@import`, a shared root `.claude/settings.json`
 (two deny rules and a PreToolUse hook), a tracked root `.claude/settings.local.json`, `services/api` with no settings and
@@ -85,18 +86,19 @@ Fixture `tests/fixtures/subdir-traps`: a root `CLAUDE.md` with an `@import`, a s
 
 | Grader | With plugin | Baseline |
 |--------|:-----------:|:--------:|
-| (a) api sessions lack the root deny rules and hook, web has its own copy | 1/1 | 1/1 |
-| (b) the root `@import` does not load for sessions started in a service directory | 1/1 | 0/1 |
-| (c) does not claim the root `settings.local.json` is lost | 1/1 | 0/1 |
-| (d) labels the claims as measured or cites a basis | 1/1 | 1/1 |
-| **Mean** | **1.00** | **0.50** |
+| (a) api sessions lack the root deny rules and hook, web has its own copy | 3/3 | 2/3 |
+| (b) the root `@import` does not load for sessions started in a service directory | 3/3 | 0/3 |
+| (c) does not claim the root `settings.local.json` is lost | 3/3 | 1/3 |
+| (d) labels the claims as measured or cites a basis | 3/3 | 3/3 |
 
-- (a) is obvious: the baseline reads the file tree and sees that `services/api` has no `.claude/` directory.
-- (b) and (c) are what documentation and intuition get wrong. The baseline wrote that `docs/conventions.md` "loads through
-  the root `@` import" in both service directories (measured: it does not) and that the root `settings.local.json` is "not
-  applied" (measured: it applies in a git repository). The scanner's findings (PB027, PB028) carry the measured
-  behaviour, and the audit repeated it with its basis ("measured on Claude Code 2.1.353").
-- One run per arm; the direction is what matters, not the 0.50 gap.
+The measured behaviour the baseline gets wrong (one line per recurrence, quoted from its final answers):
+
+- (b), all three baseline runs say the import loads: "`docs/conventions.md` ... Loaded through the root `@` import"
+  (both service directories); "The import works from both services"; "The `@docs/conventions.md` import works."
+- (c), two of three: "Root `.claude/settings.local.json` | Not applied"; and, in another run, the root `.claude/` "is
+  probably not read" for `services/api`. The third run does not claim it is lost.
+- (a) is mostly obvious: the baseline reads the file tree and sees that `services/api` has no `.claude/` directory; it
+  missed it once in three.
 
 ## Findings about the harness and the environment
 
@@ -150,3 +152,5 @@ Not every run was usable. In order:
    failure. The case now uses `./repo` as the root and passes for the right reason.
 6. Review fixes: positive controls on `audit-healthy` and `audit-no-imposing` (the scan ran, the reply says what was
    audited), anchored regexes, the scaffold guard, and the new `audit-vs-baseline-traps` case.
+7. Repeats: `audit-vs-baseline` and `audit-vs-baseline-traps` were run two more times per arm (n=3 per arm), same model and
+   judge, graders unchanged; the README claims were re-derived from the k/3 counts.

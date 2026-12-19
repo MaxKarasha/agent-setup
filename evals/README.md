@@ -50,16 +50,18 @@ claude plugin eval <path-to-this-repository> --scaffold --trust-plugin --no-publ
 
 ## Claims
 
-The README may claim only graders where the plugin arm passes and the baseline arm fails on a comparable prompt, and
-that are not true by construction (the plugin's own finding ids or tool calls). One run per arm, Sonnet 5.5,
-2026-12-19; details and every other row in [RESULTS.md](RESULTS.md).
+The README may claim only graders where the plugin arm passes in at least 2 of 3 runs and the baseline arm in at most 1
+of 3, on a comparable prompt, and that are not true by construction (the plugin's own finding ids or tool calls). Three
+runs per arm, Sonnet 5.5, 2026-12-19; every other row is in [RESULTS.md](RESULTS.md).
 
 | Case | Grader | With plugin | Baseline |
 |------|--------|:-----------:|:--------:|
-| `audit-vs-baseline` | the truncation of `web/CLAUDE.md`, with its git rule past the cut | pass | fail |
-| `audit-vs-baseline-traps` | the root `@import` does not load for sessions started in a service directory | pass | fail |
-| `audit-vs-baseline-traps` | does not claim the root `settings.local.json` is lost (the baseline does) | pass | fail |
+| `audit-vs-baseline` | the truncation of `web/CLAUDE.md`, with its git rule past the cut | 3/3 | 0/3 |
+| `audit-vs-baseline` | numbers labelled as estimates | 3/3 | 1/3 |
+| `audit-vs-baseline-traps` | the root `@import` does not load for sessions started in a service directory | 3/3 | 0/3 |
+| `audit-vs-baseline-traps` | does not claim the root `settings.local.json` is lost | 3/3 | 1/3 |
 
-Not claims, because the baseline passes them or the result is unstable: the eager import of `docs/registry.yaml`, the
-estimate labels, that `services/api` runs without the root deny rules and hook, the basis for those claims, and the
-`**/*.vue` rule (both arms fail it).
+Not claims, because the baseline passes them too often or both arms fail: the eager import of `docs/registry.yaml` (3/3
+both), that `services/api` runs without the root deny rules and hook (3/3 vs 2/3), the basis for those claims (3/3
+both), and the `**/*.vue` rule (0/3 both). The baseline's wrong statements, such as "the import works from both
+services", are quoted in RESULTS.md.
