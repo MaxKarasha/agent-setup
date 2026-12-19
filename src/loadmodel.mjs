@@ -334,7 +334,8 @@ function loadMemoryFiles(root, d, { out, seen, parents, texts, follow }) {
  * Everything a session started in `startDir` has in context before the first prompt (repository part):
  * `CLAUDE.md` and `CLAUDE.local.md` from the root down to `startDir`, the `.claude/rules` files without
  * `paths` (or whose frontmatter does not parse), and their `@imports`. Imports of ancestor files are not
- * expanded unless `facts.ancestorImportsLoad` (measured). Startup files are not truncated (`facts.startupFilesTruncated`).
+ * expanded unless `facts.ancestorImportsLoad` (measured). Startup files are modelled whole
+ * (`facts.startupFilesTruncated`): delivered whole up to 45,000 chars (measured); larger untested.
  */
 export function startupSet(root, startDir, ctx) {
   const dir = normDir(startDir);

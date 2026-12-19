@@ -2574,7 +2574,7 @@ var CATALOG = Object.freeze([
     "low",
     'A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of a long lazily loaded file (nested `CLAUDE.md`, its imports, a path rule) that is already past half of the size cap. That tail is what the cap cuts first if the file grows. Position itself has no measured effect on adherence (a study of 1,650 Claude Code sessions found none).',
     "Keep guardrails out of the tail: split the file, or move them to the root `CLAUDE.md`.",
-    "A lazily loaded file over 200 lines and at least half of the configured window's truncation limit (75,000 of 150,000 chars by default) has a safety keyword after 70% of its lines, and the line still reaches the model. Startup files are not checked: they were delivered whole up to 45,000 chars (larger not tested).",
+    "A lazily loaded file over 200 lines whose injected text (frontmatter and HTML comments stripped) is between half of the configured truncation limit and the limit itself (75,000 to 150,000 chars by default; a file over it is PB003) has a safety keyword after 70% of its lines. Startup files are not checked: they were delivered whole up to 45,000 chars (larger not tested).",
     "The keyword is part of an example or a quoted message, not a rule."
   ),
   det(
@@ -3090,22 +3090,23 @@ function bloatFindings(core, cuts) {
   }
   return out;
 }
-function lateSafetyFindings(core, cuts) {
+function lateSafetyFindings(core) {
   const out = [];
-  const win = configuredWindow(core.config);
-  const limit = win === "200K" ? core.config.truncationLimit200k : core.config.truncationLimit;
-  const loaded2 = new Set(core.startDirs.flatMap((d) => [...d.lazy.flatMap((a) => a.files.map((f) => f.path)), ...d.pathRules.filter((r) => !r.parseError).map((r) => r.path)]));
+  const limit = core.config.truncationLimit;
+  const lazyFiles = core.startDirs.flatMap((d) => d.lazy.flatMap((a) => a.files.map((f) => f.path)));
+  const rules = new Set(core.startDirs.flatMap((d) => d.pathRules.filter((r) => !r.parseError).map((r) => r.path)));
+  const loaded2 = /* @__PURE__ */ new Set([...lazyFiles, ...rules]);
   for (const [path, { text: text2 }] of core.texts) {
     if (!loaded2.has(path)) continue;
-    const chars = charCount(text2);
-    if (chars < limit * NEAR_CAP_SHARE) continue;
+    const injected = stripHtmlCommentsMapped(rules.has(path) ? parseFrontmatter(text2).body : text2).text;
+    const chars = charCount(injected);
+    if (chars < limit * NEAR_CAP_SHARE || chars > limit) continue;
     const total = text2.replace(/\n$/, "").split("\n").length;
     if (total <= core.config.claudeMdLineWarn) continue;
     const from = Math.ceil(total * LATE_SHARE);
-    const cutLine = cuts.get(path)?.cuts.find((c) => c.window === win)?.t.cutLine ?? Infinity;
     const late = [];
     for (const { line, text: l } of proseLinesOf(/* @__PURE__ */ new Map([[path, text2]]))) {
-      if (line <= from || line > cutLine) continue;
+      if (line <= from) continue;
       if (core.loc.safety.some((re) => re.test(l))) late.push({ line, text: l });
     }
     if (late.length === 0) continue;
@@ -3196,7 +3197,7 @@ function loadingFindings(core) {
     ...importFindings(core),
     ...bloatFindings(core, cuts),
     ...truncationFindings(core, cuts),
-    ...lateSafetyFindings(core, cuts),
+    ...lateSafetyFindings(core),
     ...ruleFindings(core),
     ...budgetFindings(core)
   ];

@@ -38,7 +38,7 @@ export const CATALOG = Object.freeze([
   det('PB004', 'late-safety-rule', 'low',
     'A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of a long lazily loaded file (nested `CLAUDE.md`, its imports, a path rule) that is already past half of the size cap. That tail is what the cap cuts first if the file grows. Position itself has no measured effect on adherence (a study of 1,650 Claude Code sessions found none).',
     'Keep guardrails out of the tail: split the file, or move them to the root `CLAUDE.md`.',
-    'A lazily loaded file over 200 lines and at least half of the configured window\'s truncation limit (75,000 of 150,000 chars by default) has a safety keyword after 70% of its lines, and the line still reaches the model. Startup files are not checked: they were delivered whole up to 45,000 chars (larger not tested).',
+    'A lazily loaded file over 200 lines whose injected text (frontmatter and HTML comments stripped) is between half of the configured truncation limit and the limit itself (75,000 to 150,000 chars by default; a file over it is PB003) has a safety keyword after 70% of its lines. Startup files are not checked: they were delivered whole up to 45,000 chars (larger not tested).',
     'The keyword is part of an example or a quoted message, not a rule.'),
   det('PB005', 'over-broad-trigger', 'high',
     'A pointer tells the agent to read a large document before any edit or task, so it loads for work that never needed it.',

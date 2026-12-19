@@ -582,8 +582,35 @@ test('PB004: a lazy file far from the cap is not reported', () => {
 });
 
 test('PB004: a rule whose frontmatter does not parse loads at start, so it is not reported', () => {
-  const body = `${Array.from({ length: 1300 }, (_, i) => `- Note ${String(i).padStart(4, '0')}: keep the build green and the logs quiet.`).join('\n')}\n- Never run \`terraform apply\` against prod.\n`;
+  // 1,500 lines ≈ 81,000 chars: past half of the cap, so only the parse-error exclusion keeps PB004 away.
+  const body = `${Array.from({ length: 1500 }, (_, i) => `- Note ${String(i).padStart(4, '0')}: keep the build green and the logs quiet.`).join('\n')}\n- Never run \`terraform apply\` against prod.\n`;
   const r = run(makeRepo({ 'CLAUDE.md': '# X\n', '.claude/rules/infra.md': `---\npaths: [unclosed\n---\n${body}`, 'infra/main.tf': 'x\n' }));
   assert.equal(byId(r, 'PB010').length, 1);
   assert.equal(byId(r, 'PB004').length, 0);
+});
+
+// A lazy file of exactly `chars` characters (as injected), over 200 lines, with a safety rule in its last 30%.
+function lateSafetyFile(chars, { comment = '' } = {}) {
+  const tail = '- Never run `terraform apply` against prod.\n';
+  const lines = Array.from({ length: 400 }, (_, i) => `- Note ${String(i).padStart(3, '0')}: keep the build green.`);
+  const head = `# Notes\n${comment}`;
+  const fixed = head.length - comment.length + lines.join('\n').length + 1 + tail.length;
+  const pad = chars - fixed - 1; // one more newline after the padding line
+  assert.ok(pad > 0, 'file too small for the fixture');
+  return `${head}${'x'.repeat(pad)}\n${lines.join('\n')}\n${tail}`;
+}
+
+test('PB004: the near-cap threshold is half of the configured limit, measured on the injected text', () => {
+  const at = (chars, opts) => byId(run(makeRepo({ 'CLAUDE.md': '# X\n', 'api/CLAUDE.md': lateSafetyFile(chars, opts), 'api/a.js': 'x\n' })), 'PB004').length;
+  assert.equal(at(75000), 1, 'exactly half of 150,000 is reported');
+  assert.equal(at(74999), 0, 'just under half is not');
+  // An HTML comment is stripped before injection, so it does not count: 70,000 injected chars, about 80,000 on disk.
+  assert.equal(at(70000, { comment: `<!--\n${'c'.repeat(10000)}\n-->\n` }), 0);
+});
+
+test('PB004: the threshold follows the configured truncationLimit', () => {
+  const config = JSON.stringify({ contextWindow: 200000, truncationLimit: 100000 });
+  const at = (chars) => byId(run(makeRepo({ '.agent-setup.json': config, 'CLAUDE.md': '# X\n', 'api/CLAUDE.md': lateSafetyFile(chars), 'api/a.js': 'x\n' })), 'PB004').length;
+  assert.equal(at(45000), 0, 'under half of the configured 100,000');
+  assert.equal(at(55000), 1);
 });

@@ -47,7 +47,7 @@ which blocks the call and shows Claude the reason; it exits 0 otherwise. Such a 
 
 Describe the effect as "blocks the listed forms", never as "enforced", and tell the user that sessions started in a
 subdirectory do not get the shared root `.claude/settings.json` (`judgement.md`, Loading consequences): the rule
-protects them only if each area's own shared settings repeat it.
+protects them only if each area's own shared settings repeat it (that remedy is not measured).
 
 ## Decisions view (PB012)
 
@@ -85,7 +85,8 @@ Ask first: this adds files that run in the team's pipeline.
 
 ## Secrets (PB015)
 
-Replace the value with an environment variable reference if the config needs one. A backup taken before the edit
+Tell the user to rotate the secret first, and never print it. Replace the value with an environment variable
+reference if the config needs one. A backup taken before the edit
 holds the value too: name its id so the user can delete it after rotating.
 
 ## Agent contract and attribution

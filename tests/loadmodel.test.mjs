@@ -200,7 +200,7 @@ test('startupSet from web/: ancestors load, imports of the ancestor CLAUDE.md do
   assert.equal(byPath(set, 'CLAUDE.md').reason, 'ancestor');
   const own = byPath(set, 'web/CLAUDE.md');
   assert.equal(own.reason, 'ancestor');
-  assert.equal(own.chars, 160000); // startup files are not truncated (measured)
+  assert.equal(own.chars, 160000); // startup files are modelled whole: delivered whole up to 45,000 chars (measured); larger untested
   assert.equal(byPath(set, 'docs/registry.yaml'), undefined);
   assert.equal(byPath(set, 'notes/a.md'), undefined);
   assert.ok(byPath(set, '.claude/rules/always.md'));

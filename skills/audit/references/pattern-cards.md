@@ -86,7 +86,8 @@ ids, scan fields (`scan.json`) or session evidence.
 - Cost: S. Effect: mechanical rules leave the prose; the hook prints errors to stderr and exits 2, which on
   PostToolUse "shows stderr to Claude" (https://code.claude.com/docs/en/hooks#exit-code-output).
 - When not: the tool is slow per file (over a few seconds), or sessions usually start in subdirectories, where the
-  shared root settings do not apply (`judgement.md`): put the hook in each area's own shared settings.
+  shared root settings do not apply (`judgement.md`): put the hook in each area's own shared settings (remedy not
+  measured).
 
 ## Review step
 

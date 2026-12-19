@@ -32,4 +32,4 @@ installed plugin.
      confidence. Change nothing until the user picks an item, and back up a file before editing it.
 5. For a ratio between the estimate and the real token count, run `calibrate`. It sends the text of the instruction
    files (secrets redacted) to the Anthropic API, so say so first, and it needs `ANTHROPIC_API_KEY` in the
-   environment.
+   environment. Never print or store the API key.

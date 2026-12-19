@@ -193,25 +193,28 @@ function bloatFindings(core, cuts) {
   return out;
 }
 
-function lateSafetyFindings(core, cuts) {
+function lateSafetyFindings(core) {
   const out = [];
-  const win = configuredWindow(core.config);
-  // Only lazily loaded files (nested `CLAUDE.md`, their imports, path rules) near the cap: their tail is what the size
-  // cap cuts first if they grow. Startup files were delivered whole up to 45,000 chars (larger not tested), and
-  // position itself has no measured effect on adherence, so startup files are not checked.
-  const limit = win === '200K' ? core.config.truncationLimit200k : core.config.truncationLimit;
-  const loaded = new Set(core.startDirs.flatMap((d) => [...d.lazy.flatMap((a) => a.files.map((f) => f.path)), ...d.pathRules.filter((r) => !r.parseError).map((r) => r.path)]));
+  // Only lazily loaded files (nested `CLAUDE.md`, their imports, path rules) between half of the configured cap and
+  // the cap itself: their tail is what the cap cuts first if they grow. A file already over the cap is PB003's. The
+  // size is that of the injected text (frontmatter and HTML comments stripped), as PB003 measures it. Startup files
+  // were delivered whole up to 45,000 chars (measured; larger untested), and position itself has no measured effect on
+  // adherence, so startup files are not checked.
+  const limit = core.config.truncationLimit;
+  const lazyFiles = core.startDirs.flatMap((d) => d.lazy.flatMap((a) => a.files.map((f) => f.path)));
+  const rules = new Set(core.startDirs.flatMap((d) => d.pathRules.filter((r) => !r.parseError).map((r) => r.path)));
+  const loaded = new Set([...lazyFiles, ...rules]);
   for (const [path, { text }] of core.texts) {
     if (!loaded.has(path)) continue;
-    const chars = charCount(text);
-    if (chars < limit * NEAR_CAP_SHARE) continue;
+    const injected = stripHtmlCommentsMapped(rules.has(path) ? parseFrontmatter(text).body : text).text;
+    const chars = charCount(injected);
+    if (chars < limit * NEAR_CAP_SHARE || chars > limit) continue;
     const total = text.replace(/\n$/, '').split('\n').length;
     if (total <= core.config.claudeMdLineWarn) continue;
     const from = Math.ceil(total * LATE_SHARE);
-    const cutLine = cuts.get(path)?.cuts.find((c) => c.window === win)?.t.cutLine ?? Infinity;
     const late = [];
     for (const { line, text: l } of proseLinesOf(new Map([[path, text]]))) {
-      if (line <= from || line > cutLine) continue;
+      if (line <= from) continue;
       if (core.loc.safety.some((re) => re.test(l))) late.push({ line, text: l });
     }
     if (late.length === 0) continue;
@@ -305,7 +308,7 @@ export function loadingFindings(core) {
     ...importFindings(core),
     ...bloatFindings(core, cuts),
     ...truncationFindings(core, cuts),
-    ...lateSafetyFindings(core, cuts),
+    ...lateSafetyFindings(core),
     ...ruleFindings(core),
     ...budgetFindings(core),
   ];

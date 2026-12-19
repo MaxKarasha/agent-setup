@@ -21,8 +21,9 @@ bare file names) report `medium` or `low`, as their sections say.
 Shared settings are evaluated per start directory. Claude Code reads the shared `.claude/settings.json` from the
 directory a session starts in, not from its ancestors (measured: loading facts, caveat 1 and addendum), so a session
 started in `web/` runs `web/.claude/settings.json` hooks and none of the root's shared ones. The root
-`.claude/settings.local.json` is different: in a git repository it applied to sessions started in subdirectories
-(measured: loading facts, addendum "Shared versus local settings"). The scanner still models a start directory's own
+`.claude/settings.local.json` is different: in a git repository, a hook in it was logged for sessions started in
+subdirectories (measured: loading facts, addendum "Shared versus local settings"; `InstructionsLoaded` hook only, a
+local deny rule was not tested). The scanner still models a start directory's own
 local file only; see the gate record.
 
 Each finding's `fingerprint` hashes its id, its file and an identity key inside that file: the pointer target, the
@@ -79,8 +80,9 @@ measured.
 ## PB004 late-safety-rule
 
 **Checks:** a lazily loaded instruction file (a nested `CLAUDE.md`, its imports, a path rule with parseable
-frontmatter) over 200 lines and at least half of the configured window's truncation limit (75,000 of 150,000 chars
-by default), with a safety keyword (the PB003 list) after 70% of its lines, on a line that still reaches the model.
+frontmatter) over 200 lines whose injected text (frontmatter and HTML comments stripped, as for PB003) is between
+half of the configured `truncationLimit` and the limit itself (75,000 to 150,000 chars by default; a file over the
+limit is PB003's), with a safety keyword (the PB003 list) after 70% of its lines.
 Startup files are not checked: they were delivered whole up to 45,000 chars (fact d; larger not tested). Severity
 low, confidence medium: a keyword can sit in an example.
 
@@ -269,8 +271,9 @@ without running anything, a SessionStart or UserPromptSubmit hook that `cat`s a 
 (https://code.claude.com/docs/en/features-overview): the output is the cost.
 
 **Basis (measured):** hooks in the shared `.claude/settings.json` are read from the start directory only (loading
-facts, caveat 1), so each start directory's shared hooks come from its own file, never from the root's. The root
-`.claude/settings.local.json` did apply to subdirectory sessions in a git repository (loading facts, addendum).
+facts, caveat 1), so each start directory's shared hooks come from its own file, never from the root's. An
+`InstructionsLoaded` hook in the root `.claude/settings.local.json` was logged for subdirectory sessions in a git
+repository (loading facts, addendum); other hook events and a local deny rule were not tested.
 
 **Heuristic part:** the 2,000-character threshold is a project heuristic.
 

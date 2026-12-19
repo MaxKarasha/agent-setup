@@ -23,8 +23,8 @@ Ground rules for every step:
   to add `.agent-setup/` to `.gitignore`.
 - Prose goes in the chosen language; ids, enums and JSON keys stay English. In a non-English report each "do nothing"
   alternative starts with the marker `[do-nothing]`.
-- Privacy: quote at most one line of session evidence, never a transcript. For a credential, name the file and line
-  only.
+- Privacy: quote at most one line of session evidence, never a transcript. A found secret: name the file and line,
+  tell the user to rotate it first, never print it.
 
 ## Steps
 

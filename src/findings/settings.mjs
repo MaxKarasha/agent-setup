@@ -124,8 +124,8 @@ function lintConfig(core) {
 
 /**
  * One finding per repository (ruling R19) listing the start directories whose own shared settings run no check on edit,
- * while a linter or formatter is configured. Hooks are read from the start directory only, so the root's hook does not
- * cover a session started in an area.
+ * while a linter or formatter is configured. The shared root `.claude/settings.json` does not apply to a session
+ * started in an area (measured for an `InstructionsLoaded` hook), so the root's shared edit hook does not cover it.
  */
 function editTimeFindings(core) {
   if (core.texts.size === 0) return [];

@@ -173,8 +173,10 @@ function hooksWithSource(dir, s, sharedText, localText) {
 }
 
 /**
- * Settings of each directory a session can start in: Claude Code reads `.claude/settings.json` and
- * `.claude/settings.local.json` from the start directory only (measured: project hooks are not inherited).
+ * Settings of each directory a session can start in, read from that directory's `.claude/settings.json` and
+ * `.claude/settings.local.json`. Measured: the shared root `.claude/settings.json` does not apply to a session started
+ * in a subdirectory, while a root `.claude/settings.local.json` hook was logged for it in a git repository
+ * (`InstructionsLoaded` only). This model does not yet apply the root local file to subdirectory start directories.
  * The root is always read too. Raw objects stay inside the process.
  */
 function settingsDirs(root, dirs) {
