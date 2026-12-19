@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { CATALOG } from '../src/catalog.mjs';
 import { BASELINE_FILE, check, DEFAULT_ENFORCE, gate } from '../src/check.mjs';
 import { formatGithub, formatGitlab, formatSarif, formatText } from '../src/formats.mjs';
-import { makeRepo, materialize, materializeBloated, ROOT, tempDir } from './helpers.mjs';
+import { ESBUILD_SKIP, makeRepo, materialize, materializeBloated, ROOT, tempDir } from './helpers.mjs';
 
 const HOME = tempDir('agent-setup-home-'); // empty: the real ~/.claude never leaks into a test
 const run = (root, opts = {}) => check(root, { home: HOME, ...opts });
@@ -441,7 +441,7 @@ test('the bundle carries the banner with the package version, and the same tool 
 });
 
 // the CI job `checks` (ubuntu) runs the same comparison; a Windows checkout may differ in line endings
-test('the committed bundle is what the build produces; a changed bundle is caught', { skip: process.platform === 'win32' }, () => {
+test('the committed bundle is what the build produces; a changed bundle is caught', { skip: process.platform === 'win32' ? 'line endings differ on Windows' : ESBUILD_SKIP }, () => {
   const ok = node([join(ROOT, 'tools', 'check-dist.mjs')]);
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
   const stale = join(tempDir('agent-setup-dist-'), 'agent-setup-check.mjs');
