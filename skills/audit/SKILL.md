@@ -13,8 +13,8 @@ confidence. A finding earns its place with a number from this repository or a lo
 not see from reading the file; advice that fits any repository is cut.
 
 Run every command from the repository root (`git rev-parse --show-toplevel`) as
-`node "${CLAUDE_PLUGIN_ROOT}/bin/agent-setup.mjs" <command>`, written below as `agent-setup <command>`. When the
-variable does not expand, the CLI is `bin/agent-setup.mjs` two directories above this skill's folder.
+`node "${CLAUDE_PLUGIN_ROOT}/cli/agent-setup.mjs" <command>`, written below as `agent-setup <command>`. When the
+variable does not expand, the CLI is `cli/agent-setup.mjs` two directories above this skill's folder.
 
 Ground rules for every step:
 - Each number carries its label: `estimated`, `calibrated` or `measured`. Quote the scanner's numbers; compute only

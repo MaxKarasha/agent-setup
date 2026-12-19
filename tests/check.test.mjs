@@ -13,7 +13,7 @@ const run = (root, opts = {}) => check(root, { home: HOME, ...opts });
 const ids = (list) => [...new Set(list.map((f) => f.id))].sort();
 const PACKAGE = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
 const DIST = join(ROOT, 'dist', 'agent-setup-check.mjs');
-const BIN = join(ROOT, 'bin', 'agent-setup.mjs');
+const BIN = join(ROOT, 'cli', 'agent-setup.mjs');
 const node = (args, opts = {}) => spawnSync(process.execPath, args, { encoding: 'utf8', ...opts });
 const read = (root, rel) => readFileSync(join(root, rel), 'utf8');
 const files = (dir) => readdirSync(dir, { recursive: true }).map(String).sort();

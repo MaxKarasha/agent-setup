@@ -7,7 +7,7 @@ disable-model-invocation: true
 # agent-setup
 
 Detect the state of this repository, say it in one line, and route. The CLI is
-`node "${CLAUDE_PLUGIN_ROOT}/bin/agent-setup.mjs"`; when the variable does not expand, it is `bin/agent-setup.mjs`
+`node "${CLAUDE_PLUGIN_ROOT}/cli/agent-setup.mjs"`; when the variable does not expand, it is `cli/agent-setup.mjs`
 two directories above this skill's folder.
 
 1. Detect. From the repository root (`git rev-parse --show-toplevel`), count tracked files (`git ls-files`) and

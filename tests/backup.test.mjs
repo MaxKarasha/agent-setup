@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { backup, BackupError, recordApplied, revert } from '../src/backup.mjs';
-import { main } from '../bin/agent-setup.mjs';
+import { main } from '../cli/agent-setup.mjs';
 import { MeasureError, startMeasure, stopMeasure } from '../src/measure.mjs';
 import { ROOT, tempDir } from './helpers.mjs';
 

@@ -14,7 +14,7 @@ const HOME = tempDir('agent-setup-home-'); // empty: the real ~/.claude never le
 const run = (root, opts = {}) => scan(root, { home: HOME, ...opts });
 const byId = (r, id) => r.findings.filter((f) => f.id === id);
 const ids = (r) => new Set(r.findings.map((f) => f.id));
-const CLI = join(ROOT, 'bin', 'agent-setup.mjs');
+const CLI = join(ROOT, 'cli', 'agent-setup.mjs');
 const cli = (args, opts = {}) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', ...opts });
 
 // Results are reused across tests: each scan materializes a fixture and runs git.

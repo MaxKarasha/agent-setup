@@ -15,7 +15,7 @@ import { makeRepo, materialize, materializeBloated, materializeNoGit, ROOT, temp
 const HOME = tempDir('agent-setup-home-'); // empty: the real ~/.claude never leaks into a test
 const PRICING = loadPricing();
 const PROJECT_URL = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).homepage;
-const CLI = join(ROOT, 'bin', 'agent-setup.mjs');
+const CLI = join(ROOT, 'cli', 'agent-setup.mjs');
 const CACHE = tempDir('agent-setup-cache-'); // the real ~/.cache is never touched
 const cli = (args, cwd, env = {}) => spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', env: { ...process.env, HOME, USERPROFILE: HOME, AGENT_SETUP_CACHE_DIR: CACHE, ...env } });
 const history = (root) => {

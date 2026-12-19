@@ -1,7 +1,7 @@
 // `measure`: log which instruction files a real session loads (the InstructionsLoaded hook), then summarize the log.
 // The only writes into the target repository this tool makes are `.claude/settings.local.json` (one hook entry) and
 // `.agent-setup/measure.json` (what was added), and only on an explicit `measure start` or `measure stop`; the hook
-// itself (`bin/measure-log.mjs`) appends to `.agent-setup/loads.jsonl`. Counts and files are `measured`; token numbers
+// itself (`cli/measure-log.mjs`) appends to `.agent-setup/loads.jsonl`. Counts and files are `measured`; token numbers
 // are `estimated` from the file as it is now. Runtime imports: node:* and sibling modules only.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -89,7 +89,7 @@ function indexOfEntry(settings, entry) {
 
 /**
  * Adds the InstructionsLoaded hook that logs every instruction file a session loads. Keeps every other key, idempotent.
- * It copies `<pluginRoot>/bin/measure-log.mjs` to `.agent-setup/measure-log.mjs` (the hook runs that copy) and moves
+ * It copies `<pluginRoot>/cli/measure-log.mjs` to `.agent-setup/measure-log.mjs` (the hook runs that copy) and moves
  * an existing `loads.jsonl` to `loads-<time>.jsonl`, so a measurement never mixes with an earlier one.
  * @returns {{settingsPath: string, command: string}}
  */
@@ -106,7 +106,7 @@ export function startMeasure(root, { pluginRoot }) {
   if (settings === null) settings = {};
 
   const recorded = state ? indexOfEntry(settings, state.entry) : -1;
-  const copySource = join(resolve(pluginRoot), 'bin', 'measure-log.mjs');
+  const copySource = join(resolve(pluginRoot), 'cli', 'measure-log.mjs');
   if (recorded !== -1 && sameJson(state.entry, entry)) {
     // already measuring: refresh the copy, keep the record
     copyFileSync(copySource, join(root, HOOK_COPY));

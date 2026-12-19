@@ -13,7 +13,7 @@ npm ci
 npm test
 ```
 
-Runtime code in `bin/` and `src/` imports only `node:*` modules. esbuild is a devDependency used only to build the
+Runtime code in `cli/` and `src/` imports only `node:*` modules. esbuild is a devDependency used only to build the
 single-file check.
 
 ## Before a pull request

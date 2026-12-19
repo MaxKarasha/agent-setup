@@ -24,5 +24,5 @@ What the tool makes of it: [`../report.html`](../report.html) (the one-page repo
 [`../report.json`](../report.json)). To reproduce from a clone:
 
 ```sh
-node bin/agent-setup.mjs scan examples/bloated-repo --html report.html
+node cli/agent-setup.mjs scan examples/bloated-repo --html report.html
 ```

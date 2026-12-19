@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { calibrate, CalibrateError, pickSamples } from '../src/calibrate.mjs';
-import { main } from '../bin/agent-setup.mjs';
+import { main } from '../cli/agent-setup.mjs';
 import { tempDir } from './helpers.mjs';
 
 /** A fake fetch: 10 tokens for the one-character baseline, text length + 10 otherwise. Records every call. */

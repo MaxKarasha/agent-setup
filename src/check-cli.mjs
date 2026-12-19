@@ -1,4 +1,4 @@
-// The command line of `check`. Two entry points share it: `agent-setup check` (bin/agent-setup.mjs) and the vendored
+// The command line of `check`. Two entry points share it: `agent-setup check` (cli/agent-setup.mjs) and the vendored
 // bundle `dist/agent-setup-check.mjs`, which a team commits as `tools/agent-setup-check.mjs` and runs with plain
 // `node` (this file is its entry). Exit codes: 0 passed, 1 the gate failed (or an unexpected failure), 2 usage or
 // configuration error. Runtime imports: node:* and sibling modules only.

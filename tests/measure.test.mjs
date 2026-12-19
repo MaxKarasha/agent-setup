@@ -4,10 +4,10 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { formatSummary, measureStatus, MeasureError, startMeasure, stopMeasure, summarize } from '../src/measure.mjs';
-import { main } from '../bin/agent-setup.mjs';
+import { main } from '../cli/agent-setup.mjs';
 import { ROOT, tempDir } from './helpers.mjs';
 
-const LOGGER = join(ROOT, 'bin', 'measure-log.mjs');
+const LOGGER = join(ROOT, 'cli', 'measure-log.mjs');
 const copyOf = (dir) => join(dir, '.agent-setup', 'measure-log.mjs');
 const settingsOf = (dir) => JSON.parse(readFileSync(join(dir, '.claude', 'settings.local.json'), 'utf8'));
 const hookCount = (s) => (s.hooks?.InstructionsLoaded ?? []).length;

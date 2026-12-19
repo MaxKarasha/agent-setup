@@ -10,7 +10,7 @@ dependency is code a team has to trust and a download that can fail or change un
 
 ## Decision
 
-Runtime code in `bin/` and `src/` imports only `node:*` modules, and needs Node 20 or newer. esbuild is a
+Runtime code in `cli/` and `src/` imports only `node:*` modules, and needs Node 20 or newer. esbuild is a
 devDependency used only to bundle `dist/agent-setup-check.mjs`. The YAML frontmatter parser, glob matcher, SARIF and
 Code Quality writers and the HTML report are written here.
 

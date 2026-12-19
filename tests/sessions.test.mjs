@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync, utimes
 import { join, resolve } from 'node:path';
 import { extractSessions } from '../src/sessions.mjs';
 import { memorySlugs } from '../src/settings.mjs';
-import { main } from '../bin/agent-setup.mjs';
+import { main } from '../cli/agent-setup.mjs';
 import { ROOT, tempDir } from './helpers.mjs';
 
 const FIXTURES = join(ROOT, 'tests', 'fixtures', 'transcripts');

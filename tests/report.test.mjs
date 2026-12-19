@@ -8,7 +8,7 @@ import { DO_NOTHING, isScanResult, MIN_SUBSTANCE, validateReport } from '../src/
 import { scan } from '../src/scan.mjs';
 import { makeRepo, ROOT, tempDir } from './helpers.mjs';
 
-const CLI = join(ROOT, 'bin', 'agent-setup.mjs');
+const CLI = join(ROOT, 'cli', 'agent-setup.mjs');
 const cli = (args, opts = {}) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', ...opts });
 const HOME = tempDir('agent-setup-home-'); // empty: the real ~/.claude never leaks into a test
 const schema = JSON.parse(readFileSync(join(ROOT, 'schema', 'report.schema.json'), 'utf8'));

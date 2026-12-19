@@ -14,10 +14,10 @@
     "node": ">=20"
   },
   "bin": {
-    "agent-setup": "bin/agent-setup.mjs"
+    "agent-setup": "cli/agent-setup.mjs"
   },
   "files": [
-    "bin",
+    "cli",
     "src",
     "schema",
     "dist",
