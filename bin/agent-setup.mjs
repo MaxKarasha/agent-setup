@@ -20,6 +20,9 @@ import { isScanResult, validateReport } from '../src/report.mjs';
 import { runCheck } from '../src/check-cli.mjs';
 import { SEVERITIES } from '../src/catalog.mjs';
 import { fmt } from '../src/findings/common.mjs';
+import { formatSummary, measureStatus, MeasureError, startMeasure, stopMeasure, STATE_FILE, WORK_DIR } from '../src/measure.mjs';
+import { calibrate, CalibrateError, DEFAULT_MODEL, NO_KEY, pickSamples } from '../src/calibrate.mjs';
+import { safeText } from '../src/safe-text.mjs';
 
 const USAGE = `agent-setup ${VERSION}: audit how a repository's Claude Code instructions load into context.
 
@@ -45,6 +48,15 @@ Usage:
       Check an audit report (.agent-setup/report.json): every finding has evidence, a conclusion, a proposal, an effect,
       a cost, alternatives including "do nothing", and a confidence. With --scan, every scan finding must be covered.
       One error per line on stdout; exit 0 valid, 1 errors, 2 a file is missing or not JSON.
+  agent-setup measure start|stop|status [root]
+      Measure what real sessions load: "start" adds an InstructionsLoaded hook to .claude/settings.local.json and logs every
+      loaded instruction file to .agent-setup/loads.jsonl (add .agent-setup/ to .gitignore); work in new sessions, then
+      "stop" removes exactly that hook and prints the summary. These are the only writes into the repository, and only
+      on an explicit start or stop. Loads are measured; token numbers are estimated.
+  agent-setup calibrate [root]
+      Compare the estimate with the token count of the Anthropic API on the repository's CLAUDE.md, AGENTS.md and
+      .claude/rules files. Needs ANTHROPIC_API_KEY; sends the text of those files (secrets redacted) to the API and
+      prints the ratio (model: $AGENT_SETUP_MODEL, default ${DEFAULT_MODEL}).
   agent-setup version
       Print the version.
 
@@ -250,58 +262,128 @@ function cmdValidateReport(args, out) {
   return 0;
 }
 
+function cmdMeasure(args, out) {
+  const { positionals } = parse(args, {});
+  const [action, ...rest] = positionals;
+  if (!['start', 'stop', 'status'].includes(action)) throw new UsageError('measure takes start, stop or status');
+  if (rest.length > 1) throw new UsageError(`measure ${action} takes one root, got ${rest.length}`);
+  const root = resolve(rest[0] ?? '.');
+  requireDir(root, 'root');
+  if (action === 'start') {
+    const { settingsPath, command } = startMeasure(root, { pluginRoot: resolve(dirname(fileURLToPath(import.meta.url)), '..') });
+    out.stdout(
+      `agent-setup: measuring. Added the InstructionsLoaded hook to ${relativeTo(root, settingsPath)}:\n  ${safeText(command, { oneLine: true })}\n` +
+        `Loads are logged to ${WORK_DIR}/loads.jsonl and the change is recorded in ${STATE_FILE}.\n` +
+        `Add ${WORK_DIR}/ to .gitignore (this tool does not edit it). Work normally in new sessions started in this directory, then run "agent-setup measure stop".\n`,
+    );
+    return 0;
+  }
+  if (action === 'status') {
+    const { on, lines } = measureStatus(root);
+    out.stdout(`measuring: ${on ? 'on' : 'off'}, ${lines} ${lines === 1 ? 'load' : 'loads'} logged\n`);
+    return 0;
+  }
+  const summary = stopMeasure(root);
+  out.stdout(`${summary.wasOn ? 'agent-setup: stopped measuring; the hook is removed.' : 'agent-setup: measuring was not on; nothing to remove.'}\n${formatSummary(summary)}`);
+  return 0;
+}
+
+const relativeTo = (root, file) => relative(root, file).split(sep).join('/');
+
+async function cmdCalibrate(args, out) {
+  const { positionals } = parse(args, {});
+  if (positionals.length > 1) throw new UsageError(`calibrate takes one root, got ${positionals.length}`);
+  const root = resolve(positionals[0] ?? '.');
+  requireDir(root, 'root');
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) throw new CalibrateError(NO_KEY, 'input');
+  const samples = pickSamples(root);
+  const model = process.env.AGENT_SETUP_MODEL || DEFAULT_MODEL;
+  out.stderr(`agent-setup: sending the text of ${samples.length} instruction ${samples.length === 1 ? 'file' : 'files'} (secrets redacted) to the Anthropic API for counting, model ${safeText(model, { oneLine: true })}.\n`);
+  const r = await calibrate(samples, { apiKey, model });
+  const w = Math.max(4, ...r.samples.map((s) => safeText(s.path, { oneLine: true }).length));
+  const lines = ['file'.padEnd(w) + '  estimated   counted'];
+  for (const s of r.samples) lines.push(`${safeText(s.path, { oneLine: true }).padEnd(w)}  ${String(s.estimated).padStart(9)}  ${String(s.counted).padStart(8)}`);
+  lines.push(`calibration ratio ${r.ratio.toFixed(2)}: the API counted ${r.ratio.toFixed(2)}× the estimate (counted values are calibrated, the estimate stays estimated).`);
+  out.stdout(`${lines.join('\n')}\n`);
+  return 0;
+}
+
 /** No command: `scan . --html agent-setup-report.html` plus the terminal summary. */
 function cmdDefault(out) {
   return cmdScan(['.', '--html', REPORT_FILE], out);
 }
 
+/** Runs `argv`. Returns the exit code, or a promise of it for the commands that wait for the network (`calibrate`). */
 export function main(argv, out = { stdout: (s) => process.stdout.write(s), stderr: (s) => process.stderr.write(s) }) {
-  const [command, ...args] = argv;
   try {
-    switch (command) {
-      case undefined:
-        return cmdDefault(out);
-      case 'scan':
-        return cmdScan(args, out);
-      case 'explain':
-        return cmdExplain(args, out);
-      case 'check':
-        return runCheck(args, out);
-      case 'validate-report':
-        return cmdValidateReport(args, out);
-      case 'version':
-      case '--version':
-      case '-v':
-        out.stdout(`${VERSION}\n`);
-        return 0;
-      case 'help':
-      case '--help':
-      case '-h':
-        out.stdout(`${USAGE}\n`);
-        return 0;
-      default:
-        throw new UsageError(`unknown command "${command}"`);
-    }
+    const code = dispatch(argv, out);
+    return code instanceof Promise ? code.catch((e) => fail(e, out)) : code;
   } catch (e) {
-    if (e instanceof ConfigError) {
-      out.stderr(`agent-setup: invalid ${CONFIG_FILE}: ${e.reason}\n`);
-      return 2;
-    }
-    if (e instanceof InputError) {
-      out.stderr(`agent-setup: ${e.message}\n`);
-      return 2;
-    }
-    if (e instanceof WriteError) {
-      out.stderr(`agent-setup: ${e.message}\n`);
-      return 1;
-    }
-    if (e instanceof UsageError) {
-      out.stderr(`agent-setup: ${e.message}\nRun "agent-setup --help" for usage.\n`);
-      return 2;
-    }
-    out.stderr(`agent-setup: ${e?.stack ?? e}\n`);
+    return fail(e, out);
+  }
+}
+
+function dispatch(argv, out) {
+  const [command, ...args] = argv;
+  switch (command) {
+    case undefined:
+      return cmdDefault(out);
+    case 'scan':
+      return cmdScan(args, out);
+    case 'explain':
+      return cmdExplain(args, out);
+    case 'check':
+      return runCheck(args, out);
+    case 'validate-report':
+      return cmdValidateReport(args, out);
+    case 'measure':
+      return cmdMeasure(args, out);
+    case 'calibrate':
+      return cmdCalibrate(args, out);
+    case 'version':
+    case '--version':
+    case '-v':
+      out.stdout(`${VERSION}\n`);
+      return 0;
+    case 'help':
+    case '--help':
+    case '-h':
+      out.stdout(`${USAGE}\n`);
+      return 0;
+    default:
+      throw new UsageError(`unknown command "${command}"`);
+  }
+}
+
+/** The message and exit code of an error that ended a command. */
+function fail(e, out) {
+  if (e instanceof CalibrateError) {
+    out.stderr(`agent-setup: ${e.message}\n`);
+    return e.kind === 'input' ? 2 : 1;
+  }
+  if (e instanceof MeasureError) {
+    out.stderr(`agent-setup: ${e.message}\n`);
+    return 2;
+  }
+  if (e instanceof ConfigError) {
+    out.stderr(`agent-setup: invalid ${CONFIG_FILE}: ${e.reason}\n`);
+    return 2;
+  }
+  if (e instanceof InputError) {
+    out.stderr(`agent-setup: ${e.message}\n`);
+    return 2;
+  }
+  if (e instanceof WriteError) {
+    out.stderr(`agent-setup: ${e.message}\n`);
     return 1;
   }
+  if (e instanceof UsageError) {
+    out.stderr(`agent-setup: ${e.message}\nRun "agent-setup --help" for usage.\n`);
+    return 2;
+  }
+  out.stderr(`agent-setup: ${e?.stack ?? e}\n`);
+  return 1;
 }
 
 /** True when this file is the entry point, also through the symlink npm puts in node_modules/.bin. */
@@ -314,4 +396,4 @@ function isEntry() {
   }
 }
 
-if (isEntry()) process.exitCode = main(process.argv.slice(2));
+if (isEntry()) process.exitCode = await main(process.argv.slice(2));
