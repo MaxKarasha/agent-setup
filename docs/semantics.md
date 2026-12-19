@@ -360,7 +360,10 @@ load model lists them) has a shared `.claude/settings.json` that does not repeat
 text, hooks by event name. One finding per start directory; its evidence names the root file, how many deny rules and
 hook events that directory lost and the event names; hook commands are never quoted. The root `settings.local.json` is
 not a source: a hook in it was logged for subdirectory sessions. A directory's own local settings are not read either:
-they are one developer's, not the team's. Severity high, confidence high, default mode `warn`.
+they are one developer's, not the team's. Only command hooks count; prompt and http hooks are not. Severity high.
+Confidence is high when the lost set includes a `Read(...)` deny rule or an `InstructionsLoaded` hook event (the kinds
+measured) and medium otherwise. Default mode `warn`. A `keep` verdict or `off` mode on PB027 also silences the PB022
+report of the same gap, because PB022 never repeats a gap the root's edit hook leaves in a subdirectory.
 
 **Basis (vendor documentation):** "Claude Code reads the shared `.claude/settings.json` from the session's primary
 working directory, so to use a file committed at the repository root, start Claude Code there."
@@ -383,7 +386,9 @@ not in PB022.
 **Checks:** a `CLAUDE.md` or `.claude/CLAUDE.md` at the root or in an ancestor directory of a start directory has
 `@imports` of files that exist in the repository (a missing target is [PB007](#pb007-broken-pointer); personal and
 outside-repository targets are not counted), and that start directory is below it. One finding per importing file and
-start directory; the evidence lists up to five imported paths. Silent when `facts.ancestorImportsLoad` is true.
+start directory; the evidence lists up to five imported paths. A target the start directory's own `CLAUDE.md` files
+already import (directly or through their imports) is dropped, since it arrives there anyway; with nothing left there
+is no finding. Silent when `facts.ancestorImportsLoad` is true.
 Severity medium, default mode `warn`.
 
 **Basis (vendor documentation):** `@path` imports are expanded when the file that contains them loads

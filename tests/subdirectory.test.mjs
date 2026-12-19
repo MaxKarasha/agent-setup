@@ -102,3 +102,45 @@ test('PB028: nested ancestors, .claude/CLAUDE.md, import cap at 5, missing and p
   assert.match(pb028[0].message, /imports 7 files/);
   assert.match(pb028[0].evidence, /docs\/a\.md, docs\/b\.md, docs\/c\.md, docs\/d\.md, docs\/e\.md and 2 more; start directory services\/api$/);
 });
+
+test('PB027 confidence: high for a Read deny rule or an InstructionsLoaded hook, medium for other kinds', () => {
+  const repo = (deny, events) => makeRepo({ 'CLAUDE.md': '# Root\n', '.claude/settings.json': settings(deny, events), 'pkg/CLAUDE.md': '# Pkg\n' });
+  assert.equal(byId(run(repo(['Read(./s/**)'], [])), 'PB027')[0].confidence, 'high');
+  assert.equal(byId(run(repo([], ['InstructionsLoaded'])), 'PB027')[0].confidence, 'high');
+  assert.equal(byId(run(repo(['Bash(rm:*)'], ['PreToolUse'])), 'PB027')[0].confidence, 'medium');
+  assert.equal(byId(run(repo(['Bash(rm:*)', 'Read(./s/**)'], [])), 'PB027')[0].confidence, 'high', 'one measured kind in the lost set is enough');
+});
+
+test('PB027 says "does not parse" when the start directory settings exist but are invalid JSON', () => {
+  const root = makeRepo({
+    'CLAUDE.md': '# Root\n',
+    '.claude/settings.json': settings(['Read(./s/**)'], []),
+    'pkg/CLAUDE.md': '# Pkg\n',
+    'pkg/.claude/settings.json': '{ "permissions": ',
+  });
+  const f = byId(run(root), 'PB027')[0];
+  assert.match(f.evidence, /pkg\/\.claude\/settings\.json does not parse/);
+  assert.doesNotMatch(f.evidence, /absent/);
+});
+
+test('PB028 drops imports the start directory imports itself (directly or through its imports); nothing left, no finding', () => {
+  const files = {
+    'CLAUDE.md': '# Root\n\n@docs/a.md\n@docs/b.md\n@docs/c.md\n',
+    'pkg/CLAUDE.md': '# Pkg\n\n@../docs/a.md\n@notes.md\n',
+    'pkg/notes.md': 'see @../docs/b.md\n',
+    'docs/a.md': 'a\n',
+    'docs/b.md': 'b\n',
+    'docs/c.md': 'c\n',
+  };
+  const f = byId(run(makeRepo(files)), 'PB028');
+  assert.equal(f.length, 1);
+  assert.match(f[0].message, /imports 1 file,/);
+  assert.match(f[0].evidence, /^CLAUDE\.md: docs\/c\.md;/);
+  const none = byId(run(makeRepo({ ...files, 'CLAUDE.md': '# Root\n\n@docs/a.md\n' })), 'PB028');
+  assert.deepEqual(none, []);
+});
+
+test('PB028 ignores an absolute import: it points outside the repository', () => {
+  const r = run(makeRepo({ 'CLAUDE.md': '# Root\n\n@/etc/hosts\n@C:/Windows/win.ini\n', 'pkg/CLAUDE.md': '# Pkg\n' }));
+  assert.deepEqual(byId(r, 'PB028'), []);
+});

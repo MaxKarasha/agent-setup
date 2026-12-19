@@ -5,7 +5,7 @@
 import { posix } from 'node:path';
 import { readText } from '../files.mjs';
 import { chainOf, joinPath, showDir } from '../paths.mjs';
-import { extractImports, stripHtmlCommentsMapped } from '../loadmodel.mjs';
+import { extractImports, MAX_HOPS, stripHtmlCommentsMapped } from '../loadmodel.mjs';
 import { finding, lineOf, plural } from './common.mjs';
 
 const MEMORY_FILES = ['CLAUDE.md', '.claude/CLAUDE.md'];
@@ -39,11 +39,14 @@ function guardrailFindings(core) {
     const lostEvents = rootEvents.filter((e) => !ownEvents.has(e));
     if (lostDeny.length === 0 && lostEvents.length === 0) continue;
     const lost = [lostDeny.length ? plural(lostDeny.length, 'deny rule') : null, lostEvents.length ? plural(lostEvents.length, 'hook event') : null].filter(Boolean);
-    const state = own?.shared === null || own === undefined ? 'absent' : 'does not repeat them';
+    const state = own?.sharedError ? 'does not parse' : own?.shared === null || own === undefined ? 'absent' : 'does not repeat them';
+    // measured kinds: a Read deny rule and an InstructionsLoaded hook; other rule types and events are untested
+    const measured = lostDeny.some((r) => r.startsWith('Read(')) || lostEvents.includes('InstructionsLoaded');
     out.push(finding('PB027', {
       file: root.sharedPath,
       line: lineOf(root.sharedText, lostDeny.length ? /"deny"\s*:/ : /"hooks"\s*:/),
       key: dir,
+      confidence: measured ? 'high' : 'medium',
       message: `Sessions started in ${dir} run without ${lost.join(' and ')} that ${root.sharedPath} defines: Claude Code reads the shared .claude/settings.json from the start directory only. Basis: measured on Claude Code 2.1.353 for an InstructionsLoaded hook and a Read deny rule; other rule types untested.`,
       evidence: `${root.sharedPath}: ${plural(rootDeny.length, 'deny rule')}, ${plural(rootEvents.length, 'hook event')}${rootEvents.length ? ` (${rootEvents.join(', ')})` : ''}; ${own?.sharedPath ?? joinPath(dir, '.claude/settings.json')} ${state}; lost in ${showDir(dir)}: ${lostDeny.length} deny, ${lostEvents.length} hook ${lostEvents.length === 1 ? 'event' : 'events'}${lostEvents.length ? ` (${lostEvents.join(', ')})` : ''}`,
     }));
@@ -55,9 +58,9 @@ function guardrailFindings(core) {
 
 /** Repo-relative path an `@import` of `file` points to, or null for a personal or external target. */
 function repoTarget(file, target) {
-  if (target.startsWith('~/')) return null;
+  if (target.startsWith('~/') || target.startsWith('/') || /^[A-Za-z]:[\\/]/.test(target)) return null;
   const rel = posix.join(posix.dirname(file), target);
-  return rel === '..' || rel.startsWith('../') || rel.startsWith('/') || /^[A-Za-z]:/.test(rel) ? null : rel;
+  return rel === '..' || rel.startsWith('../') ? null : rel;
 }
 
 /** The imports of a memory file that point to existing repository files: [{path, line}], in file order. */
@@ -76,6 +79,21 @@ function importsOf(core, file) {
   return { text, imports };
 }
 
+/** Files a session started in `dir` loads through its own memory files: their `@imports`, followed up to MAX_HOPS hops. */
+function ownImports(core, dir, cache) {
+  const have = new Set();
+  let level = MEMORY_FILES.map((n) => joinPath(dir, n));
+  for (let hop = 0; hop < MAX_HOPS && level.length > 0; hop++) {
+    const next = [];
+    for (const file of level) {
+      if (!cache.has(file)) cache.set(file, importsOf(core, file));
+      for (const { path } of cache.get(file).imports) if (!have.has(path)) { have.add(path); next.push(path); }
+    }
+    level = next;
+  }
+  return have;
+}
+
 /**
  * One finding per (importing file, start directory below it): the `@imports` of a CLAUDE.md at the root or in an
  * ancestor directory did not load for a session started below it (measured, 5 runs). With `facts.ancestorImportsLoad`
@@ -86,11 +104,13 @@ function ancestorImportFindings(core) {
   const cache = new Map();
   const out = [];
   for (const dir of below(core)) {
+    const own = ownImports(core, dir, cache);
     for (const ancestor of chainOf(dir).slice(0, -1)) {
       for (const name of MEMORY_FILES) {
         const file = joinPath(ancestor, name);
         if (!cache.has(file)) cache.set(file, importsOf(core, file));
-        const { text, imports } = cache.get(file);
+        const { text, imports: all } = cache.get(file);
+        const imports = all.filter((i) => !own.has(i.path)); // what the start directory imports itself still arrives
         if (imports.length === 0) continue;
         const listed = imports.slice(0, MAX_LISTED).map((i) => i.path);
         const more = imports.length > MAX_LISTED ? ` and ${imports.length - MAX_LISTED} more` : '';

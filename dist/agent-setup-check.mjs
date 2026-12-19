@@ -3658,11 +3658,13 @@ function guardrailFindings(core) {
     const lostEvents = rootEvents.filter((e) => !ownEvents.has(e));
     if (lostDeny.length === 0 && lostEvents.length === 0) continue;
     const lost = [lostDeny.length ? plural(lostDeny.length, "deny rule") : null, lostEvents.length ? plural(lostEvents.length, "hook event") : null].filter(Boolean);
-    const state = own?.shared === null || own === void 0 ? "absent" : "does not repeat them";
+    const state = own?.sharedError ? "does not parse" : own?.shared === null || own === void 0 ? "absent" : "does not repeat them";
+    const measured = lostDeny.some((r) => r.startsWith("Read(")) || lostEvents.includes("InstructionsLoaded");
     out.push(finding("PB027", {
       file: root.sharedPath,
       line: lineOf(root.sharedText, lostDeny.length ? /"deny"\s*:/ : /"hooks"\s*:/),
       key: dir,
+      confidence: measured ? "high" : "medium",
       message: `Sessions started in ${dir} run without ${lost.join(" and ")} that ${root.sharedPath} defines: Claude Code reads the shared .claude/settings.json from the start directory only. Basis: measured on Claude Code 2.1.353 for an InstructionsLoaded hook and a Read deny rule; other rule types untested.`,
       evidence: `${root.sharedPath}: ${plural(rootDeny.length, "deny rule")}, ${plural(rootEvents.length, "hook event")}${rootEvents.length ? ` (${rootEvents.join(", ")})` : ""}; ${own?.sharedPath ?? joinPath(dir, ".claude/settings.json")} ${state}; lost in ${showDir(dir)}: ${lostDeny.length} deny, ${lostEvents.length} hook ${lostEvents.length === 1 ? "event" : "events"}${lostEvents.length ? ` (${lostEvents.join(", ")})` : ""}`
     }));
@@ -3670,9 +3672,9 @@ function guardrailFindings(core) {
   return out;
 }
 function repoTarget(file, target) {
-  if (target.startsWith("~/")) return null;
+  if (target.startsWith("~/") || target.startsWith("/") || /^[A-Za-z]:[\\/]/.test(target)) return null;
   const rel = posix5.join(posix5.dirname(file), target);
-  return rel === ".." || rel.startsWith("../") || rel.startsWith("/") || /^[A-Za-z]:/.test(rel) ? null : rel;
+  return rel === ".." || rel.startsWith("../") ? null : rel;
 }
 function importsOf(core, file) {
   const text2 = readText(core.root, file);
@@ -3688,16 +3690,34 @@ function importsOf(core, file) {
   }
   return { text: text2, imports };
 }
+function ownImports(core, dir, cache) {
+  const have = /* @__PURE__ */ new Set();
+  let level = MEMORY_FILES2.map((n) => joinPath(dir, n));
+  for (let hop = 0; hop < MAX_HOPS && level.length > 0; hop++) {
+    const next = [];
+    for (const file of level) {
+      if (!cache.has(file)) cache.set(file, importsOf(core, file));
+      for (const { path } of cache.get(file).imports) if (!have.has(path)) {
+        have.add(path);
+        next.push(path);
+      }
+    }
+    level = next;
+  }
+  return have;
+}
 function ancestorImportFindings(core) {
   if (core.config.facts.ancestorImportsLoad) return [];
   const cache = /* @__PURE__ */ new Map();
   const out = [];
   for (const dir of below(core)) {
+    const own = ownImports(core, dir, cache);
     for (const ancestor of chainOf(dir).slice(0, -1)) {
       for (const name of MEMORY_FILES2) {
         const file = joinPath(ancestor, name);
         if (!cache.has(file)) cache.set(file, importsOf(core, file));
-        const { text: text2, imports } = cache.get(file);
+        const { text: text2, imports: all } = cache.get(file);
+        const imports = all.filter((i) => !own.has(i.path));
         if (imports.length === 0) continue;
         const listed = imports.slice(0, MAX_LISTED).map((i) => i.path);
         const more = imports.length > MAX_LISTED ? ` and ${imports.length - MAX_LISTED} more` : "";
