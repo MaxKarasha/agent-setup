@@ -29,6 +29,7 @@ export const DEFAULTS = {
     turnsPerSession: 40,
     workDaysPerMonth: 21,
     cacheExpiriesPerSession: 2,
+    prices: {},
   },
   facts: {
     inheritDotClaudeFromAncestors: true,
@@ -73,6 +74,21 @@ const CHECK_MODES = ['off', 'warn', 'enforce'];
 const isNumber = (v) => typeof v === 'number' && Number.isFinite(v);
 const describe = (v) => (v === null ? 'null' : Array.isArray(v) ? 'an array' : typeof v);
 
+const PRICE_KEYS = ['input', 'cacheWrite5m', 'cacheRead'];
+
+/** The first problem with `cost.prices` (`{"<model>": {input, cacheWrite5m, cacheRead}}`, USD per MTok), or null. */
+function pricesProblem(prices) {
+  if (!isPlainObject(prices)) return `cost.prices must be an object, got ${describe(prices)}`;
+  for (const [model, p] of Object.entries(prices)) {
+    if (!isPlainObject(p)) return `cost.prices.${model} must be an object, got ${describe(p)}`;
+    for (const [k, v] of Object.entries(p)) {
+      if (!PRICE_KEYS.includes(k)) return `cost.prices.${model}.${k} is not a price key (use ${PRICE_KEYS.join(', ')})`;
+      if (!(isNumber(v) && v >= 0)) return `cost.prices.${model}.${k} must be a number of 0 or more, got ${describe(v)}`;
+    }
+  }
+  return null;
+}
+
 /** The first problem with the known keys of a parsed user config, or null. Unknown keys are left alone. */
 export function configProblem(user) {
   for (const k of NUMBER_KEYS) {
@@ -116,6 +132,9 @@ export function configProblem(user) {
     for (const [k, v] of Object.entries(user.cost)) {
       if (k === 'model') {
         if (typeof v !== 'string') return `cost.model must be a string, got ${describe(v)}`;
+      } else if (k === 'prices') {
+        const problem = pricesProblem(v);
+        if (problem) return problem;
       } else if (!(isNumber(v) && v >= 0)) return `cost.${k} must be a number, got ${describe(v)}`;
     }
   }

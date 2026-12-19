@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DEFAULTS } from '../src/config.mjs';
+import { DEFAULTS, loadConfig } from '../src/config.mjs';
 import { contextShare, costOf, loadPricing, pricesFor } from '../src/cost.mjs';
 import { maturity } from '../src/maturity.mjs';
 import { scan } from '../src/scan.mjs';
@@ -77,9 +77,46 @@ test('costOf: the default config prices a 3,000-token start well under a dollar 
   assert.ok(c.perTeamMonth > 0);
 });
 
-test('costOf: rejects prices it cannot use instead of returning NaN', () => {
-  assert.throws(() => costOf(1000, CFG, null), /prices/);
-  assert.throws(() => costOf(1000, CFG, { input: 4 }), /prices/);
+test('costOf: without a usable price the amounts are null, with a "no price" line, and it never throws', () => {
+  for (const prices of [null, undefined, { input: 4 }, { input: 4, cacheWrite5m: 5, cacheRead: 'x' }]) {
+    const c = costOf(1000, { ...CFG, model: 'claude-future-9' }, prices);
+    assert.equal(c.perSession, null);
+    assert.equal(c.perDevMonth, null);
+    assert.equal(c.perTeamMonth, null);
+    assert.equal(c.label, 'estimated');
+    assert.deepEqual(c.assumptions.length, 1);
+    assert.match(c.assumptions[0], /no price for claude-future-9/);
+  }
+});
+
+test('pricesFor: cost.prices lays over the shipped price of a known model, key by key', () => {
+  const pricing = loadPricing();
+  assert.deepEqual(pricesFor(pricing, 'claude-opus-5-5', { 'claude-opus-5-5': { cacheRead: 0.5 } }), { input: 4, cacheWrite5m: 5, cacheRead: 0.5 });
+  assert.deepEqual(pricesFor(pricing, 'claude-opus-5-5', { 'claude-sonnet-5-5': { input: 9 } }), OPUS); // another model's override
+});
+
+test('pricesFor: an unknown model needs a complete override', () => {
+  const pricing = loadPricing();
+  assert.equal(pricesFor(pricing, 'in-house', { 'in-house': { input: 1 } }), null);
+  const full = { input: 1, cacheWrite5m: 1.25, cacheRead: 0.1 };
+  assert.deepEqual(pricesFor(pricing, 'in-house', { 'in-house': full }), full);
+  const c = costOf(10000, { ...CFG, model: 'in-house', prices: { 'in-house': full } }, pricesFor(pricing, 'in-house', { 'in-house': full }));
+  assert.equal(typeof c.perTeamMonth, 'number');
+  assert.match(c.assumptions.join('\n'), /overridden in \.agent-setup\.json/);
+  assert.equal(pricesFor(pricing, 'in-house'), null);
+});
+
+test('cost.prices in .agent-setup.json is loaded, merged and validated', () => {
+  const load = (cost) => loadConfig(makeRepo({ '.agent-setup.json': JSON.stringify({ cost }) }, { git: false }));
+  const cfg = load({ prices: { 'claude-opus-5-5': { cacheRead: 0.3 } } });
+  assert.deepEqual(cfg.cost.prices, { 'claude-opus-5-5': { cacheRead: 0.3 } });
+  assert.equal(cfg.cost.developers, 10); // the rest of cost keeps its defaults
+  assert.deepEqual(DEFAULTS.cost.prices, {});
+  assert.throws(() => load({ prices: [] }), /cost\.prices must be an object/);
+  assert.throws(() => load({ prices: { m: 4 } }), /cost\.prices\.m must be an object/);
+  assert.throws(() => load({ prices: { m: { input: -1 } } }), /cost\.prices\.m\.input must be a number of 0 or more/);
+  assert.throws(() => load({ prices: { m: { input: '4' } } }), /cost\.prices\.m\.input/);
+  assert.throws(() => load({ prices: { m: { cachRead: 1 } } }), /not a price key/);
 });
 
 // --- contextShare --------------------------------------------------------------------------------
@@ -209,10 +246,25 @@ test('maturity L4: the hook must be in shared settings, and a rule enforced only
   assert.equal(l4(prose).checks[1].pass, false);
 });
 
-test('maturity: without the repository path, the checks that read files fail rather than guess', () => {
-  const m = maturity(run(makeRepo(L4_FILES)));
-  assert.deepEqual(passes(m.levels[3]), [false, true, true]);
-  assert.equal(m.levels[3].reached, false);
+test('maturity: without the repository path, the checks that read files are skipped, never failed', () => {
+  const files = { ...L4_FILES, '.agent-setup/loads.jsonl': '{"ts":"x"}\n', '.agent-setup/measure.json': '{}' };
+  const r = run(makeRepo(files));
+  const without = maturity(r);
+  assert.deepEqual(passes(without.levels[3]), [null, true, true]);
+  assert.equal(without.levels[3].total, 2);
+  assert.equal(without.levels[3].reached, true);
+  assert.deepEqual(passes(without.levels[4]), [null, null]);
+  assert.equal(without.levels[4].reached, null);
+  assert.equal(without.level, 4);
+  // with the path the same repository is judged on the files too, and passes them
+  const root = makeRepo(files);
+  assert.equal(maturity(run(root), { root }).level, 5);
+  // a missing argument never lowers a level: the repository without the CI file is judged only on what it shows
+  const noCi = { ...L4_FILES };
+  delete noCi['.github/workflows/ci.yml'];
+  const noCiRoot = makeRepo(noCi);
+  const noCiScan = run(noCiRoot);
+  assert.ok(maturity(noCiScan).level >= maturity(noCiScan, { root: noCiRoot }).level);
 });
 
 test('maturity L5: needs a load log and a measure or retro trace', () => {
