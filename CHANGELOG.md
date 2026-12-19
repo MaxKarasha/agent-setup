@@ -36,6 +36,11 @@ First release.
   `/agent-setup:audit`, `/agent-setup:measure`. The CLI lives in `cli/`, since claude.ai refuses plugins with files in
   `bin/`.
 - `STANDARD.md` v0.1, eval cases in `evals/` with results, and a worked example in `examples/`.
+- Field study of 60 public repositories (`docs/research/2026-12-19-field-study.md`, `tools/field-study.mjs`) and the
+  scanner changes it caused: PB001 no longer reports `@AGENTS.md` imported by the `CLAUDE.md` next to it; PB028 says
+  when the file is only a bridge to `AGENTS.md` and is high then; PB007 skips prose that only names a file (679 findings
+  in 31 repositories became 25 in 8, with 7 real by hand check); PB027 counts deny rules and blocking hooks as
+  guardrails and reports other hooks as low.
 - This repository's own setup: `.claude/CLAUDE.md` (kept out of the plugin root, where the plugin validator flags a
   `CLAUDE.md`), `.claude/settings.json` (fixture exclusions, an edit-time syntax
   check), decisions in `docs/decisions/`; `tools/bump-version.mjs` and `tools/make-icon.mjs`.

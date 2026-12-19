@@ -37,6 +37,19 @@ exist or exists only on the author's machine (PB007, PB008). The [smell catalog]
 lists all 28 deterministic checks, and [docs/semantics.md](docs/semantics.md) cites the documented or measured
 behaviour each relies on.
 
+## In the wild
+
+We scanned 60 popular public repositories that ship Claude Code instructions
+([field study](docs/research/2026-12-19-field-study.md)). 23 of them (38%) have a root `CLAUDE.md` that only imports
+`AGENTS.md`. Among the 17 that also have nested `CLAUDE.md` files, 8 (47%; 95% interval 26 to 69%) have such a bridge, so a
+session started in a nested directory gets the bridge and none of the root instructions (PB028, measured on Claude Code
+2.1.353, also with a live session on this exact shape). Shared root hooks or deny rules lost below the root (PB027)
+occurred in 2 of 60 repositories and truncation (PB003) in 1; broken rule frontmatter, history in context and a secret
+in agent config in none. The sample is the most popular repositories only, 60 is small, the scan is static and the
+loading facts come from one Claude Code version; a personal setting (`instructionFiles: claude-md-and-agents-md`) can
+load every `AGENTS.md` above the working directory, and was not measured. The same study is why PB001 now accepts
+`@AGENTS.md` and PB007 skips prose that only names a file.
+
 ## Facts go stale? Re-measure them
 
 These facts come from one Claude Code version, and the scanner relies on them. `npx agent-setup verify` re-measures
