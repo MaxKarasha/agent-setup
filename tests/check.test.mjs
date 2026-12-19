@@ -38,7 +38,13 @@ const outcome = (over = {}) => ({ errors: [], warnings: [], baselined: 0, pruned
 // --- check ------------------------------------------------------------------------------------------
 
 test('the default enforce list is the one the standard names', () => {
-  assert.deepEqual(DEFAULT_ENFORCE, ['PB003', 'PB007', 'PB008', 'PB010', 'PB015', 'PB018', 'PB019']);
+  assert.deepEqual(DEFAULT_ENFORCE, ['PB003', 'PB007', 'PB008', 'PB010', 'PB015', 'PB019']);
+});
+
+test('a start directory over its budget warns by default: budgets are heuristics', () => {
+  const r = run(materializeBloated());
+  assert.ok(ids(r.warnings).includes('PB018'));
+  assert.ok(!ids(r.errors).includes('PB018'));
 });
 
 test('a bloated repository fails on its enforced findings and lists the rest as warnings', () => {
@@ -161,7 +167,7 @@ test('config.checks moves a finding between errors and warnings, or drops it', (
   assert.ok(ids(r.warnings).includes('PB003'));
   assert.ok(ids(r.errors).includes('PB004'));
   assert.ok(![...r.errors, ...r.warnings].some((f) => f.id === 'PB010'));
-  assert.equal(r.exitCode, 1); // PB004, PB007 and PB018 still enforce
+  assert.equal(r.exitCode, 1); // PB004 and PB007 still enforce
 });
 
 test('a warn-only configuration passes', () => {

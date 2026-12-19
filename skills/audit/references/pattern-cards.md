@@ -97,7 +97,7 @@ ids, scan fields (`scan.json`) or session evidence.
 
 ## CI check
 
-- **Signal:** any enforced finding (PB003, PB007, PB008, PB010, PB015, PB018, PB019) worth keeping fixed, and a
+- **Signal:** any enforced finding (PB003, PB007, PB008, PB010, PB015, PB019) worth keeping fixed, and a
   GitHub or GitLab remote.
 - **Pattern:** vendored `tools/agent-setup-check.mjs`, the matching snippet from `ci/`, and a baseline of today's
   findings (`references/apply.md`, "CI check").

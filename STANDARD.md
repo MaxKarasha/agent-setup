@@ -354,8 +354,9 @@ untested): log loads with `/agent-setup:measure` in that job to check.
 
 In CI, `agent-setup check` runs the scanner with no model and no network. Each finding ID has a mode in
 `.agent-setup.json` (`"checks": {"PB018": "warn"}`): `off`, `warn` or `enforce`, so a team adopts the gate one check at
-a time. By default PB003, PB007, PB008, PB010, PB015, PB018 and PB019 are enforced and the rest
-warn. `--update-baseline` records today's findings as legacy, so only new ones fail;
+a time. By default PB003, PB007, PB008, PB010, PB015 and PB019 are enforced and the rest warn. PB018 (over budget)
+is among the warnings because its budgets are heuristics with an unmeasured error; enforce it after pinning budgets
+you measured. `--update-baseline` records today's findings as legacy, so only new ones fail;
 fingerprints hold no line numbers, so unrelated edits do not churn the baseline, and `--prune` drops entries that
 were fixed. Output formats are text, GitHub annotations, GitLab Code Quality and SARIF; snippets for both hosts are in
 [ci/](ci/). The check is vendored as `tools/agent-setup-check.mjs` with its version in a header, so a new release of

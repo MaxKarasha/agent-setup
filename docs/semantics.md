@@ -234,7 +234,9 @@ counted. High when more than 20% over the budget; medium within that margin, whi
 **Basis (vendor documentation, summary):** the feature comparison lists CLAUDE.md and rules without paths as loading at
 "session start" at the cost of "every request" (https://code.claude.com/docs/en/features-overview).
 
-**Heuristic part:** the budgets and the class thresholds are project heuristics.
+**Heuristic part:** the budgets and the class thresholds are project heuristics, and the 20% margin is an assumed
+estimate error, not a measured one. For that reason `check` warns on PB018 by default; a team that pinned budgets
+after measuring can set `"checks": {"PB018": "enforce"}`.
 
 ## PB019 registry-inconsistent
 

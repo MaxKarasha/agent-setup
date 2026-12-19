@@ -3,8 +3,8 @@
 # What it does: on every merge request and every push to the default branch, it reads the repository's Claude Code
 # instructions (CLAUDE.md files, .claude/rules, imports, pointers, settings) and fails the job when a NEW enforced
 # finding appears: an instruction file cut by the size cap (PB003), a broken or unshared pointer (PB007, PB008), a rule
-# file whose frontmatter does not parse (PB010), a secret (PB015), a start directory over its token budget (PB018), a
-# broken rules registry (PB019). No model is called, no network, no secrets: it is plain Node reading files.
+# file whose frontmatter does not parse (PB010), a secret (PB015), a broken rules registry (PB019). No model is called,
+# no network, no secrets: it is plain Node reading files.
 #
 # Install, once:
 #   1. Copy dist/agent-setup-check.mjs from the agent-setup release you chose to tools/agent-setup-check.mjs in your
@@ -16,7 +16,8 @@
 #      Fix a baselined finding later, then run with --prune to drop its entry; the baseline only gets shorter.
 #
 # Change what fails in .agent-setup.json: {"checks": {"PB003": "warn", "PB004": "enforce", "PB009": "off"}}.
-# Findings PB003, PB007, PB008, PB010, PB015, PB018 and PB019 fail by default; every other finding is a warning.
+# Findings PB003, PB007, PB008, PB010, PB015 and PB019 fail by default; every other finding is a warning, including
+# PB018 (a start directory over its token budget): the budgets are heuristics, so enforce it only after measuring.
 
 agent-setup:
   stage: test

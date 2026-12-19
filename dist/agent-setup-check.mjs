@@ -3959,7 +3959,7 @@ function resultFindings(core) {
 // src/check.mjs
 var BASELINE_FILE = ".agent-setup-baseline.json";
 var BASELINE_VERSION = 1;
-var DEFAULT_ENFORCE = ["PB003", "PB007", "PB008", "PB010", "PB015", "PB018", "PB019"];
+var DEFAULT_ENFORCE = ["PB003", "PB007", "PB008", "PB010", "PB015", "PB019"];
 var MAX_LEVEL = 5;
 var CheckError = class extends Error {
 };
@@ -4181,8 +4181,8 @@ Usage:
       --out file         where --format gitlab and --format sarif write their report
                          (defaults: agent-setup-codequality.json, agent-setup.sarif, in the current directory)
 
-Findings PB003, PB007, PB008, PB010, PB015, PB018 and PB019 fail the check; the others are warnings. Change that per
-finding with "checks": {"PB003": "off" | "warn" | "enforce"} in ${CONFIG_FILE}.
+Findings PB003, PB007, PB008, PB010, PB015 and PB019 fail the check; the others, PB018 (over budget) included, are
+warnings. Change that per finding with "checks": {"PB003": "off" | "warn" | "enforce"} in ${CONFIG_FILE}.
 The check writes nothing except the baseline (with --update-baseline or --prune) and the report file of --format gitlab or sarif.
 Exit codes: 0 passed, 1 failed, 2 usage or configuration error.
 `;
