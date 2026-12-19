@@ -8,19 +8,33 @@ import { redactSecrets } from '../settings.mjs';
 export const BUILD_DIRS = new Set(['dist', 'build', 'out', '.next', 'coverage', 'node_modules']);
 export const underBuildDir = (path) => typeof path === 'string' && path.split('/').slice(0, -1).some((s) => BUILD_DIRS.has(s));
 
-/** First 12 hex digits of sha1(`id|file|message without digits`): stable while only the numbers change. */
-export function fingerprint(f) {
-  return createHash('sha1').update(`${f.id}|${f.file}|${String(f.message).replace(/\d/g, '')}`).digest('hex').slice(0, 12);
+/** Files the model reads as prose. Anything else an `@import` pulls in is data. */
+export const PROSE_EXT = /\.(?:md|mdx|markdown|txt)$/i;
+/** A path inside an archive or hand-off directory. */
+export const ARCHIVE_DIR = /(?:^|\/)(?:archive|archived|handoffs?|old|deprecated)\//i;
+
+/** Number of rules in one permission list of a parsed settings object (0 when absent). */
+export const permissionCount = (settings, list) => (Array.isArray(settings?.permissions?.[list]) ? settings.permissions[list].length : 0);
+
+/**
+ * First 12 hex digits of sha1(`id|file|key`). `key` is the finding's identity inside the file (a pointer target, a
+ * glob, a registry row and issue, a digest of a secret …), never a line number, so the fingerprint survives edits
+ * that move lines and changes of the numbers in the message.
+ */
+export function fingerprint(id, file, key) {
+  return createHash('sha1').update(`${id}|${file}|${key}`).digest('hex').slice(0, 12);
 }
 
 /**
  * A Finding: {id, smell, severity, confidence, file, line, message, evidence, tokens, label, fingerprint}.
+ * `key` identifies the finding within its file for the fingerprint (see `fingerprint`); it is hashed, never stored.
  * Message and evidence pass through `redactSecrets`, so a quoted line never carries a credential.
  * `label` is 'estimated' unless the numbers were measured.
  */
-export function finding(id, { file, line = null, message, evidence, tokens = null, label = 'estimated', confidence = 'high', severity }) {
+export function finding(id, { file, line = null, key, message, evidence, tokens = null, label = 'estimated', confidence = 'high', severity }) {
   const c = byId(id);
   if (!c) throw new Error(`unknown finding id ${id}`);
+  if (key === undefined || key === null) throw new Error(`finding ${id} needs a key`);
   const f = {
     id,
     smell: c.name,
@@ -33,7 +47,7 @@ export function finding(id, { file, line = null, message, evidence, tokens = nul
     tokens,
     label,
   };
-  f.fingerprint = fingerprint(f);
+  f.fingerprint = fingerprint(id, f.file, String(key));
   return f;
 }
 

@@ -3,6 +3,7 @@
 // ancestor directories (docs/research/2026-12-19-loading-facts.md, caveat 1 under the four facts).
 // Runtime imports: node:* and sibling modules only.
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
@@ -96,12 +97,15 @@ export function redactSecrets(str) {
 /**
  * Secrets in a string, or in every string inside an array or object. `where` labels the value
  * (`permissions.allow[3]` below an object). `masked` is the first four characters and `…`: the secret never appears in the result.
+ * `digest` (first 12 hex digits of its SHA-256) tells two secrets apart without revealing either.
  */
 export function findSecrets(value, where = '') {
   if (typeof value === 'string') {
     const found = [];
     for (const [kind, re] of SECRET_PATTERNS) {
-      for (const m of value.matchAll(re)) found.push({ where, kind, masked: `${m[0].slice(0, 4)}…` });
+      for (const m of value.matchAll(re)) {
+        found.push({ where, kind, masked: `${m[0].slice(0, 4)}…`, digest: createHash('sha256').update(m[0]).digest('hex').slice(0, 12) });
+      }
     }
     return found;
   }

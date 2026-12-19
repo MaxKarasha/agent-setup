@@ -75,13 +75,35 @@ test('catalog: ids are unique, PB0xx deterministic and PB1xx model-judged, every
   assert.equal(CATALOG.filter((c) => c.kind === 'llm').length, 12);
 });
 
-test('fingerprint: 12 hex digits, stable when only the numbers in the message change', () => {
-  const a = fingerprint({ id: 'PB002', file: 'CLAUDE.md', message: 'CLAUDE.md has 250 lines' });
-  const b = fingerprint({ id: 'PB002', file: 'CLAUDE.md', message: 'CLAUDE.md has 310 lines' });
-  const c = fingerprint({ id: 'PB002', file: 'web/CLAUDE.md', message: 'CLAUDE.md has 250 lines' });
+test('fingerprint: 12 hex digits of id, file and identity key', () => {
+  const a = fingerprint('PB007', 'CLAUDE.md', 'docs/a.md');
   assert.match(a, /^[0-9a-f]{12}$/);
-  assert.equal(a, b);
-  assert.notEqual(a, c);
+  assert.equal(a, fingerprint('PB007', 'CLAUDE.md', 'docs/a.md'));
+  assert.notEqual(a, fingerprint('PB007', 'CLAUDE.md', 'docs/b.md'));
+  assert.notEqual(a, fingerprint('PB007', 'web/CLAUDE.md', 'docs/a.md'));
+});
+
+test('fingerprints survive edits that move lines and change numbers', () => {
+  const text = '# X\n\nSee `docs/missing.md`.\nTBD: notes\n';
+  const before = run(makeRepo({ 'CLAUDE.md': text }));
+  const after = run(makeRepo({ 'CLAUDE.md': `# X\n\nIntro line one.\nIntro line two.\n${text.slice(4)}` }));
+  const fp = (r) => r.findings.map((f) => `${f.id}:${f.fingerprint}`).sort();
+  assert.notDeepEqual(before.findings.map((f) => f.line), after.findings.map((f) => f.line));
+  assert.deepEqual(fp(after), fp(before));
+});
+
+test('fingerprints tell apart two registry rows with the same issue and two secrets in one file', () => {
+  const root = makeRepo({
+    'docs/rules/INDEX.md': '| ID | Rule | Enforced by |\n|---|---|---|\n| R-001 | A | `guard:x` |\n| R-002 | B | `guard:x` |\n',
+    'CLAUDE.md': `# X\n\nA: ghp_${'A1'.repeat(18)}\nB: ghp_${'B2'.repeat(18)}\n`,
+  });
+  const r = run(root);
+  const pb019 = byId(r, 'PB019');
+  const pb015 = byId(r, 'PB015');
+  assert.equal(pb019.length, 2);
+  assert.equal(pb015.length, 2);
+  assert.notEqual(pb019[0].fingerprint, pb019[1].fingerprint);
+  assert.notEqual(pb015[0].fingerprint, pb015[1].fingerprint);
 });
 
 // --- fixtures -------------------------------------------------------------------
@@ -115,7 +137,6 @@ test('every finding has evidence, a label, a confidence and a 12-char fingerprin
       assert.ok(['estimated', 'calibrated', 'measured'].includes(f.label), `${name} ${f.id} label`);
       assert.ok(['high', 'medium', 'low'].includes(f.confidence), `${name} ${f.id} confidence`);
       assert.match(f.fingerprint, /^[0-9a-f]{12}$/);
-      assert.equal(f.fingerprint, fingerprint(f));
       assert.equal(f.smell, CATALOG.find((c) => c.id === f.id).name);
     }
   }
@@ -241,6 +262,59 @@ test('config.ignore removes paths from the scan: globs and directory prefixes', 
   assert.deepEqual(r.startDirs.map((d) => d.dir), ['.']);
 });
 
+test('settings and hooks are read per start directory, as Claude Code does', () => {
+  const hooks = (h) => JSON.stringify({ hooks: h });
+  const root = makeRepo({
+    'CLAUDE.md': '# Root\n',
+    '.prettierrc': '{}',
+    'web/CLAUDE.md': '# Web\n',
+    'web/STATUS.md': 'ok\n',
+    'web/.claude/settings.json': hooks({
+      PostToolUse: [{ matcher: 'Edit|Write', hooks: [{ type: 'command', command: 'npm run lint' }] }],
+      SessionStart: [{ hooks: [{ type: 'command', command: 'cat STATUS.md' }, { type: 'command', command: `node -e "process.stdout.write('x'.repeat(3000))"` }] }],
+    }),
+  });
+  const r = run(root, { runHooks: true });
+  assert.ok(r.hooks.every((h) => h.startDir === 'web' && h.file === 'web/.claude/settings.json'));
+  assert.deepEqual(r.settings.byStartDir.map((s) => s.dir), ['.', 'web']);
+  const pb020 = byId(r, 'PB020');
+  assert.ok(pb020.some((f) => f.file === 'web/.claude/settings.json' && /cat STATUS\.md/.test(f.message) && /started in web/.test(f.message)));
+  assert.ok(pb020.some((f) => f.label === 'measured' && /started in web/.test(f.message)), 'the hook ran with web as its start directory');
+  assert.deepEqual(byId(r, 'PB022').map((f) => f.message.includes('sessions started at the root')), [true], 'only the root lacks an edit hook');
+
+  const inherited = makeRepo({
+    'CLAUDE.md': '# Root\n',
+    '.prettierrc': '{}',
+    'web/CLAUDE.md': '# Web\n',
+    '.claude/settings.json': hooks({ PostToolUse: [{ matcher: 'Edit', hooks: [{ type: 'command', command: 'npm run lint' }] }] }),
+  });
+  const pb022 = byId(run(inherited), 'PB022');
+  assert.equal(pb022.length, 1);
+  assert.match(pb022[0].message, /sessions started in web.*root's edit hook does not run there/);
+});
+
+test('PB008: Claude Code personal files are not reported; untracked is high confidence, gitignored low', () => {
+  const root = makeRepo({
+    'CLAUDE.md': '# X\n\nPut overrides in `CLAUDE.local.md` and `.claude/settings.local.json`.\nNotes: `notes/draft.md`.\nLocal: `private/keys.md`.\nApp: `web/CLAUDE.local.md`.\n',
+    '.gitignore': 'private/\nCLAUDE.local.md\n.claude/settings.local.json\n',
+  });
+  for (const rel of ['CLAUDE.local.md', '.claude/settings.local.json', 'notes/draft.md', 'private/keys.md']) {
+    mkdirSync(join(root, rel, '..'), { recursive: true });
+    writeFileSync(join(root, rel), 'x');
+  }
+  const r = run(root);
+  assert.deepEqual(byId(r, 'PB008').map((f) => [f.line, f.confidence]), [[4, 'high'], [5, 'low']]);
+  assert.deepEqual(byId(r, 'PB007'), [], 'a missing web/CLAUDE.local.md is not a broken pointer');
+});
+
+test('PB015 outside git does not claim that git tracks the file', () => {
+  const r = run(makeRepo({ 'CLAUDE.md': `# X\n\nkey ghp_${'C3'.repeat(18)}\n` }, { git: false }));
+  assert.equal(r.facts.git, false);
+  const [f] = byId(r, 'PB015');
+  assert.doesNotMatch(f.message, /git tracks/);
+  assert.match(f.message, /anyone with a copy/);
+});
+
 // --- precision rules (R17, R18) ------------------------------------------------------
 
 test('PB023: a dated file outside an archive directory is low confidence; a line that calls it history is skipped', () => {
@@ -253,11 +327,21 @@ test('PB023: a dated file outside an archive directory is low confidence; a line
   assert.deepEqual(pb023.map((f) => [f.line, f.confidence]), [[3, 'low']]);
 });
 
-test('PB024: only a placeholder that starts the line, follows a list marker or a colon, or is the whole line', () => {
-  const root = makeRepo({
-    'CLAUDE.md': ['# X', 'TODO', '- TBD', 'Deploy: TODO', 'We never leave a TODO in merged code.', '- [ ] TODO write tests', 'Use `TODO` markers sparingly.'].join('\n'),
-  });
-  assert.deepEqual(byId(run(root), 'PB024').map((f) => f.line), [2, 3, 4, 6]);
+test('PB024: a whole-line placeholder, a placeholder label, or a placeholder ending a line after a colon', () => {
+  const lines = [
+    '# X',
+    'TODO', // 2: whole line
+    '- TBD', // 3: whole list item
+    'Deploy: TODO', // 4: after a colon, ends the line
+    'TBD: deployment notes', // 5: a label
+    'Release notes: TODO.', // 6: punctuation only after it
+    'We never leave a TODO in merged code.', // prose
+    '- [ ] TODO write tests', // prose after it
+    'Release notes: TODO after v2.', // prose after it
+    'TODO comments need a ticket link.', // a rule about placeholders
+    'Use `TODO` markers sparingly.', // inline code
+  ];
+  assert.deepEqual(byId(run(makeRepo({ 'CLAUDE.md': lines.join('\n') })), 'PB024').map((f) => f.line), [2, 3, 4, 5, 6]);
 });
 
 test('PB007 and PB008: bare names are low confidence, build output is not an unshared pointer', () => {
@@ -303,6 +387,22 @@ test('secrets in instruction files are reported masked and never quoted raw; a p
   assert.ok(!JSON.stringify(r).includes(token));
 });
 
+test('no raw secret anywhere in the result: pointer line, registry row, ADR title, config overlap candidate', () => {
+  const token = `ghp_${'Q7'.repeat(18)}`;
+  const root = makeRepo({
+    'CLAUDE.md': `# X\n\n- Deploy: \`scripts/deploy.sh\` with ${token}\n- Use 2-space indentation ${token}\n`,
+    'scripts/deploy.sh': 'echo deploy\n',
+    '.editorconfig': 'root = true\n[*]\nindent_size = 2\n',
+    'docs/rules/INDEX.md': `| ID | Rule | Enforced by |\n|---|---|---|\n| R-1 ${token} | Rule | \`guard:${token}\` |\n`,
+    'docs/adr/0001-a.md': `# 1. Use ${token}\n\n## Status\n\nAccepted\n`,
+  });
+  const r = run(root);
+  assert.ok(r.candidates.length > 0 && r.registry.rows.length === 1 && r.adr.records.length === 1, 'the token sits in every part');
+  const json = JSON.stringify(r);
+  assert.ok(!json.includes(token), 'raw token in the result');
+  assert.ok(!json.includes(token.slice(4)), 'token body in the result');
+});
+
 test('personal layer: the auto-memory folder name (an absolute path) is hidden in the result', () => {
   const root = makeRepo({ 'CLAUDE.md': '# X\n' });
   const home = tempDir('agent-setup-home-');
@@ -333,7 +433,24 @@ test('explain: a directory lists its startup set first, then what first touches 
   const nested = r.entries.findIndex((e) => e.reason === 'nested');
   assert.ok(nested > r.entries.findIndex((e) => e.path === 'docs/registry.yaml'));
   assert.ok(r.entries.some((e) => e.path === '.claude/rules/broken.md' && /does not parse/.test(e.via)));
-  assert.deepEqual(explain(root, 'web', { home: HOME }).entries[1], { order: 2, path: 'web/CLAUDE.md', reason: 'ancestor', chars: 160000, tokens: 45715, status: 'ok', via: 'session start' });
+  assert.deepEqual(explain(root, 'web', { home: HOME }).entries[1], { order: 2, path: 'web/CLAUDE.md', reason: 'ancestor', chars: 160000, tokens: 45715, status: 'ok', via: 'session start', phase: 'start' });
+  assert.deepEqual([...new Set(r.entries.map((e) => e.phase))], ['start', 'touch']);
+});
+
+test('explain: a lazily loaded file over the limit shows what is delivered, status truncated', () => {
+  const r = explain(materializeBloated(), 'web/src/a.vue', { home: HOME });
+  const web = r.entries.find((e) => e.path === 'web/CLAUDE.md');
+  assert.equal(web.status, 'truncated');
+  assert.equal(web.cutLine, 3000);
+  assert.equal(web.fullChars, 160000);
+  assert.ok(web.chars > 149000 && web.chars <= 150000, String(web.chars));
+  assert.ok(web.tokens < 45715);
+  assert.match(web.via, /cut after line 3000/);
+});
+
+test('CLI explain <dir> prints the startup total and the first-touch total', () => {
+  const out = cli(['explain', '.', '--root', materializeBloated(), '--home', HOME]).stdout;
+  assert.match(out, /At session start: 2,760 tokens\. On first touch of areas and rules, up to: [\d,]+ tokens more/);
 });
 
 // --- docs -----------------------------------------------------------------------

@@ -131,7 +131,7 @@ Severity high, found by the scanner.
 
 An instruction file points to a file that exists only on this machine (untracked or gitignored), so teammates and CI get a dangling reference.
 
-- **Signal:** A pointer resolves to an existing file that git does not track. Targets under build output directories are not reported.
+- **Signal:** A pointer resolves to an existing file that git does not track. Targets under build output directories and Claude Code's personal files (`CLAUDE.local.md`, `.claude/settings.local.json`) are not reported; a gitignored target is low confidence.
 - **Fix:** Commit the target, or move the pointer to `CLAUDE.local.md`.
 - **When not to act:** The pointer sits in a personal file (`CLAUDE.local.md`) or the target is created by a documented setup step.
 - **Why it matters:** [docs/semantics.md#pb008-unshared-pointer](../../../docs/semantics.md#pb008-unshared-pointer)
@@ -285,7 +285,7 @@ Severity low, found by the scanner.
 
 The repository has a linter or formatter but no hook runs it when the agent edits, so style rules rely on prose.
 
-- **Signal:** Instruction files and a lint/format tool configuration exist, and shared settings have no PreToolUse or PostToolUse hook.
+- **Signal:** Instruction files and a lint/format tool configuration exist, and a start directory's own shared settings have no PreToolUse or PostToolUse hook (hooks are not inherited from the root).
 - **Fix:** Add a PostToolUse hook on Edit|Write that runs the formatter or linter on the changed file.
 - **When not to act:** CI or a pre-commit hook already gives the agent the same feedback within the session.
 - **Why it matters:** [docs/semantics.md#pb022-no-edit-time-checks](../../../docs/semantics.md#pb022-no-edit-time-checks)
@@ -307,7 +307,7 @@ Severity low, found by the scanner.
 
 An always-on file holds an unfilled placeholder (`TODO`, `TBD`, `<fill …>`), which costs context and tells the agent nothing.
 
-- **Signal:** A placeholder that starts a line, follows a list marker or a colon, or is the whole line, in a startup file.
+- **Signal:** A placeholder that is the whole line, labels it (`TBD: …`), or ends it after a colon (`Deploy: TODO`), in a startup file.
 - **Fix:** Fill it in or delete the line.
 - **When not to act:** The word is part of a rule about placeholders.
 - **Why it matters:** [docs/semantics.md#pb024-placeholder-in-always-on](../../../docs/semantics.md#pb024-placeholder-in-always-on)

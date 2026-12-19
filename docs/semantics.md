@@ -18,6 +18,14 @@ exact. Hook output is measured only when the user passes `--run-hooks`.
 Every finding carries a `confidence`. Checks whose signal can misfire on legitimate text (keywords, dated file names,
 bare file names) report `medium` or `low`, as their sections say.
 
+Settings and hooks are evaluated per start directory. Claude Code reads `.claude/settings.json` and
+`.claude/settings.local.json` from the directory a session starts in, not from its ancestors (measured: loading facts,
+caveat 1). A session started in `web/` therefore runs `web/.claude/settings.json` hooks and none of the root's.
+
+Each finding's `fingerprint` hashes its id, its file and an identity key inside that file: the pointer target, the
+glob, the registry row and issue, the start directory, or a digest of a secret (never the secret). Line numbers and
+other numbers are not part of it, so a `keep` verdict survives edits that move lines.
+
 ## PB001 eager-import
 
 **Checks:** an `@import` in a file that loads at session start, whose target is a data file (anything that is not
@@ -105,7 +113,7 @@ reads or writes, which the match count approximates.
 the repository) or an `@import` in an instruction file that resolves to nothing under the root. A target is tried
 relative to the citing file, then to the root, and names compare case-exactly (a case-insensitive disk would hide a
 break that a Linux clone shows). Confidence low for a bare file name, for a target under a build directory and for a
-gitignored target.
+gitignored target. Claude Code's personal files (`CLAUDE.local.md`, `.claude/settings.local.json`) are not reported.
 
 **Basis (vendor documentation):** the built-in `/doctor prompt-audit` looks for "instructions written for older models,
 references to files or commands that don't exist, and files that contradict each other."
@@ -115,7 +123,10 @@ references to files or commands that don't exist, and files that contradict each
 
 **Checks:** a pointer whose target exists on this machine but is not tracked by git (untracked or gitignored). Targets
 under build output (`dist`, `build`, `out`, `.next`, `coverage`, `node_modules`) are skipped. Pointers in
-`CLAUDE.local.md` are not checked: a personal file may point at personal notes. Confidence low for a bare file name.
+`CLAUDE.local.md` are not checked: a personal file may point at personal notes. Pointers to Claude Code's own personal
+files (`CLAUDE.local.md`, `.claude/settings.local.json`, at any depth) are not checked either: guidance names them
+precisely because they are not shared. Confidence: high for an untracked target that is not ignored (most likely never
+committed); low for a gitignored target (kept local on purpose, perhaps created by a setup step) and for a bare file name.
 
 **Basis (project heuristic):** "pointer resolution against `git ls-files` (missing targets, gitignored targets =
 \"not shared\")" (design spec §6.2). The fact behind it is git's, not Claude Code's: a file git does not track is not
@@ -192,8 +203,8 @@ git tracks it; a tracked one is published with the repository. There is no vendo
 
 ## PB016 personal-permission-sprawl
 
-**Checks:** more than 20 allow rules in `.claude/settings.local.json` while `.claude/settings.json` has no allow and
-no deny rules.
+**Checks:** for the root and each start directory, more than 20 allow rules in its `.claude/settings.local.json` while
+its `.claude/settings.json` has no allow and no deny rules.
 
 **Basis (vendor documentation, summary):** the research note summarises the best-practices page as: "`.claude/settings.json`
 committed (deny rules apply immediately; allow rules and hooks wait for workspace trust); `.claude/settings.local.json`
@@ -236,15 +247,17 @@ exists and is accepted; no ID is duplicated" (design spec §5.3).
 
 ## PB020 hook-output-heavy
 
-**Checks:** with `--run-hooks`, a SessionStart hook (matching `startup`) whose stdout is over 2,000 characters
-(`hookOutputWarn`, measured); without running anything, a SessionStart or UserPromptSubmit hook that `cat`s a file with
-no `head`, `tail` or `cut -c` (confidence medium).
+**Checks:** for each start directory's own settings: with `--run-hooks`, a SessionStart hook (matching `startup`)
+whose stdout is over 2,000 characters (`hookOutputWarn`, measured, run with that directory as its working directory);
+without running anything, a SessionStart or UserPromptSubmit hook that `cat`s a file with no `head`, `tail` or
+`cut -c` (confidence medium). The message names the start directory.
 
 **Basis (vendor documentation, summary):** the feature comparison lists hooks as costing "zero unless output returned"
 (https://code.claude.com/docs/en/features-overview): the output is the cost.
 
-**Basis (measured):** project hooks are read from the start directory only (loading facts, caveat 1), so hooks are
-read from the root settings.
+**Basis (measured):** project hooks are read from the start directory only (loading facts, caveat 1), so each start
+directory's hooks are read from its own `.claude/settings.json` and `.claude/settings.local.json`, never inherited
+from the root.
 
 **Heuristic part:** the 2,000-character threshold is a project heuristic.
 
@@ -263,8 +276,9 @@ file out of the report.
 ## PB022 no-edit-time-checks
 
 **Checks:** instruction files exist, a linter or formatter is configured (eslint, prettier, biome, stylelint, ruff,
-golangci, rubocop, clang-format, rustfmt, swiftlint, php-cs-fixer, or a `lint`/`format` package script), and the
-shared settings have no PreToolUse or PostToolUse hook. Confidence medium.
+golangci, rubocop, clang-format, rustfmt, swiftlint, php-cs-fixer, or a `lint`/`format` package script), and a start
+directory's own shared settings have no PreToolUse or PostToolUse hook. One finding per such start directory; when the
+root has an edit hook, the message says it does not run for sessions started in the subdirectory. Confidence medium.
 
 **Basis (vendor documentation, summary):** "If you keep adding emphasis to a CLAUDE.md line and Claude still misses it,
 that's a sign the line belongs in a hook." (https://code.claude.com/docs/en/best-practices)
@@ -279,9 +293,11 @@ superseded. A line that itself calls the target history ("superseded", "archived
 
 ## PB024 placeholder-in-always-on
 
-**Checks:** `TODO`, `TBD`, `⚠️ TODO ⚠️` or `<fill …>` in a file that loads at session start, when it starts the line
-(after an optional list marker or checkbox), follows a colon, or is the whole line. Fenced blocks, inline code and
-HTML comments are ignored.
+**Checks:** `TODO`, `TBD`, `⚠️ TODO ⚠️` or `<fill …>` in a file that loads at session start, when it is the whole
+line (after an optional list marker or checkbox), starts the line as a label (`TBD: deployment notes`), or follows a
+colon at the end of the line (`Deploy: TODO`). Only punctuation may follow a placeholder that ends a line, so prose
+such as `Release notes: TODO after v2.` or `TODO comments need a ticket link.` is not reported. Fenced blocks, inline
+code and HTML comments are ignored.
 
 **Basis (project heuristic):** "T1 files containing unfilled placeholders (`TODO`, `⚠️ TODO ⚠️`, `TBD`)" (design spec
 §6.2). Text in an always-on file is paid for on every request (PB018's basis).
@@ -298,7 +314,7 @@ record degrades into a worse changelog)" (design spec §5.4). A practitioner rep
 
 ## PB026 settings-gotcha
 
-**Checks:** across `.claude/settings.json` and `.claude/settings.local.json`: an allow rule fully covered by a deny or
+**Checks:** for the root and each start directory, across its `.claude/settings.json` and `.claude/settings.local.json`: an allow rule fully covered by a deny or
 ask rule; a `Write(…)` rule next to an `Edit(…)` rule that already covers it; a settings file that does not parse; a
 `settings.local.json` that git tracks.
 

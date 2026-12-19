@@ -28,6 +28,7 @@ function historyInStartup(core) {
       if (!isRecord && !embedded.has(f.path) && headings < 3) continue;
       const what = isRecord ? 'is a decision record' : `holds ${plural(headings, 'ADR heading')}`;
       out.push(finding('PB011', {
+        key: 'startup',
         file: f.path,
         line: null,
         message: `${f.path} ${what} and loads at every session start (${fmt(f.tokens)} estimated tokens).`,
@@ -48,6 +49,7 @@ function adrFindings(core) {
 
   if (fileRecords.length >= 3 && adr.decisionsView === null) {
     out.push(finding('PB012', {
+      key: 'decisions-view',
       file: fileRecords[0].path,
       line: null,
       message: `${plural(fileRecords.length, 'decision record')} in ${adr.locations.join(', ')} and no file lists them for a reader.`,
@@ -61,20 +63,21 @@ function adrFindings(core) {
   for (const r of adr.records) {
     if (r.status === null) {
       if (withStatus === 0) continue; // a repository that never writes statuses is consistent
-      out.push(finding('PB013', { file: r.path, line: r.line, message: `${r.id} (${r.title}) has no status, while ${plural(withStatus, 'other record')} do.`, evidence: `${r.path}:${r.line}: no Status line or heading` }));
+      out.push(finding('PB013', { file: r.path, line: r.line, key: `no-status:${r.id}`, message: `${r.id} (${r.title}) has no status, while ${plural(withStatus, 'other record')} do.`, evidence: `${r.path}:${r.line}: no Status line or heading` }));
       continue;
     }
     const by = /^superseded by (\d+)/.exec(r.status);
     if (by && !numbers.has(parseInt(by[1], 10))) {
-      out.push(finding('PB013', { file: r.path, line: r.line, message: `${r.id} is ${r.status}, but no record has that number.`, evidence: `${r.path}:${r.line}: status ${quote(r.status)}` }));
+      out.push(finding('PB013', { file: r.path, line: r.line, key: `dangling:${r.id}`, message: `${r.id} is ${r.status}, but no record has that number.`, evidence: `${r.path}:${r.line}: status ${quote(r.status)}` }));
     } else if (!KNOWN_STATUS.test(r.status)) {
-      out.push(finding('PB013', { file: r.path, line: r.line, message: `${r.id} has the status ${quote(r.status)}, which is not one of proposed, accepted, rejected, deprecated or superseded.`, evidence: `${r.path}:${r.line}: status ${quote(r.status)}`, confidence: 'medium' }));
+      out.push(finding('PB013', { file: r.path, line: r.line, key: `unknown:${r.id}`, message: `${r.id} has the status ${quote(r.status)}, which is not one of proposed, accepted, rejected, deprecated or superseded.`, evidence: `${r.path}:${r.line}: status ${quote(r.status)}`, confidence: 'medium' }));
     }
   }
 
   for (const r of fileRecords) {
     if (r.hasRejectedAlternatives) continue;
     out.push(finding('PB025', {
+      key: r.id,
       file: r.path,
       line: r.line,
       message: `${r.id} (${r.title}) does not list the alternatives it rejected.`,
@@ -90,12 +93,24 @@ function driftFindings(core) {
     const name = DRIFT_NAMES[d.name] ?? d.name;
     const text = core.texts.get(d.path)?.text ?? readText(core.root, d.path) ?? '';
     return finding('PB014', {
+      key: `${d.name}:${d.claimed}`,
       file: d.path,
       line: d.line,
       message: `${d.path} says ${name} ${d.claimed}, but the repository uses ${name} ${d.actual}.`,
       evidence: `${d.path}:${d.line}: ${quote(lineAt(text, d.line))}`,
     });
   });
+}
+
+/**
+ * Identity of a registry issue without its line: the row id with its occurrence (a duplicated id has two rows),
+ * the issue code and what it is about (the check name or the ADR).
+ */
+function registryKey(reg, issue) {
+  if (issue.code === 'parse') return `parse:${issue.detail}`;
+  const same = reg.rows.filter((r) => r.id === issue.id).map((r) => r.line).sort((a, b) => a - b);
+  const subject = /check "([^"]+)"/.exec(issue.detail)?.[1] ?? /^(ADR-\d+)/.exec(issue.detail)?.[1] ?? '';
+  return `${issue.id}#${same.indexOf(issue.line)}:${issue.code}:${subject}`;
 }
 
 function registryFindings(core) {
@@ -107,6 +122,7 @@ function registryFindings(core) {
       finding('PB019', {
         file: reg.path,
         line: i.line,
+        key: registryKey(reg, i),
         message: `${reg.path}${i.id ? ` row ${i.id}` : ''}: ${i.detail}.`,
         evidence: `${reg.path}:${i.line}: ${quote(lineAt(readText(core.root, reg.path), i.line))}`,
       }),
@@ -129,6 +145,7 @@ function fossilFindings(core) {
     const line = text.split('\n').findIndex((l) => INIT_HEADER.test(l)) + 1;
     return [
       finding('PB021', {
+        key: 'init',
         file: 'CLAUDE.md',
         line,
         message: `CLAUDE.md still carries the /init header, has one commit in its history, and ${fmt(later)} commits came after it.`,

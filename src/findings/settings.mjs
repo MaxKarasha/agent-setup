@@ -1,12 +1,12 @@
 // Findings about settings, hooks and skills: secrets (PB015), personal permission sprawl (PB016), skill listing
 // cost (PB017), heavy hook output (PB020), missing edit-time checks (PB022) and settings gotchas (PB026).
 // Every string here comes from the redacted views (`findSecrets`, `hooksOf`, `settingsGotchas`); raw settings are
-// read for counts only. Runtime imports: node:* and sibling modules only.
+// read for counts only. Settings are evaluated per start directory: Claude Code reads them from the start directory only. Runtime imports: node:* and sibling modules only.
 import { basename } from 'node:path';
 import { readText } from '../files.mjs';
 import { isExcluded } from '../paths.mjs';
 import { unboundedOutputHooks } from '../settings.mjs';
-import { finding, fmt, lineOf, plural, quote } from './common.mjs';
+import { finding, fmt, lineOf, permissionCount, plural, quote } from './common.mjs';
 
 const SECRET_NAMES = { figma: 'Figma token', github: 'GitHub token', 'github-pat': 'GitHub token', sk: 'API key (sk-…)', slack: 'Slack token', aws: 'AWS access key', 'private-key': 'private key' };
 const LOCAL_ALLOW_SPRAWL = 20;
@@ -15,31 +15,41 @@ const EDIT_HOOK_EVENTS = new Set(['PreToolUse', 'PostToolUse']);
 const LINT_CONFIG = /^(?:\.eslintrc(?:\.\w+)?|eslint\.config\.[cm]?[jt]s|\.prettierrc(?:\.\w+)?|prettier\.config\.[cm]?[jt]s|biome\.jsonc?|\.stylelintrc(?:\.\w+)?|stylelint\.config\.[cm]?js|ruff\.toml|\.ruff\.toml|\.golangci\.ya?ml|\.rubocop\.yml|\.clang-format|rustfmt\.toml|\.rustfmt\.toml|\.swiftlint\.yml|\.php-cs-fixer(?:\.dist)?\.php|\.editorconfig-checker\.json)$/;
 const LINT_SCRIPT = /^(?:lint|format|fmt|check|prettier|eslint|stylelint|biome)(?::|$)/;
 
+const show = (d) => (d === '' ? '.' : d);
+const sessionsIn = (d) => (d === '' ? 'sessions started at the root' : `sessions started in ${d}`);
+
 function secretFindings(core) {
-  return core.secrets.map((s) =>
-    finding('PB015', {
+  return core.secrets.map((s) => {
+    const where = !core.files.git
+      ? '; anyone with a copy of this directory gets the credential'
+      : s.tracked
+        ? '; git tracks the file, so the credential is published with the repository'
+        : '; the file is not tracked, but every tool and backup that reads it gets the credential';
+    return finding('PB015', {
       file: s.file,
       line: s.line,
-      message: `${s.file} holds a ${SECRET_NAMES[s.kind] ?? 'credential'} (${s.masked})${s.tracked ? '; git tracks the file, so the credential is published with the repository' : '; the file is not tracked, but every tool and backup that reads it gets the credential'}.`,
+      key: `${s.kind}:${s.digest}`,
+      message: `${s.file} holds a ${SECRET_NAMES[s.kind] ?? 'credential'} (${s.masked})${where}.`,
       evidence: `${s.file}:${s.line}: ${s.masked} (${s.kind}, masked)${s.placeholder ? '; the line has a long run of one character, which looks like a placeholder' : ''}`,
       confidence: s.placeholder ? 'low' : 'high',
-    }),
-  );
+    });
+  });
 }
 
 function permissionFindings(core) {
-  const s = core.settings;
-  const count = (data, list) => (Array.isArray(data?.permissions?.[list]) ? data.permissions[list].length : 0);
-  const localAllow = count(s.local, 'allow');
-  if (localAllow <= LOCAL_ALLOW_SPRAWL || count(s.shared, 'allow') > 0 || count(s.shared, 'deny') > 0) return [];
-  return [
-    finding('PB016', {
+  const out = [];
+  for (const s of core.settings) {
+    const localAllow = permissionCount(s.local, 'allow');
+    if (localAllow <= LOCAL_ALLOW_SPRAWL || permissionCount(s.shared, 'allow') > 0 || permissionCount(s.shared, 'deny') > 0) continue;
+    out.push(finding('PB016', {
       file: s.localPath,
       line: lineOf(s.localText, /"allow"\s*:/),
+      key: 'sprawl',
       message: `${plural(localAllow, 'allow rule')} live only in ${s.localPath}; the shared ${s.sharedPath} has no allow or deny rules, so each teammate builds the same list alone.`,
       evidence: `${s.localPath}: ${fmt(localAllow)} allow rules; ${s.sharedPath}: ${s.shared === null ? 'absent' : '0 allow, 0 deny'}`,
-    }),
-  ];
+    }));
+  }
+  return out;
 }
 
 function skillFindings(core) {
@@ -50,6 +60,7 @@ function skillFindings(core) {
     out.push(finding('PB017', {
       file: sk.path,
       line: lineOf(text, /^description\s*:/),
+      key: 'description',
       message: `Skill ${sk.name} is model-invocable with a ${fmt(sk.descChars)}-char description, which sits in context on every turn (${fmt(sk.tokens)} estimated tokens).`,
       evidence: `${sk.path}: description and when_to_use ${fmt(sk.descChars)} chars, warning threshold ${fmt(core.config.skillDescWarn)}`,
       tokens: sk.tokens,
@@ -65,7 +76,8 @@ function hookFindings(core) {
       out.push(finding('PB020', {
         file: h.file,
         line: h.line,
-        message: `${h.event} hook ${quote(u.command)} prints a whole file with no limit: its cost grows with the file, in every ${h.event === 'SessionStart' ? 'session' : 'prompt'}.`,
+        key: `unbounded:${h.event}:${h.rawCommand ?? h.command}`,
+        message: `${h.event} hook ${quote(u.command)} of ${sessionsIn(h.startDir)} prints a whole file with no limit: its cost grows with the file, in every ${h.event === 'SessionStart' ? 'session' : 'prompt'}.`,
         evidence: `${h.file}${h.line ? `:${h.line}` : ''}: ${u.reason}`,
         confidence: 'medium',
       }));
@@ -73,12 +85,13 @@ function hookFindings(core) {
   }
   for (const r of core.hookRuns ?? []) {
     if (r.outChars <= core.config.hookOutputWarn) continue;
-    const h = core.hooks.find((x) => x.event === 'SessionStart' && x.command === r.command);
+    const h = core.hooks.find((x) => x.startDir === r.startDir && x.event === 'SessionStart' && x.command === r.command);
     out.push(finding('PB020', {
-      file: h?.file ?? core.settings.sharedPath,
+      file: h?.file ?? core.settings.find((s) => s.dir === r.startDir)?.sharedPath ?? null,
       line: h?.line ?? null,
-      message: `SessionStart hook ${quote(r.command)} printed ${fmt(r.outChars)} chars into the session at startup (measured by running it).`,
-      evidence: `ran ${quote(r.command)}: ${fmt(r.outChars)} chars of stdout, exit code ${r.exitCode ?? 'none'}${r.timedOut ? ', timed out' : ''}; warning threshold ${fmt(core.config.hookOutputWarn)}`,
+      key: `run:${h?.rawCommand ?? r.command}`,
+      message: `SessionStart hook ${quote(r.command)} printed ${fmt(r.outChars)} chars into ${sessionsIn(r.startDir)} at startup (measured by running it).`,
+      evidence: `ran ${quote(r.command)} in ${show(r.startDir)}: ${fmt(r.outChars)} chars of stdout, exit code ${r.exitCode ?? 'none'}${r.timedOut ? ', timed out' : ''}; warning threshold ${fmt(core.config.hookOutputWarn)}`,
       label: 'measured',
     }));
   }
@@ -104,50 +117,62 @@ function lintConfig(core) {
   return null;
 }
 
+/** For each start directory whose own shared settings run no check on edit, while a linter or formatter is configured. */
 function editTimeFindings(core) {
   if (core.texts.size === 0) return [];
-  if (core.hooks.some((h) => h.source === 'shared' && EDIT_HOOK_EVENTS.has(h.event))) return [];
   const tool = lintConfig(core);
   if (tool === null) return [];
   const file = tool.startsWith('package.json') ? 'package.json' : tool;
-  return [
-    finding('PB022', {
+  const hasEditHook = (dir) => core.hooks.some((h) => h.startDir === dir && h.source === 'shared' && EDIT_HOOK_EVENTS.has(h.event));
+  const out = [];
+  for (const d of core.startDirs) {
+    if (hasEditHook(d.dir)) continue;
+    const s = core.settings.find((x) => x.dir === d.dir);
+    const inherited = d.dir !== '' && hasEditHook('')
+      ? ` The root's edit hook does not run there: Claude Code reads hooks from ${s.sharedPath} only.`
+      : '';
+    out.push(finding('PB022', {
       file,
       line: null,
-      message: `${tool} configures a linter or formatter, but no shared PreToolUse or PostToolUse hook runs a check when the agent edits.`,
-      evidence: `${core.settings.sharedPath}: ${core.settings.shared === null ? 'absent' : 'no PreToolUse or PostToolUse hook'}`,
+      key: `start:${d.dir}`,
+      message: `${tool} configures a linter or formatter, but ${sessionsIn(d.dir)} have no shared PreToolUse or PostToolUse hook that runs a check when the agent edits.${inherited}`,
+      evidence: `${s.sharedPath}: ${s.shared === null ? 'absent' : 'no PreToolUse or PostToolUse hook'}`,
       confidence: 'medium',
-    }),
-  ];
+    }));
+  }
+  return out;
 }
 
 function gotchaFindings(core) {
-  const s = core.settings;
   const out = [];
-  for (const g of s.gotchas) {
-    // `detail` starts with the quoted rule, then "in <list> (<source>)" when both files were merged
-    const local = /^ in \w+ \(local\)/.test(g.detail.slice(g.rule.length + 2));
-    const file = local ? s.localPath : s.sharedPath;
-    const text = local ? s.localText : s.sharedText;
-    const needle = JSON.stringify(g.rule);
-    out.push(finding('PB026', {
-      file,
-      line: lineOf(text, { test: (l) => l.includes(needle) }),
-      message: g.detail,
-      evidence: `${file}: ${quote(g.rule)} (${g.kind})`,
-    }));
-  }
-  for (const [path, error] of [[s.sharedPath, s.sharedError], [s.localPath, s.localError]]) {
-    if (error === null) continue;
-    out.push(finding('PB026', { file: path, line: null, message: `${path} does not parse (${error}), so Claude Code ignores every setting in it.`, evidence: `${path}: ${error}` }));
-  }
-  if (s.localTracked) {
-    out.push(finding('PB026', {
-      file: s.localPath,
-      line: null,
-      message: `git tracks ${s.localPath}, the personal settings file, so one person's permissions and hooks reach everyone who clones the repository.`,
-      evidence: `${s.localPath}: tracked by git`,
-    }));
+  for (const s of core.settings) {
+    for (const g of s.gotchas) {
+      // `detail` starts with the quoted rule, then "in <list> (<source>)" when both files were merged
+      const local = /^ in \w+ \(local\)/.test(g.detail.slice(g.rule.length + 2));
+      const file = local ? s.localPath : s.sharedPath;
+      const text = local ? s.localText : s.sharedText;
+      const needle = JSON.stringify(g.rule);
+      out.push(finding('PB026', {
+        file,
+        line: lineOf(text, { test: (l) => l.includes(needle) }),
+        key: `${g.kind}:${g.rule}`,
+        message: g.detail,
+        evidence: `${file}: ${quote(g.rule)} (${g.kind})`,
+      }));
+    }
+    for (const [path, error] of [[s.sharedPath, s.sharedError], [s.localPath, s.localError]]) {
+      if (error === null) continue;
+      out.push(finding('PB026', { file: path, line: null, key: 'invalid-json', message: `${path} does not parse (${error}), so Claude Code ignores every setting in it.`, evidence: `${path}: ${error}` }));
+    }
+    if (s.localTracked) {
+      out.push(finding('PB026', {
+        file: s.localPath,
+        line: null,
+        key: 'local-tracked',
+        message: `git tracks ${s.localPath}, the personal settings file, so one person's permissions and hooks reach everyone who clones the repository.`,
+        evidence: `${s.localPath}: tracked by git`,
+      }));
+    }
   }
   return out;
 }

@@ -8,10 +8,8 @@ import { extractImports, stripHtmlCommentsMapped, truncation } from '../loadmode
 import { proseLinesOf } from '../pointers.mjs';
 import { isMixedConcern } from '../globs.mjs';
 import { dirOf, joinPath } from '../paths.mjs';
-import { finding, fmt, lineAt, lineOf, plural, quote } from './common.mjs';
+import { ARCHIVE_DIR, PROSE_EXT, finding, fmt, lineAt, lineOf, plural, quote } from './common.mjs';
 
-const PROSE_EXT = /\.(?:md|mdx|markdown|txt)$/i;
-const ARCHIVE = /(?:^|\/)(?:archive|archived|handoffs?|old|deprecated)\//i;
 const BIG_IMPORT_TOKENS = 1000;
 const LATE_SHARE = 0.7;
 
@@ -94,7 +92,7 @@ function truncationFindings(core, cuts) {
       const evidence = lines.length
         ? `${path}:${lines[0].line}: ${quote(lineAt(disk, lines[0].line))} (past the cut at line ${main.t.cutLine}; limit ${fmt(main.limit)} chars)`
         : `${path}: ${fmt(chars)} chars delivered against a limit of ${fmt(main.limit)} (${win} window); cut after line ${main.t.cutLine}`;
-      out.push(finding('PB003', { file: path, line, message, evidence, severity: lines.length ? 'critical' : 'high' }));
+      out.push(finding('PB003', { file: path, line, key: 'truncation', message, evidence, severity: lines.length ? 'critical' : 'high' }));
     } else {
       const c = list[0];
       const lines = hitLines(c.t.lostSafetyHits);
@@ -104,7 +102,7 @@ function truncationFindings(core, cuts) {
       const evidence = lines.length
         ? `${path}:${lines[0].line}: ${quote(lineAt(disk, lines[0].line))} (past the ${c.window} cut at line ${c.t.cutLine})`
         : `${path}: ${fmt(chars)} chars against the ${c.window}-window limit of ${fmt(c.limit)}; cut after line ${c.t.cutLine}`;
-      out.push(finding('PB003', { file: path, line: c.t.cutLine + 1, message, evidence, severity: 'medium' }));
+      out.push(finding('PB003', { file: path, line: c.t.cutLine + 1, key: 'truncation', message, evidence, severity: 'medium' }));
     }
   }
   return out;
@@ -123,6 +121,7 @@ function importFindings(core) {
       seenMissing.add(key);
       const site = importSite(core.root, f.importedBy, f.path);
       out.push(finding('PB007', {
+        key: `@${f.path}`,
         file: f.importedBy,
         line: site.line,
         message: `${f.importedBy} imports @${site.target}, which does not exist in the repository.`,
@@ -134,13 +133,14 @@ function importFindings(core) {
       const key = `${f.importedBy}>${f.path}`;
       if (f.reason !== 'import' || f.personal || f.status !== 'ok' || seenEager.has(key)) continue;
       const data = !PROSE_EXT.test(f.path);
-      const history = recordPaths.has(f.path) || embedded.has(f.path) || ARCHIVE.test(f.path);
+      const history = recordPaths.has(f.path) || embedded.has(f.path) || ARCHIVE_DIR.test(f.path);
       const big = f.tokens >= BIG_IMPORT_TOKENS;
       if (!data && !history && !big) continue;
       seenEager.add(key);
       const site = importSite(core.root, f.importedBy, f.path);
       const kind = history ? 'decision history or an archive' : data ? 'a data file' : 'a large document';
       out.push(finding('PB001', {
+        key: f.path,
         file: f.importedBy,
         line: site.line,
         message: `${f.importedBy} imports ${f.path} (${kind}) with @: its ${fmt(f.tokens)} estimated tokens load at every session start, and an import does not defer loading.`,
@@ -169,6 +169,7 @@ function bloatFindings(core, cuts) {
     const isClaudeMd = path === 'CLAUDE.md' || path.endsWith('/CLAUDE.md');
     if ((startup.has(path) || isClaudeMd) && f.lines > claudeMdLineWarn) {
       out.push(finding('PB002', {
+        key: 'lines',
         file: path,
         line: null,
         message: `${path} has ${fmt(f.lines)} lines (${fmt(f.tokens)} estimated tokens); the documented target is under ${claudeMdLineWarn} lines per CLAUDE.md file.`,
@@ -177,6 +178,7 @@ function bloatFindings(core, cuts) {
       }));
     } else if (!startup.has(path) && f.chars > lazyCharWarn) {
       out.push(finding('PB002', {
+        key: 'lazy-size',
         file: path,
         line: null,
         message: `${path} adds ${fmt(f.chars)} chars (${fmt(f.tokens)} estimated tokens) the first time the agent touches its area.`,
@@ -205,6 +207,7 @@ function lateSafetyFindings(core, cuts) {
     }
     if (late.length === 0) continue;
     out.push(finding('PB004', {
+      key: 'late-safety',
       file: path,
       line: late[0].line,
       message: `${path} has ${plural(late.length, 'safety rule line')} in its last 30% (after line ${fmt(from)} of ${fmt(total)}), where a long file is easiest to miss.`,
@@ -226,6 +229,7 @@ function ruleFindings(core) {
       if (r.parseError) {
         const line = Number(/^line (\d+)/.exec(r.parseError)?.[1] ?? 1);
         out.push(finding('PB010', {
+          key: 'frontmatter',
           file: r.path,
           line,
           message: `${r.path} has frontmatter that does not parse, so its paths are ignored and the rule loads at every session start (${fmt(r.tokens)} estimated tokens).`,
@@ -237,6 +241,7 @@ function ruleFindings(core) {
       const pathsLine = lineOf(disk, /^paths\s*:/);
       for (const glob of r.globs.filter(isMixedConcern)) {
         out.push(finding('PB009', {
+          key: `glob:${glob}`,
           file: r.path,
           line: pathsLine,
           message: `${r.path} loads on every ${glob} file; that file type mixes markup and logic, so the rule also loads for changes it is not about.`,
@@ -247,6 +252,7 @@ function ruleFindings(core) {
       if (r.matchCount > 30 && (r.mixedConcern || r.matchShare >= 0.5)) {
         const pct = Math.round(r.matchShare * 100);
         out.push(finding('PB006', {
+          key: 'over-loading',
           file: r.path,
           line: pathsLine,
           message: `${r.path} (${fmt(r.tokens)} estimated tokens) loads on ${fmt(r.matchCount)} tracked files, ${pct}% of the files under its directory${r.mixedConcern ? ', through a mixed-concern glob' : ''}.`,
@@ -271,6 +277,7 @@ function budgetFindings(core) {
     const top = [...committed].sort((a, b2) => b2.tokens - a.tokens).slice(0, 3).map((f) => `${f.path} ${fmt(f.tokens)}`);
     const clear = b.tokens > b.limit * 1.2;
     out.push(finding('PB018', {
+      key: `start:${d.dir}`,
       file,
       line: null,
       message: `A session started in ${show(d.dir)} loads ${fmt(b.tokens)} estimated tokens of committed instructions before the first prompt; the class ${b.class} budget is ${fmt(b.limit)}${clear ? '' : ' (over by less than the estimate\'s 20% error margin)'}.`,

@@ -11,6 +11,7 @@ import { CONFIG_FILE, ConfigError } from '../src/config.mjs';
 import { scan, VERSION } from '../src/scan.mjs';
 import { explain } from '../src/explain.mjs';
 import { SEVERITIES } from '../src/catalog.mjs';
+import { fmt } from '../src/findings/common.mjs';
 
 const USAGE = `agent-setup ${VERSION}: audit how a repository's Claude Code instructions load into context.
 
@@ -22,7 +23,7 @@ Usage:
       --start dir  start directory to model (repeatable); default: the root and every directory with a CLAUDE.md
       --area dir   scan one area only: its start directory and the findings inside it
       --home dir   read the personal layer (~/.claude) from dir instead of the home directory
-  agent-setup explain <dir|file> [--root dir] [--start dir] [--json]
+  agent-setup explain <dir|file> [--root dir] [--start dir] [--json] [--home dir]
       What loads for a session started in <dir>, or what touching <file> adds to a session started in --start
       (default: the root). <dir|file> is relative to --root (default: the current directory).
   agent-setup version
@@ -32,7 +33,8 @@ All token numbers are estimated.`;
 
 class UsageError extends Error {}
 
-const fmt = (n) => Number(n).toLocaleString('en-US');
+// Entries whose text reaches the model (a truncated entry counts with what is delivered).
+const DELIVERED = new Set(['ok', 'personal', 'external', 'truncated']);
 
 function parse(args, options) {
   try {
@@ -108,8 +110,12 @@ function cmdExplain(args, out) {
   for (const e of r.entries) {
     lines.push(`  ${String(e.order).padStart(2)}  ${e.reason.padEnd(13)} ${fmt(e.tokens).padStart(8)} tok  ${e.path.padEnd(w)}  ${e.status === 'ok' ? '' : `[${e.status}] `}${e.via}`);
   }
-  const total = r.entries.filter((e) => ['ok', 'personal', 'external'].includes(e.status)).reduce((n, e) => n + e.tokens, 0);
-  lines.push(`Total: ${fmt(total)} tokens (estimated).`);
+  const sum = (phase) => r.entries.filter((e) => e.phase === phase && DELIVERED.has(e.status)).reduce((n, e) => n + e.tokens, 0);
+  if (r.kind === 'dir') {
+    lines.push(`At session start: ${fmt(sum('start'))} tokens. On first touch of areas and rules, up to: ${fmt(sum('touch'))} tokens more (all estimated).`);
+  } else {
+    lines.push(`Added by touching it: ${fmt(sum('touch'))} tokens (estimated).`);
+  }
   out.stdout(`${lines.join('\n')}\n`);
   return 0;
 }

@@ -90,11 +90,26 @@
     },
     "settings": {
       "type": "object",
-      "required": ["shared", "local", "localAllowCount", "secrets", "gotchas"],
+      "description": "Top-level fields describe the root's settings; `byStartDir` lists each start directory's own (Claude Code reads settings from the start directory only).",
+      "required": ["shared", "local", "localAllowCount", "secrets", "gotchas", "byStartDir"],
       "properties": {
         "shared": { "$ref": "#/$defs/settingsFile" },
         "local": { "$ref": "#/$defs/settingsFile" },
         "localAllowCount": { "type": "integer" },
+        "byStartDir": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["dir", "shared", "local", "localAllowCount", "gotchas"],
+            "properties": {
+              "dir": { "type": "string" },
+              "shared": { "$ref": "#/$defs/settingsFile" },
+              "local": { "$ref": "#/$defs/settingsFile" },
+              "localAllowCount": { "type": "integer" },
+              "gotchas": { "type": "array" }
+            }
+          }
+        },
         "secrets": {
           "type": "array",
           "items": {
@@ -124,8 +139,9 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["event", "matcher", "command", "source", "file", "line"],
+        "required": ["startDir", "event", "matcher", "command", "source", "file", "line"],
         "properties": {
+          "startDir": { "type": "string" },
           "event": { "type": "string" },
           "matcher": { "type": "string" },
           "command": { "type": "string" },
@@ -139,8 +155,9 @@
       "type": ["array", "null"],
       "items": {
         "type": "object",
-        "required": ["command", "outChars", "outTokens", "exitCode", "timedOut", "outputTruncated", "label"],
+        "required": ["startDir", "command", "outChars", "outTokens", "exitCode", "timedOut", "outputTruncated", "label"],
         "properties": {
+          "startDir": { "type": "string" },
           "command": { "type": "string" },
           "outChars": { "type": "integer" },
           "outTokens": { "type": "integer" },

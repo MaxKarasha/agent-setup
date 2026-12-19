@@ -1,6 +1,6 @@
 // `scan`: every scanner module run over one repository, assembled into the ScanResult that reports, the CI check and
-// the audit skill read. The result never holds a raw secret: settings appear as counts and redacted strings only.
-// Nothing is written into the repository. Runtime imports: node:* and sibling modules only.
+// the audit skill read. The result never holds a raw secret: settings appear as counts and redacted strings only, and
+// every string of the result passes through `redactSecrets` at the end. Nothing is written into the repository. Runtime imports: node:* and sibling modules only.
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename } from 'node:path';
@@ -11,7 +11,7 @@ import { globToRegExp } from './globs.mjs';
 import { locales } from './locales/index.mjs';
 import { lazyAreas, pathRules, startupSet } from './loadmodel.mjs';
 import { listSkills } from './skills.mjs';
-import { findSecrets, hooksOf, personalLayer, readSettings, runSessionStartHooks, settingsGotchas, mergePermissions } from './settings.mjs';
+import { findSecrets, hooksOf, personalLayer, readSettings, redactSecrets, runSessionStartHooks, settingsGotchas, mergePermissions } from './settings.mjs';
 import { extractPointers, isArchivePointer, isOverBroad, resolvePointerPath } from './pointers.mjs';
 import { detectAdrs } from './adr.mjs';
 import { parseRulesIndex, validateRegistry } from './registry.mjs';
@@ -22,17 +22,16 @@ import { configOverlap } from './overlap.mjs';
 import { areaOf, isExcluded, joinPath } from './paths.mjs';
 import { charCount, estimateTokens } from './tokens.mjs';
 import { deterministicFindings, candidatesOf } from './findings.mjs';
+import { ARCHIVE_DIR, PROSE_EXT, permissionCount } from './findings/common.mjs';
 
 export const TOOL_NAME = 'agent-setup';
 
 /** Version from package.json, read once. */
 export const VERSION = JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version;
 
-const PROSE_EXT = /\.(?:md|mdx|markdown|txt)$/i;
 const RULE_FILE = /(?:^|\/)\.claude\/rules\/.+\.md$/;
 const SKILL_FILE = /^(?:(.*)\/)?\.claude\/skills\/[^/]+\/SKILL\.md$/;
 const SETTINGS_FILE = /(?:^|\/)\.claude\/settings(?:\.local)?\.json$/;
-const ARCHIVE_DIR = /(?:^|\/)(?:archive|archived|handoffs?|old|deprecated)\//i;
 
 /** '' for the root, POSIX, no leading './' or trailing '/'. */
 export function normDir(dir) {
@@ -151,14 +150,14 @@ function pointersOf(root, files, texts, loc) {
   return out;
 }
 
-/** Hooks of the root settings with where they are defined. `rawCommand` stays non-enumerable (never serialized). */
-function hooksWithSource(s, sharedText, localText) {
+/** Hooks of one start directory's settings with where they are defined. `rawCommand` stays non-enumerable (never serialized). */
+function hooksWithSource(dir, s, sharedText, localText) {
   const out = [];
   for (const [source, data, file, text] of [['shared', s.shared, s.sharedPath, sharedText], ['local', s.local, s.localPath, localText]]) {
     for (const h of hooksOf(data)) {
       const needle = JSON.stringify(h.rawCommand).slice(1, -1);
       const idx = (text ?? '').split('\n').findIndex((l) => l.includes(needle));
-      const hook = { event: h.event, matcher: h.matcher, command: h.command, source, file, line: idx === -1 ? null : idx + 1 };
+      const hook = { startDir: dir, event: h.event, matcher: h.matcher, command: h.command, source, file, line: idx === -1 ? null : idx + 1 };
       Object.defineProperty(hook, 'rawCommand', { value: h.rawCommand, enumerable: false });
       out.push(hook);
     }
@@ -166,8 +165,22 @@ function hooksWithSource(s, sharedText, localText) {
   return out;
 }
 
+/**
+ * Settings of each directory a session can start in: Claude Code reads `.claude/settings.json` and
+ * `.claude/settings.local.json` from the start directory only (measured: project hooks are not inherited).
+ * The root is always read too. Raw objects stay inside the process.
+ */
+function settingsDirs(root, dirs) {
+  return [...new Set(['', ...dirs])].map((dir) => {
+    const s = readSettings(root, dir);
+    const sharedText = readText(root, s.sharedPath);
+    const localText = readText(root, s.localPath);
+    return { dir, ...s, sharedText, localText, gotchas: settingsGotchas(mergePermissions(s.shared, s.local)), hooks: hooksWithSource(dir, s, sharedText, localText) };
+  });
+}
+
 /** Secrets in agent configuration and instruction files, one entry per occurrence, masked. */
-function secretsOf(root, files, areas) {
+function secretsOf(root, files, dirs) {
   const paths = new Set();
   for (const rel of files.all) {
     if (isExcluded(rel)) continue;
@@ -175,7 +188,7 @@ function secretsOf(root, files, areas) {
     if (SETTINGS_FILE.test(rel) || name === '.mcp.json' || name === 'CLAUDE.md' || name === 'CLAUDE.local.md' || RULE_FILE.test(rel) || SKILL_FILE.test(rel)) paths.add(rel);
   }
   // personal files are usually gitignored, so they are not in the inventory
-  for (const d of ['', ...areas]) for (const name of ['CLAUDE.local.md', '.claude/settings.local.json']) paths.add(joinPath(d, name));
+  for (const d of dirs) for (const name of ['CLAUDE.local.md', '.claude/settings.local.json']) paths.add(joinPath(d, name));
   const out = [];
   for (const file of [...paths].sort()) {
     const text = readText(root, file);
@@ -183,7 +196,7 @@ function secretsOf(root, files, areas) {
     text.split('\n').forEach((lineText, i) => {
       // a run of 8 identical characters ("sk-xxxxxxxx…") reads as a documentation placeholder, not a live credential
       const placeholder = /([A-Za-z0-9])\1{7,}/.test(lineText);
-      for (const s of findSecrets(lineText)) out.push({ file, line: i + 1, kind: s.kind, masked: s.masked, tracked: files.git ? files.tracked.has(file) : true, placeholder });
+      for (const s of findSecrets(lineText)) out.push({ file, line: i + 1, kind: s.kind, masked: s.masked, digest: s.digest, tracked: files.git && files.tracked.has(file), placeholder });
     });
   }
   return out;
@@ -229,10 +242,7 @@ export function collect(root, { runHooks = false, startDirs = null, area = null,
   const plainTexts = new Map([...texts].map(([p, v]) => [p, v.text]));
   const adr = detectAdrs(root, files, config, loc);
 
-  const s = readSettings(root, '');
-  const sharedText = readText(root, s.sharedPath);
-  const localText = readText(root, s.localPath);
-  const hooks = hooksWithSource(s, sharedText, localText);
+  const settings = settingsDirs(root, dirs.map((d) => d.dir));
 
   return {
     root,
@@ -253,33 +263,51 @@ export function collect(root, { runHooks = false, startDirs = null, area = null,
     drift: frameworkDrift(root, files, plainTexts),
     interop: inter,
     overlap: configOverlap(root, files, plainTexts),
-    settings: { ...s, sharedText, localText, gotchas: settingsGotchas(mergePermissions(s.shared, s.local)) },
-    hooks,
-    hookRuns: runHooks ? runSessionStartHooks(root, '') : null,
-    secrets: secretsOf(root, files, areas),
+    settings,
+    hooks: settings.flatMap((s) => s.hooks),
+    hookRuns: runHooks ? dirs.flatMap((d) => runSessionStartHooks(root, d.dir).map((r) => ({ startDir: d.dir, ...r }))) : null,
+    secrets: secretsOf(root, files, [...new Set(['', ...areas, ...dirs.map((d) => d.dir)])]),
   };
 }
 
-const count = (settings, list) => (Array.isArray(settings?.permissions?.[list]) ? settings.permissions[list].length : 0);
-
-/** Settings as counts and redacted strings: never the raw files. */
-function settingsView(core) {
-  const s = core.settings;
+/** One directory's settings as counts and redacted strings: never the raw files. */
+function settingsSummary(s) {
   const summary = (data, path, error) => ({
     path,
     present: data !== null || error !== null,
     error,
-    allowCount: count(data, 'allow'),
-    askCount: count(data, 'ask'),
-    denyCount: count(data, 'deny'),
+    allowCount: permissionCount(data, 'allow'),
+    askCount: permissionCount(data, 'ask'),
+    denyCount: permissionCount(data, 'deny'),
   });
   return {
     shared: summary(s.shared, s.sharedPath, s.sharedError),
     local: { ...summary(s.local, s.localPath, s.localError), tracked: s.localTracked },
-    localAllowCount: count(s.local, 'allow'),
-    secrets: core.secrets.map((x) => ({ file: x.file, line: x.line, kind: x.kind, masked: x.masked, tracked: x.tracked, placeholder: x.placeholder })),
+    localAllowCount: permissionCount(s.local, 'allow'),
     gotchas: s.gotchas.map((g) => ({ kind: g.kind, rule: g.rule, detail: g.detail })),
   };
+}
+
+/** The root's settings at the top level (as before), each start directory's in `byStartDir`, secrets of every file. */
+function settingsView(core) {
+  const root = core.settings.find((s) => s.dir === '');
+  const startDirs = new Set(core.startDirs.map((d) => d.dir));
+  return {
+    ...settingsSummary(root),
+    byStartDir: core.settings.filter((s) => startDirs.has(s.dir)).map((s) => ({ dir: showDir(s.dir), ...settingsSummary(s) })),
+    secrets: core.secrets.map((x) => ({ file: x.file, line: x.line, kind: x.kind, masked: x.masked, tracked: x.tracked, placeholder: x.placeholder })),
+  };
+}
+
+/**
+ * A deep copy of `value` with every string passed through `redactSecrets`: the one place that guarantees no
+ * credential reaches the result, whatever a module quoted (pointer targets, ADR titles, registry rows, candidates).
+ */
+function redactDeep(value) {
+  if (typeof value === 'string') return redactSecrets(value);
+  if (Array.isArray(value)) return value.map(redactDeep);
+  if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [redactSecrets(k), redactDeep(v)]));
+  return value;
 }
 
 /**
@@ -292,7 +320,7 @@ export function scan(root, opts = {}) {
   const core = collect(root, opts);
   const { findings, candidates } = resultFindings(core);
   const p = core.profile;
-  return {
+  return redactDeep({
     schemaVersion: 1,
     tool: { name: TOOL_NAME, version: VERSION },
     root: '.',
@@ -318,8 +346,8 @@ export function scan(root, opts = {}) {
     personal: core.personal.map((f) => ({ ...f, path: f.path.replace(/^~\/\.claude\/projects\/[^/]+\//, '~/.claude/projects/<project>/') })),
     skills: core.skills,
     settings: settingsView(core),
-    hooks: core.hooks.map((h) => ({ event: h.event, matcher: h.matcher, command: h.command, source: h.source, file: h.file, line: h.line })),
-    hookRuns: core.hookRuns === null ? null : core.hookRuns.map((r) => ({ ...r, label: 'measured' })),
+    hooks: core.hooks.map((h) => ({ startDir: showDir(h.startDir), event: h.event, matcher: h.matcher, command: h.command, source: h.source, file: h.file, line: h.line })),
+    hookRuns: core.hookRuns === null ? null : core.hookRuns.map((r) => ({ ...r, startDir: showDir(r.startDir), label: 'measured' })),
     adr: core.adr,
     registry: core.registry,
     pointers: core.pointers.map(({ lineText, ...rest }) => rest),
@@ -328,7 +356,7 @@ export function scan(root, opts = {}) {
     overlap: core.overlap,
     findings,
     candidates,
-  };
+  });
 }
 
 /** Findings and candidates; with `area` set, only those in the area or its startup set. */
