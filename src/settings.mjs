@@ -386,7 +386,7 @@ function capMemory(text) {
  * Folder names Claude Code may use for the project's auto memory: the absolute path with `/`, `.` and spaces
  * (strict) or every non-alphanumeric character (loose) replaced by `-`, with and without the leading `-`.
  */
-function memorySlugs(root) {
+export function memorySlugs(root) {
   const paths = new Set([resolve(root)]);
   try {
     paths.add(realpathSync(root));

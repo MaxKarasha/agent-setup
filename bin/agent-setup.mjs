@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// agent-setup command line. `scan`, `explain`, `check` and `version` read the repository and never write into it, except the
+// agent-setup command line. `scan`, `explain`, `check`, `sessions` and `version` read the repository and never write into it, except the
 // `--out` and `--html` files the user names, and the baseline of `check --update-baseline` or `--prune`. With `--html` one compact history file (the trend of the report) goes to
 // the user's cache (`$AGENT_SETUP_CACHE_DIR`, `$XDG_CACHE_HOME/agent-setup`, `~/.cache/agent-setup`, or
 // `%LOCALAPPDATA%\agent-setup`), never into the repository. With no command it runs `scan . --html agent-setup-report.html`.
@@ -23,6 +23,7 @@ import { fmt } from '../src/findings/common.mjs';
 import { formatSummary, measureStatus, MeasureError, startMeasure, stopMeasure, STATE_FILE, WORK_DIR } from '../src/measure.mjs';
 import { calibrate, CalibrateError, DEFAULT_MODEL, NO_FILES, NO_KEY, pickSamples } from '../src/calibrate.mjs';
 import { safeText } from '../src/safe-text.mjs';
+import { DEFAULT_MAX_SESSIONS, extractSessions } from '../src/sessions.mjs';
 
 const USAGE = `agent-setup ${VERSION}: audit how a repository's Claude Code instructions load into context.
 
@@ -57,6 +58,10 @@ Usage:
       Compare the estimate with the token count of the Anthropic API on the repository's CLAUDE.md, AGENTS.md and
       .claude/rules files. Needs ANTHROPIC_API_KEY; sends the text of those files (secrets redacted) to the API and
       prints the ratio (model: $AGENT_SETUP_MODEL, default ${DEFAULT_MODEL}).
+  agent-setup sessions [root] [--since YYYY-MM-DD] [--max ${DEFAULT_MAX_SESSIONS}] [--out file] [--home dir]
+      What agents actually did in this repository: the Bash commands and the Edit/Write/MultiEdit changes recorded in your
+      local Claude Code transcripts (~/.claude/projects). Prints JSON, or writes it to --out. Never prints prose or tool
+      results; secrets are masked. --since keeps sessions modified on or after that day; --max keeps the newest sessions.
   agent-setup version
       Print the version.
 
@@ -311,6 +316,42 @@ async function cmdCalibrate(args, out) {
   return 0;
 }
 
+function cmdSessions(args, out) {
+  const { values, positionals } = parse(args, {
+    since: { type: 'string' },
+    max: { type: 'string' },
+    out: { type: 'string' },
+    home: { type: 'string' },
+  });
+  if (positionals.length > 1) throw new UsageError(`sessions takes one root, got ${positionals.length}`);
+  if (values.out === '') throw new UsageError('--out needs a file name');
+  let since;
+  if (values.since !== undefined) {
+    const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(values.since);
+    const d = day ? new Date(Date.UTC(+day[1], +day[2] - 1, +day[3])) : null;
+    if (!d || d.getUTCFullYear() !== +day[1] || d.getUTCMonth() !== +day[2] - 1 || d.getUTCDate() !== +day[3]) {
+      throw new UsageError(`--since needs a date as YYYY-MM-DD, got "${stripControls(values.since)}"`);
+    }
+    since = values.since;
+  }
+  if (values.max !== undefined && !/^[1-9]\d{0,5}$/.test(values.max)) throw new UsageError(`--max needs a positive whole number, got "${stripControls(values.max)}"`);
+  const root = resolve(positionals[0] ?? '.');
+  requireDir(root, 'root');
+  const result = extractSessions(root, {
+    since,
+    max: values.max === undefined ? DEFAULT_MAX_SESSIONS : Number(values.max),
+    home: values.home ? resolve(values.home) : homedir(),
+  });
+  const json = `${JSON.stringify(result, null, 2)}\n`;
+  if (!values.out) {
+    out.stdout(json);
+    return 0;
+  }
+  writeFile(values.out, json, '--out');
+  out.stdout(`agent-setup: wrote ${safeText(values.out, { oneLine: true })}: ${result.events.length} events from ${result.sessions} ${result.sessions === 1 ? 'session' : 'sessions'}\n`);
+  return 0;
+}
+
 /** No command: `scan . --html agent-setup-report.html` plus the terminal summary. */
 function cmdDefault(out) {
   return cmdScan(['.', '--html', REPORT_FILE], out);
@@ -343,6 +384,8 @@ function dispatch(argv, out) {
       return cmdMeasure(args, out);
     case 'calibrate':
       return cmdCalibrate(args, out);
+    case 'sessions':
+      return cmdSessions(args, out);
     case 'version':
     case '--version':
     case '-v':
