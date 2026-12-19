@@ -99,7 +99,7 @@ export function formatSarif(r) {
   const sarif = {
     $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
     version: '2.1.0',
-    runs: [{ tool: { driver: { name: 'agent-setup', version: PACKAGE.version, informationUri: PACKAGE.homepage, rules } }, results }],
+    runs: [{ tool: { driver: { name: PACKAGE.name, version: PACKAGE.version, informationUri: PACKAGE.homepage, rules } }, results }],
   };
   return `${JSON.stringify(sarif, null, 2)}\n`;
 }

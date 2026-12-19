@@ -46,8 +46,10 @@ function readBaseline(root) {
   let st;
   try {
     st = lstatSync(join(root, BASELINE_FILE));
-  } catch {
-    return { present: false, fingerprints: new Set() };
+  } catch (e) {
+    if (e.code === 'ENOENT') return { present: false, fingerprints: new Set() };
+    // an unreadable baseline is not "no baseline": the gate would silently pass every finding it should hold back
+    throw new CheckError(`${BASELINE_FILE} cannot be read (${e.code ?? 'unknown error'}). Fix the permissions of the repository directory.`);
   }
   // a link could point at any file of the machine, and a parse error would quote it
   if (st.isSymbolicLink()) throw new CheckError(`${BASELINE_FILE} is a symbolic link; replace it with a regular file.`);
@@ -138,7 +140,7 @@ export function check(root, { updateBaseline = false, prune = false, minLevel = 
     held = new Set(active.map((f) => f.fingerprint));
     entries = held.size;
     written = writeBaseline(root, [...held].sort(), '--update-baseline');
-    pruned = stale.length;
+    pruned = [...baseline.fingerprints].filter((fp) => !held.has(fp)).length; // gone findings and findings now `off`
   } else if (prune && baseline.present) {
     held = new Set([...baseline.fingerprints].filter((fp) => present.has(fp)));
     entries = held.size;

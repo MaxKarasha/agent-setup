@@ -3976,8 +3976,9 @@ function readBaseline(root) {
   let st;
   try {
     st = lstatSync2(join8(root, BASELINE_FILE));
-  } catch {
-    return { present: false, fingerprints: /* @__PURE__ */ new Set() };
+  } catch (e) {
+    if (e.code === "ENOENT") return { present: false, fingerprints: /* @__PURE__ */ new Set() };
+    throw new CheckError(`${BASELINE_FILE} cannot be read (${e.code ?? "unknown error"}). Fix the permissions of the repository directory.`);
   }
   if (st.isSymbolicLink()) throw new CheckError(`${BASELINE_FILE} is a symbolic link; replace it with a regular file.`);
   const text2 = readText(root, BASELINE_FILE);
@@ -4046,7 +4047,7 @@ function check(root, { updateBaseline = false, prune = false, minLevel = null, h
     held = new Set(active.map((f) => f.fingerprint));
     entries = held.size;
     written = writeBaseline(root, [...held].sort(), "--update-baseline");
-    pruned = stale.length;
+    pruned = [...baseline.fingerprints].filter((fp) => !held.has(fp)).length;
   } else if (prune && baseline.present) {
     held = new Set([...baseline.fingerprints].filter((fp) => present.has(fp)));
     entries = held.size;
@@ -4158,7 +4159,7 @@ function formatSarif(r) {
   const sarif = {
     $schema: "https://json.schemastore.org/sarif-2.1.0.json",
     version: "2.1.0",
-    runs: [{ tool: { driver: { name: "agent-setup", version: PACKAGE.version, informationUri: PACKAGE.homepage, rules } }, results }]
+    runs: [{ tool: { driver: { name: PACKAGE.name, version: PACKAGE.version, informationUri: PACKAGE.homepage, rules } }, results }]
   };
   return `${JSON.stringify(sarif, null, 2)}
 `;

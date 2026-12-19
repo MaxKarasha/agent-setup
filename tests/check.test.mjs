@@ -135,6 +135,19 @@ test('--update-baseline replaces the baseline and reports the stale entries it d
   assert.equal(r.exitCode, 0);
 });
 
+test('--update-baseline also counts the entries it drops because their finding is now off', () => {
+  const root = materializeBloated();
+  const all = run(root);
+  const offCount = [...all.errors, ...all.warnings].filter((f) => f.id === 'PB010').length;
+  assert.ok(offCount > 0);
+  const first = run(root, { updateBaseline: true });
+  writeFileSync(join(root, '.agent-setup.json'), JSON.stringify({ checks: { PB010: 'off' } }));
+  const r = run(root, { updateBaseline: true });
+  assert.equal(r.pruned, offCount);
+  assert.equal(r.baseline.entries, first.baseline.entries - offCount);
+  assert.equal(r.exitCode, 0);
+});
+
 test('without a baseline file nothing is baselined', () => {
   const r = run(materializeBloated());
   assert.equal(r.baseline, null);
@@ -207,6 +220,12 @@ test('invalid options and files are rejected with a message', () => {
   assert.throws(() => run(root), /fingerprints/);
   writeFileSync(join(root, BASELINE_FILE), '[]');
   assert.throws(() => run(root), /baseline/i);
+});
+
+test('a baseline that cannot be looked up is an error, not "no baseline"', { skip: process.platform === 'win32' }, () => {
+  const file = join(tempDir('agent-setup-notdir-'), 'a-file');
+  writeFileSync(file, 'x');
+  assert.throws(() => run(file), (e) => e.constructor.name === 'CheckError' && /ENOTDIR/.test(e.message) && e.message.includes(BASELINE_FILE));
 });
 
 test('the baseline is neither read nor written through a symlink, and a parse error quotes nothing', { skip: process.platform === 'win32' }, () => {
