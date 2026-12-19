@@ -9,7 +9,9 @@
 //   when the PB1xx findings were judged: `opts.judged`, else any PB1xx finding in the scan. Otherwise it is skipped.
 // - Checks with nothing to check are skipped too: PB019 without a rules index, the decisions view with fewer than 3 ADRs.
 //   A level left with no check is not applicable (`reached: null`) and does not block the levels above it.
-// - Checks that read the repository (CI files, `.agent-setup/`) need `opts.root`; without it they are skipped, never failed.
+// - Checks that read the repository (CI files, `.agent-setup/`) need `opts.root`. Without it they are skipped, never failed,
+//   and the result has `level: null` and `reason: 'repository path required'`: no number is better than an inflated one.
+//   Exception: level 0 (no instruction file at all) is known from the scan and is returned either way.
 // - L4 "check is wired in": `tools/agent-setup-check.mjs` exists, or a CI file runs `agent-setup check` / names
 //   `agent-setup-check`. A CI file that only mentions `.agent-setup.json` does not count.
 // - L4 "review step" needs no rules index (outcomes over layout). It holds when any of these does: a registry row names
@@ -27,6 +29,7 @@ import { isExcluded } from './paths.mjs';
 import { checkNames, isCiFile } from './registry.mjs';
 
 const REACH_PERCENT = 80;
+const REASON_NO_ROOT = 'repository path required';
 const CHECK_REFERENCE = /agent-setup-check\b|\bagent-setup(?:@\S+)?\s+(?:--?\S+\s+)*check\b/;
 const INSTRUCTION_FILE = /(?:^|\/)(?:CLAUDE\.md|\.claude\/rules\/.+\.md|\.claude\/skills\/[^/]+\/SKILL\.md)$/;
 // A review step an instruction names: a review command, or a line that says to review against the rules index.
@@ -95,7 +98,9 @@ function retroTraces(dir) {
  * null (skipped); `reached` is true, false, or null (no check applies).
  *
  * Options: `root`, the repository path, for the checks the scan result cannot answer (CI files, `.agent-setup/`);
- * without it those checks are skipped (null), so a missing argument never lowers a level. `judged` says whether the model judged the PB1xx candidates; by
+ * without it those checks are skipped (null) and `level` is null with `reason: 'repository path required'`: a level
+ * computed from part of the evidence could be too high. The one exception is level 0 (no instruction file), which the
+ * scan alone proves. `judged` says whether the model judged the PB1xx candidates; by
  * default it is true when the scan's findings include any PB1xx finding. Not judged → the PB101 check is skipped.
  */
 export function maturity(scan, { root = null, judged } = {}) {
@@ -135,6 +140,8 @@ export function maturity(scan, { root = null, judged } = {}) {
     return { n: i + 1, name: names[i], passed, total, reached, checks };
   });
 
+  if (L1[0][1] === false) return { level: 0, levels }; // the scan alone proves there are no instructions
+  if (root === null) return { level: null, reason: REASON_NO_ROOT, levels }; // an inflated level is worse than none
   let level = 0;
   for (const l of levels) {
     if (l.reached === false) break;

@@ -139,15 +139,19 @@ test('contextShare defaults to the configured context window', () => {
 
 // --- maturity ------------------------------------------------------------------------------------
 
-test('maturity: a repository without instruction files is level 0', () => {
-  const m = maturity(run(materialize('empty')));
+test('maturity: a repository without instruction files is level 0, with or without the path', () => {
+  const r = run(materialize('empty'));
+  assert.equal(maturity(r, { root: materialize('empty') }).level, 0);
+  const m = maturity(r);
   assert.equal(m.level, 0);
+  assert.equal(m.reason, undefined);
   assert.equal(m.levels.length, 5);
   assert.equal(m.levels[0].checks[0].pass, false);
 });
 
 test('maturity: the healthy fixture reaches at least level 2, each check named and answered', () => {
-  const m = maturity(run(materialize('healthy-nonstandard')));
+  const root = materialize('healthy-nonstandard');
+  const m = maturity(run(root), { root });
   assert.ok(m.level >= 2, `level ${m.level}`);
   for (const level of m.levels) {
     assert.ok(level.checks.length > 0);
@@ -159,15 +163,16 @@ test('maturity: the healthy fixture reaches at least level 2, each check named a
 });
 
 test('maturity: bloated is held at level 1 by budget and truncation', () => {
-  const m = maturity(run(materializeBloated()));
+  const root = materializeBloated();
+  const m = maturity(run(root), { root });
   assert.equal(m.level, 1);
   assert.equal(m.levels[1].reached, false);
   assert.ok(m.levels[1].checks.every((c) => c.pass === false));
 });
 
 test('maturity: skipped checks count in neither passed nor total', () => {
-  const m = maturity(run(materialize('healthy-nonstandard')));
-  const l3 = m.levels[2];
+  const root = materialize('healthy-nonstandard');
+  const l3 = maturity(run(root), { root }).levels[2];
   const skipped = l3.checks.filter((c) => c.pass === null).length;
   assert.ok(skipped >= 1);
   assert.equal(l3.total, l3.checks.length - skipped);
@@ -301,17 +306,18 @@ test('maturity: without the repository path, the checks that read files are skip
   assert.equal(without.levels[3].reached, true);
   assert.deepEqual(passes(without.levels[4]), [null, null]);
   assert.equal(without.levels[4].reached, null);
-  assert.equal(without.level, 4);
+  assert.equal(without.level, null); // no number from part of the evidence
+  assert.equal(without.reason, 'repository path required');
   // with the path the same repository is judged on the files too, and passes them
   const root = makeRepo(files);
   assert.equal(maturity(run(root), { root }).level, 5);
-  // a missing argument never lowers a level: the repository without the CI file is judged only on what it shows
+  // a repository without the CI file: with the path it is level 3, without it no level at all
   const noCi = { ...L4_FILES };
   delete noCi['.github/workflows/ci.yml'];
   const noCiRoot = makeRepo(noCi);
   const noCiScan = run(noCiRoot);
   assert.equal(maturity(noCiScan, { root: noCiRoot }).level, 3); // with the files read, the missing CI check keeps L4 out
-  assert.equal(maturity(noCiScan).level, 4); // unread files are skipped: the repository is judged on what the scan shows
+  assert.equal(maturity(noCiScan).level, null); // a level from the checks the scan can see alone would read 4: too high
 });
 
 test('maturity L5: needs a load log and a measure or retro trace', () => {
