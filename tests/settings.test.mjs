@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { listFiles } from '../src/files.mjs';
 import { loadConfig } from '../src/config.mjs';
@@ -11,8 +11,10 @@ import { listSkills } from '../src/skills.mjs';
 import {
   findSecrets,
   hooksOf,
+  mergePermissions,
   personalLayer,
   readSettings,
+  redactSecrets,
   runSessionStartHooks,
   settingsGotchas,
   unboundedOutputHooks,
@@ -28,6 +30,9 @@ function put(dir, files) {
 }
 
 /** Auto-memory folder name of `root`: every non-alphanumeric character becomes `-`. */
+/** A fake token, built at run time. */
+const FAKE = `figd_${'Z'.repeat(24)}`;
+
 const slugOf = (root) => root.replace(/[^A-Za-z0-9]/g, '-');
 
 // --- skills -----------------------------------------------------------------
@@ -203,12 +208,16 @@ test('unboundedOutputHooks: bounded cat, heredocs and other events are fine', ()
     ev('SessionStart', 'head -c 2000 docs/STATUS.md'),
     ev('SessionStart', 'cat docs/STATUS.md | tail -n 5'),
     ev('SessionStart', 'cat <<EOF\nhello\nEOF'),
+    ev('SessionStart', 'cat docs/STATUS.md 2>&1 | head -n 5'),
     ev('SessionStart', 'echo done'),
     ev('PostToolUse', 'cat out.log'),
   ];
   assert.deepEqual(unboundedOutputHooks(ok), []);
   const bad = [ev('UserPromptSubmit', 'cat notes.md'), ev('SessionStart', 'echo start; cat -n docs/STATUS.md')];
   assert.equal(unboundedOutputHooks(bad).length, 2);
+  // `head` inside a file name is not a limit
+  assert.equal(unboundedOutputHooks([ev('SessionStart', 'cat docs/head.md')]).length, 1);
+  assert.equal(unboundedOutputHooks([ev('SessionStart', 'cat docs/tail.md')]).length, 1);
 });
 
 // --- running SessionStart hooks ---------------------------------------------
@@ -224,28 +233,119 @@ test('runSessionStartHooks: measures the output of the fixture hooks', () => {
   assert.equal(print.timedOut, false);
 });
 
-test('runSessionStartHooks: failures, timeouts, non-startup matchers and escapes never throw', () => {
-  const hook = (command, matcher) => ({ ...(matcher === undefined ? {} : { matcher }), hooks: [{ type: 'command', command }] });
-  const root = makeRepo({
-    '.claude/settings.json': JSON.stringify({
-      hooks: {
-        SessionStart: [
-          hook('node -e "process.exit(3)"'),
-          hook('node -e "setTimeout(() => {}, 60000)"', 'startup|resume'),
-          hook('node -e "console.log(1)"', 'resume'),
-        ],
-        Stop: [hook('node -e "console.log(2)"')],
-      },
-    }),
-  });
-  const runs = runSessionStartHooks(root, '', { timeoutMs: 400 });
-  assert.deepEqual(runs.map((r) => r.command), ['node -e "process.exit(3)"', 'node -e "setTimeout(() => {}, 60000)"']);
+const hookGroup = (command, matcher) => ({ ...(matcher === undefined ? {} : { matcher }), hooks: [{ type: 'command', command }] });
+const repoWithHooks = (SessionStart, extra = {}) => makeRepo({ '.claude/settings.json': JSON.stringify({ hooks: { SessionStart, ...extra } }) });
+
+test('runSessionStartHooks: exit code, matchers, other events and escapes', () => {
+  const root = repoWithHooks(
+    [hookGroup('node -e "process.exit(3)"'), hookGroup('node -e "console.log(1)"', 'resume')],
+    { Stop: [hookGroup('node -e "console.log(2)"')] },
+  );
+  const runs = runSessionStartHooks(root, '', { timeoutMs: 10000 });
+  assert.deepEqual(runs.map((r) => r.command), ['node -e "process.exit(3)"']);
   assert.equal(runs[0].exitCode, 3);
   assert.equal(runs[0].outChars, 0);
-  assert.equal(runs[1].exitCode, null);
-  assert.equal(runs[1].timedOut, true);
+  assert.equal(runs[0].timedOut, false);
   assert.deepEqual(runSessionStartHooks(root, '../elsewhere'), []);
   assert.deepEqual(runSessionStartHooks(root, 'missing/dir'), []);
+});
+
+test('runSessionStartHooks: a hook that runs too long is killed and reported as timed out', () => {
+  const root = repoWithHooks([hookGroup('node -e "setTimeout(() => {}, 60000)"', 'startup|resume')]);
+  const [run] = runSessionStartHooks(root, '', { timeoutMs: 400 });
+  assert.equal(run.exitCode, null);
+  assert.equal(run.timedOut, true);
+});
+
+test('runSessionStartHooks: a timeout kills the children of the shell too', { skip: process.platform === 'win32' }, async () => {
+  const marker = join(tempDir('agent-setup-pid-'), 'pid');
+  const child = `require('fs').writeFileSync(process.argv[1], String(process.pid)); setTimeout(() => {}, 60000)`;
+  const root = repoWithHooks([hookGroup(`node -e "${child}" "${marker}"; echo after`)]);
+  const [run] = runSessionStartHooks(root, '', { timeoutMs: 1500 });
+  assert.equal(run.timedOut, true);
+  const pid = Number(readFileSync(marker, 'utf8'));
+  let alive = true;
+  for (let i = 0; i < 20 && alive; i++) {
+    try {
+      process.kill(pid, 0);
+      await new Promise((r) => setTimeout(r, 50));
+    } catch {
+      alive = false;
+    }
+  }
+  assert.equal(alive, false, 'the child of the shell survived the timeout');
+});
+
+test('runSessionStartHooks: flags output cut at the buffer limit', () => {
+  const root = repoWithHooks([hookGroup('node -e "process.stdout.write(\'x\'.repeat(20 * 1024 * 1024))"')]);
+  const [run] = runSessionStartHooks(root, '', { timeoutMs: 20000 });
+  assert.equal(run.outputTruncated, true);
+  assert.ok(run.outChars > 0);
+  assert.equal(run.timedOut, false);
+});
+
+// --- secrets never leave through other return values ------------------------
+
+test('redactSecrets: keeps the text, masks the token', () => {
+  assert.equal(redactSecrets(`curl -H "X: ${FAKE}" https://x`), 'curl -H "X: figd…" https://x');
+  assert.equal(redactSecrets('no secret here'), 'no secret here');
+});
+
+test('settingsGotchas: a secret in a shadowed rule is redacted everywhere', () => {
+  const rule = `Bash(curl -H "X: ${FAKE}" https://x)`;
+  const gotchas = settingsGotchas({ permissions: { allow: [rule], ask: ['Bash(curl:*)'] } });
+  assert.equal(gotchas.length, 1);
+  assert.equal(gotchas[0].kind, 'allow-shadowed-by-ask');
+  assert.ok(!JSON.stringify(gotchas).includes('ZZZZZZ'));
+  assert.match(gotchas[0].rule, /figd…/);
+});
+
+test('hooks: a secret in a command is redacted in every returned value, yet the raw command still runs', () => {
+  const command = `node -e "console.log('${FAKE}'.length)"; cat notes.md`;
+  const root = repoWithHooks([hookGroup(command)]);
+  const settings = readSettings(root, '').shared;
+  const hooks = hooksOf(settings);
+  const flagged = unboundedOutputHooks(hooks);
+  const runs = runSessionStartHooks(root, '', { timeoutMs: 10000 });
+  assert.equal(flagged.length, 1);
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0].outChars, String(FAKE.length).length + 1); // the raw command ran
+  for (const value of [hooks, flagged, runs]) assert.ok(!JSON.stringify(value).includes('ZZZZZZ'));
+});
+
+test('readSettings: a parse error carries no snippet of the file', () => {
+  const root = makeRepo({ '.claude/settings.json': `{ "token": "${FAKE}" ` });
+  const { sharedError } = readSettings(root, '');
+  assert.match(sharedError, /^invalid JSON/);
+  assert.ok(!sharedError.includes('ZZZZZZ'));
+});
+
+// --- rule coverage ------------------------------------------------------------
+
+test('settingsGotchas: a single * in a file rule does not cross /, ** does', () => {
+  const kinds = (allow, deny) => settingsGotchas({ permissions: { allow, deny } }).map((g) => g.rule);
+  assert.deepEqual(kinds(['Read(src/a/b.ts)'], ['Read(src/*)']), []);
+  assert.deepEqual(kinds(['Read(src/b.ts)'], ['Read(src/*)']), ['Read(src/b.ts)']);
+  assert.deepEqual(kinds(['Read(src/a/b.ts)'], ['Read(src/**)']), ['Read(src/a/b.ts)']);
+  assert.deepEqual(kinds(['Read(src/a/b.ts)'], ['Read(**/*.ts)']), ['Read(src/a/b.ts)']);
+  // Bash keeps its prefix meaning
+  assert.deepEqual(kinds(['Bash(git push origin main)'], ['Bash(git push *)']), ['Bash(git push origin main)']);
+});
+
+test('mergePermissions: shared deny shadows a local allow', () => {
+  const shared = { permissions: { deny: ['Bash(rm:*)'], allow: ['Read(docs/**)'] } };
+  const local = { permissions: { allow: ['Bash(rm -rf build)'], ask: ['Read(docs/**)'] } };
+  const merged = mergePermissions(shared, local);
+  assert.deepEqual(merged.permissions.allow, ['Read(docs/**)', 'Bash(rm -rf build)']);
+  assert.deepEqual(merged.sources.allow, ['shared', 'local']);
+  const g = settingsGotchas(merged);
+  assert.deepEqual(g.map((x) => [x.kind, x.rule]), [
+    ['allow-shadowed-by-ask', 'Read(docs/**)'],
+    ['allow-shadowed-by-deny', 'Bash(rm -rf build)'],
+  ]);
+  assert.match(g[1].detail, /allow \(local\).*deny \(shared\)/);
+  assert.deepEqual(settingsGotchas(shared), []);
+  assert.deepEqual(mergePermissions(null, null).permissions, { allow: [], ask: [], deny: [] });
 });
 
 // --- personal layer ---------------------------------------------------------

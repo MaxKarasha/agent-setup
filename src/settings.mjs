@@ -7,6 +7,7 @@ import { existsSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { readText } from './files.mjs';
+import { globToRegExp } from './globs.mjs';
 import { loaded, readRules, stripHtmlComments } from './loadmodel.mjs';
 import { charCount, estimateTokens } from './tokens.mjs';
 
@@ -34,7 +35,9 @@ function readJson(root, rel) {
     if (data === null || typeof data !== 'object' || Array.isArray(data)) return { data: null, error: 'settings file is not a JSON object' };
     return { data, error: null };
   } catch (e) {
-    return { data: null, error: e.message };
+    // the engine's message may quote the input (and a secret in it): keep only the position
+    const pos = /position (\d+)/.exec(String(e?.message));
+    return { data: null, error: pos ? `invalid JSON at position ${pos[1]}` : 'invalid JSON' };
   }
 }
 
@@ -83,6 +86,13 @@ const SECRET_PATTERNS = [
   ['private-key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/g],
 ];
 
+/** `str` with every secret replaced by its first four characters and `…`. Everything the module returns about rules and commands goes through this. */
+export function redactSecrets(str) {
+  let out = String(str);
+  for (const [, re] of SECRET_PATTERNS) out = out.replace(re, (m) => `${m.slice(0, 4)}…`);
+  return out;
+}
+
 /**
  * Secrets in a string, or in every string inside an array or object. `where` labels the value
  * (`permissions.allow[3]` below an object). `masked` is the first four characters and `…`: the secret never appears in the result.
@@ -113,14 +123,22 @@ function parseRule(raw) {
 /** Claude Code applies `Edit` rules to every built-in tool that edits files, so Write counts as Edit. */
 const familyOf = (tool) => (tool === 'Write' ? 'Edit' : tool);
 
-/** True when the specifier `general` matches everything `specific` matches. */
-function specCovers(general, specific) {
+const PATH_TOOLS = new Set(['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+
+/**
+ * True when the specifier `general` matches everything `specific` matches. For file tools a single `*` stays inside
+ * a path segment and `**` crosses segments; for the others (Bash prefixes `git push:*`, `git push *`) `*` is a plain suffix wildcard.
+ */
+function specCovers(general, specific, pathTool) {
   if (general === specific) return true;
+  if (pathTool) {
+    if (general.endsWith('**') && !/[*?[{]/.test(general.slice(0, -2))) return specific.startsWith(general.slice(0, -2));
+    return !/[*?[{]/.test(specific) && globToRegExp(general).test(specific);
+  }
   if (general.endsWith(':*')) {
     const prefix = general.slice(0, -2);
     return specific === prefix || specific.startsWith(`${prefix} `) || specific.startsWith(`${prefix}:`);
   }
-  if (general.endsWith('**')) return specific.startsWith(general.slice(0, -2));
   if (general.endsWith('*') && !general.slice(0, -1).includes('*')) return specific.startsWith(general.slice(0, -1));
   return false;
 }
@@ -128,42 +146,75 @@ function specCovers(general, specific) {
 /** True when rule `g` matches everything rule `s` matches. */
 function covers(g, s) {
   if (familyOf(g.tool) !== familyOf(s.tool)) return false;
-  return g.spec === null || (s.spec !== null && specCovers(g.spec, s.spec));
+  return g.spec === null || (s.spec !== null && specCovers(g.spec, s.spec, PATH_TOOLS.has(g.tool)));
 }
 
-const rulesOf = (settings, list) => (Array.isArray(settings?.permissions?.[list]) ? settings.permissions[list].filter((r) => typeof r === 'string') : []);
+/** The rules of one list as parsed rules; `source` comes from `settings.sources` (see `mergePermissions`). */
+const rulesOf = (settings, list) => {
+  const raw = settings?.permissions?.[list];
+  if (!Array.isArray(raw)) return [];
+  const sources = settings?.sources?.[list];
+  const out = [];
+  raw.forEach((r, i) => {
+    if (typeof r === 'string') out.push({ ...parseRule(r), source: sources?.[i] ?? null });
+  });
+  return out;
+};
+
+/**
+ * The permission lists of the shared and local settings (either may be null) as one settings object:
+ * `allow`, `ask` and `deny` concatenated, shared first, with `sources` giving 'shared' or 'local' for every entry.
+ * Pass it to `settingsGotchas` to see shadowing across the two files.
+ */
+export function mergePermissions(shared, local) {
+  const permissions = { allow: [], ask: [], deny: [] };
+  const sources = { allow: [], ask: [], deny: [] };
+  for (const [source, settings] of [['shared', shared], ['local', local]]) {
+    for (const list of Object.keys(permissions)) {
+      for (const rule of Array.isArray(settings?.permissions?.[list]) ? settings.permissions[list] : []) {
+        permissions[list].push(rule);
+        sources[list].push(source);
+      }
+    }
+  }
+  return { permissions, sources };
+}
+
+const where = (list, r) => (r.source ? `${list} (${r.source})` : list);
 
 /**
  * Permission rules that do not do what they look like they do. Precedence is deny > ask > allow, whatever the file:
  * - `allow-shadowed-by-deny` / `allow-shadowed-by-ask`: an `allow` rule fully covered by a `deny` / `ask` rule never grants anything.
  * - `edit-covers-write`: a `Write(...)` rule next to an `Edit(...)` rule in the same list that already covers it
  *   (an `Edit` rule applies to every built-in tool that edits files).
- * Takes one settings object; to check shared against local rules, pass them merged (`permissions` lists concatenated).
- * Returns {kind, rule, detail}[].
+ * Takes one settings object, or the result of `mergePermissions` to compare the shared and the local file.
+ * Returns {kind, rule, detail}[]; secrets inside rules are redacted (`redactSecrets`).
  */
 export function settingsGotchas(settings) {
   const out = [];
-  const allow = rulesOf(settings, 'allow').map(parseRule);
-  const ask = rulesOf(settings, 'ask').map(parseRule);
-  const deny = rulesOf(settings, 'deny').map(parseRule);
+  const allow = rulesOf(settings, 'allow');
+  const ask = rulesOf(settings, 'ask');
+  const deny = rulesOf(settings, 'deny');
+  const q = (r) => `"${redactSecrets(r.raw)}"`;
+  const gotcha = (kind, rule, detail) => out.push({ kind, rule: redactSecrets(rule), detail });
 
   for (const a of allow) {
     const d = deny.find((r) => covers(r, a));
     if (d) {
-      out.push({ kind: 'allow-shadowed-by-deny', rule: a.raw, detail: `"${a.raw}" in allow never applies: "${d.raw}" in deny covers it (deny > ask > allow).` });
+      gotcha('allow-shadowed-by-deny', a.raw, `${q(a)} in ${where('allow', a)} never applies: ${q(d)} in ${where('deny', d)} covers it (deny > ask > allow).`);
       continue;
     }
     const k = ask.find((r) => covers(r, a));
     if (k) {
-      out.push({ kind: 'allow-shadowed-by-ask', rule: a.raw, detail: `"${a.raw}" in allow never applies: "${k.raw}" in ask covers it, so Claude Code still asks (deny > ask > allow).` });
+      gotcha('allow-shadowed-by-ask', a.raw, `${q(a)} in ${where('allow', a)} never applies: ${q(k)} in ${where('ask', k)} covers it, so Claude Code still asks (deny > ask > allow).`);
     }
   }
 
   for (const [list, rules] of [['allow', allow], ['ask', ask], ['deny', deny]]) {
     for (const w of rules.filter((r) => r.tool === 'Write')) {
-      const e = rules.find((r) => r.tool === 'Edit' && covers(r, w));
+      const e = rules.find((r) => r.tool === 'Edit' && covers(r, w) && r.source === w.source);
       if (e) {
-        out.push({ kind: 'edit-covers-write', rule: w.raw, detail: `"${w.raw}" in ${list} is redundant: "${e.raw}" already applies to every built-in tool that edits files, Write included.` });
+        gotcha('edit-covers-write', w.raw, `${q(w)} in ${where(list, w)} is redundant: ${q(e)} already applies to every built-in tool that edits files, Write included.`);
       }
     }
   }
@@ -172,7 +223,11 @@ export function settingsGotchas(settings) {
 
 // --- hooks -------------------------------------------------------------------------
 
-/** Command hooks of a settings object: {event, matcher, command}[]. A missing matcher is ''. */
+/**
+ * Command hooks of a settings object: {event, matcher, command}[]. A missing matcher is ''. `command` has secrets
+ * redacted, so the list is safe to print; the original text sits in the non-enumerable `rawCommand` (not serialized),
+ * which `runSessionStartHooks` executes.
+ */
 export function hooksOf(settings) {
   const out = [];
   const hooks = settings?.hooks;
@@ -183,7 +238,9 @@ export function hooksOf(settings) {
       if (group === null || typeof group !== 'object' || !Array.isArray(group.hooks)) continue;
       for (const h of group.hooks) {
         if (h && typeof h.command === 'string' && (h.type === undefined || h.type === 'command')) {
-          out.push({ event, matcher: typeof group.matcher === 'string' ? group.matcher : '', command: h.command });
+          const hook = { event, matcher: typeof group.matcher === 'string' ? group.matcher : '', command: redactSecrets(h.command) };
+          Object.defineProperty(hook, 'rawCommand', { value: h.command, enumerable: false });
+          out.push(hook);
         }
       }
     }
@@ -193,19 +250,21 @@ export function hooksOf(settings) {
 
 // `cat` followed by a file operand (not a here-document), anywhere in a command line.
 const CAT_FILE = /(?:^|[\s;&|(])cat\s+(?!<<)(?:-\S+\s+)*[^\s;&|<>]+/;
-// Anything that bounds the output: `head`, `tail`, or a byte count (`-c 2000`).
-const BOUNDED = /\b(?:head|tail)\b|\s-c\s*\d/;
+// Anything that bounds the output: `head` or `tail` used as a command (not in a file name), or `cut -c`.
+const BOUNDED = /(?:^|[|;&(])\s*(?:(?:head|tail)\b|cut\s+-c)/;
 
 /**
- * SessionStart and UserPromptSubmit hooks that `cat` a file without limiting the output: the file's whole size
- * goes into context every session (or every prompt), however much it grows. Returns {command, reason}[].
+ * SessionStart and UserPromptSubmit hooks that `cat` a file without limiting the output (`head`, `tail` or `cut -c` as a command):
+ * the file's whole size goes into context every session (or every prompt), however much it grows.
+ * Returns {command, reason}[] with secrets in `command` redacted.
  */
 export function unboundedOutputHooks(hooks) {
   const out = [];
   for (const h of hooks) {
     if (h.event !== 'SessionStart' && h.event !== 'UserPromptSubmit') continue;
-    if (CAT_FILE.test(h.command) && !BOUNDED.test(h.command)) {
-      out.push({ command: h.command, reason: `${h.event} runs \`cat\` on a file with no limit (head, tail or -c): every run puts the whole file into context.` });
+    const command = h.rawCommand ?? h.command;
+    if (CAT_FILE.test(command) && !BOUNDED.test(command)) {
+      out.push({ command: redactSecrets(h.command), reason: `${h.event} runs \`cat\` on a file with no limit (head, tail or -c): every run puts the whole file into context.` });
     }
   }
   return out;
@@ -226,9 +285,11 @@ const startupMatches = (matcher) => {
  * WARNING: this executes commands taken from the repository's settings. Callers MUST ask the user's consent first;
  * the CLI flag `--run-hooks` is that consent. Safeguards: each command runs through the shell with `cwd` inside `root`
  * (a `dir` that leaves `root` runs nothing), a timeout, captured output and no stdin; `CLAUDE_PROJECT_DIR` is set to `root`.
- * It never throws: a hook that fails to start or times out gives `exitCode: null` (`timedOut` tells which).
- * A command that spawns background children may outlive the timeout. JSON-formatted hook output is measured as plain text.
- * Returns {command, outChars, outTokens, exitCode, timedOut}[].
+ * It never throws: a hook that fails to start or is killed gives `exitCode: null`.
+ * `timedOut` is true only when the timeout killed it; the whole process tree is then killed too (POSIX: the shell runs as
+ * its own process group and the group is killed; Windows: `taskkill /T /F`, best effort). `outputTruncated` is true when
+ * stdout passed 16 MiB. JSON-formatted hook output is measured as plain text.
+ * Returns {command, outChars, outTokens, exitCode, timedOut, outputTruncated}[]; `command` has secrets redacted.
  */
 export function runSessionStartHooks(root, dir, { timeoutMs = 30000 } = {}) {
   try {
@@ -239,18 +300,20 @@ export function runSessionStartHooks(root, dir, { timeoutMs = 30000 } = {}) {
 
     const s = readSettings(root, dir);
     const seen = new Set();
-    const commands = [];
+    const hooks = [];
     for (const h of [...hooksOf(s.shared), ...hooksOf(s.local)]) {
-      if (h.event !== 'SessionStart' || !startupMatches(h.matcher) || seen.has(h.command)) continue;
-      seen.add(h.command);
-      commands.push(h.command);
+      if (h.event !== 'SessionStart' || !startupMatches(h.matcher) || seen.has(h.rawCommand)) continue;
+      seen.add(h.rawCommand);
+      hooks.push(h);
     }
 
-    return commands.map((command) => {
+    return hooks.map((h) => {
+      const result = { command: h.command, outChars: 0, outTokens: 0, exitCode: null, timedOut: false, outputTruncated: false };
       try {
-        const r = spawnSync(command, {
+        const r = spawnSync(h.rawCommand, {
           cwd,
           shell: true,
+          detached: process.platform !== 'win32', // own process group, so a timeout can kill the children too
           timeout: timeoutMs,
           killSignal: 'SIGKILL',
           encoding: 'utf8',
@@ -260,13 +323,29 @@ export function runSessionStartHooks(root, dir, { timeoutMs = 30000 } = {}) {
           env: { ...process.env, CLAUDE_PROJECT_DIR: absRoot },
         });
         const out = typeof r.stdout === 'string' ? r.stdout : '';
-        return { command, outChars: charCount(out), outTokens: estimateTokens(out), exitCode: r.status, timedOut: r.error?.code === 'ETIMEDOUT' };
+        result.outChars = charCount(out);
+        result.outTokens = estimateTokens(out);
+        result.exitCode = r.status;
+        result.timedOut = r.error?.code === 'ETIMEDOUT' && r.status === null;
+        result.outputTruncated = r.error?.code === 'ENOBUFS';
+        if ((result.timedOut || result.outputTruncated) && r.pid) killTree(r.pid);
       } catch {
-        return { command, outChars: 0, outTokens: 0, exitCode: null, timedOut: false };
+        // keep the empty result
       }
+      return result;
     });
   } catch {
     return [];
+  }
+}
+
+/** Best-effort kill of a process and its children after `spawnSync` already killed the shell itself. */
+function killTree(pid) {
+  try {
+    if (process.platform === 'win32') spawnSync('taskkill', ['/T', '/F', '/PID', String(pid)], { stdio: 'ignore', windowsHide: true });
+    else process.kill(-pid, 'SIGKILL');
+  } catch {
+    // nothing left to kill
   }
 }
 
