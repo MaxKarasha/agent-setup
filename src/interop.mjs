@@ -1,9 +1,9 @@
 // Rule-sync tools (Ruler, rulesync) and AGENTS.md: which instruction files are generated from another source,
 // and which AGENTS.md files Claude Code never reads. Runtime imports: node:* and sibling modules only.
-import { basename, posix } from 'node:path';
+import { basename } from 'node:path';
 import { readText } from './files.mjs';
+import { areaOf, chainUp, dirOf, isExcluded } from './paths.mjs';
 
-const EXCLUDED = new Set(['node_modules', 'vendor', 'dist', 'build', '.git']);
 const INSTRUCTION_NAMES = new Set(['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', 'GEMINI.md', 'copilot-instructions.md']);
 const AGENT_DIRS = /(?:^|\/)\.(?:claude|cursor|windsurf|gemini|codex|clinerules|roo|kilocode|amazonq|augment|junie|github|opencode)\//;
 const RULE_EXT = /\.(?:md|mdc|txt)$/i;
@@ -11,9 +11,6 @@ const HEADER_LINES = 5;
 const GENERATOR_WORD = /\b(?:generated|auto-?generated|managed|synced|synchroni[sz]ed|created|produced|written|source|do not edit|don'?t edit)\b/i;
 const TOOLS = { ruler: /\bruler\b/i, rulesync: /\brulesync\b/i };
 const TOOL_PACKAGES = { ruler: '@intellectronica/ruler', rulesync: 'rulesync' };
-
-const dirOf = (rel) => (rel.includes('/') ? posix.dirname(rel) : '');
-const isExcluded = (rel) => rel.split('/').some((s) => EXCLUDED.has(s));
 
 function isInstructionFile(rel) {
   if (rel.startsWith('.ruler/') || rel.startsWith('.rulesync/')) return false;
@@ -58,10 +55,7 @@ export function interop(root, files) {
     if (rel.startsWith('.ruler/') || basename(rel) === 'ruler.toml') used.ruler = true;
     if (rel.startsWith('.rulesync/') || /^rulesync\.jsonc?$/.test(rel)) used.rulesync = true;
     const name = basename(rel);
-    if (name === 'CLAUDE.md') {
-      const d = dirOf(rel);
-      claudeDirs.add(d === '.claude' ? '' : d.endsWith('/.claude') ? d.slice(0, -'/.claude'.length) : d);
-    }
+    if (name === 'CLAUDE.md') claudeDirs.add(areaOf(rel));
     if (name === 'AGENTS.md') agents.push(rel);
     if (!isInstructionFile(rel)) continue;
     const tool = generatorOf(readText(root, rel) ?? '');
@@ -72,12 +66,7 @@ export function interop(root, files) {
   }
   for (const tool of Object.keys(used)) if (!used[tool] && declaredInRootPackage(root, files, tool)) used[tool] = true;
 
-  const covered = (rel) => {
-    for (let d = dirOf(rel); ; d = dirOf(d)) {
-      if (claudeDirs.has(d)) return true;
-      if (d === '') return false;
-    }
-  };
+  const covered = (rel) => chainUp(dirOf(rel)).some((d) => claudeDirs.has(d));
   return {
     ruler: used.ruler,
     rulesync: used.rulesync,

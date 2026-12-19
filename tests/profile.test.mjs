@@ -113,6 +113,49 @@ test('profile: an empty directory is class S with zeros', () => {
   );
 });
 
+test('profile: LOC is exact within the byte budget and estimated from size past it', () => {
+  const root = makeRepo(
+    {
+      'a.ts': `${'x'.repeat(19)}\n`.repeat(10), // 10 lines, 200 bytes
+      'b.ts': 'x\n'.repeat(100), // 100 lines, 200 bytes
+      'c.ts': '\n\n  \n\t\r\nlast line without newline',
+    },
+    { git: false },
+  );
+  const files = listFiles(root);
+  const exact = profile(root, files, cfg());
+  assert.equal(exact.locExact, true);
+  assert.deepEqual(exact.locByLang, { TypeScript: 10 + 100 + 1 });
+  // Budget 200 bytes: a.ts is read (10 lines, 20 bytes per line), b.ts and c.ts are estimated from their size.
+  const est = profile(root, files, cfg(), { locBudgetBytes: 200 });
+  assert.equal(est.locExact, false);
+  assert.deepEqual(est.locByLang, { TypeScript: 10 + Math.ceil(200 / 20) + Math.ceil(28 / 20) });
+});
+
+test('profile: with nothing read yet, the estimate uses the fallback bytes-per-line', () => {
+  const root = makeRepo({ 'a.ts': 'y'.repeat(400) }, { git: false });
+  const p = profile(root, listFiles(root), cfg(), { locBudgetBytes: 0 });
+  assert.equal(p.locExact, false);
+  assert.deepEqual(p.locByLang, { TypeScript: 10 });
+});
+
+test('profile: binary files and files over 4 MiB add no lines', () => {
+  const root = makeRepo({ 'bin.js': 'a\n\0b\n', 'ok.js': 'a\nb\n' }, { git: false });
+  writeFileSync(join(root, 'huge.js'), Buffer.alloc(5 * 1024 * 1024, 0x61));
+  assert.deepEqual(profile(root, listFiles(root), cfg()).locByLang, { JavaScript: 2 });
+});
+
+test('profile: manifests under fixtures, examples, samples, test and tests are not workspaces', () => {
+  const files = { 'package.json': '{}', 'real/package.json': '{}' };
+  for (const d of ['fixtures', 'examples', 'samples', 'test', 'tests', '__tests__', 'packages/x/tests/fixtures']) {
+    for (let i = 0; i < 3; i++) files[`${d}/p${i}/package.json`] = '{}';
+  }
+  const root = makeRepo(files, { git: false });
+  const p = profile(root, listFiles(root), cfg());
+  assert.equal(p.workspaces, 1);
+  assert.equal(p.class, 'S');
+});
+
 // --- frameworkDrift -----------------------------------------------------------
 
 test('frameworkDrift: Nuxt 3 → 4 and .NET 8 → 9 on the fixture, with lines; range and fenced claims ignored', () => {
@@ -216,6 +259,24 @@ test('frameworkDrift: csproj with several target frameworks; claims below net5 i
   assert.deepEqual(frameworkDrift(root, files, textsOf(root, files)), [{ path: 'svc/CLAUDE.md', line: 2, name: '.NET', claimed: 7, actual: 9 }]);
   const texts = new Map([['svc/CLAUDE.md', { text: '.NET 7 here', lineMap: [12] }]]);
   assert.deepEqual(frameworkDrift(root, files, texts), [{ path: 'svc/CLAUDE.md', line: 12, name: '.NET', claimed: 7, actual: 9 }]);
+});
+
+test('frameworkDrift: a separator is a range only before a number; pipes, dashes and years are not', () => {
+  const root = makeRepo(
+    {
+      'package.json': '{"dependencies":{"nuxt":"^4.0.0","vue":"^3.4.0"}}',
+      'CLAUDE.md': ['| Nuxt 3 | SSR |', 'Nuxt 3 — SSR enabled.', 'Nuxt 3-based app.', 'Nuxt 3-4 are supported.', 'Vue 2024 roadmap.'].join('\n'),
+    },
+    { git: false },
+  );
+  assert.deepEqual(
+    drift(root).map((d) => [d.line, d.name, d.claimed]),
+    [
+      [1, 'nuxt', 3],
+      [2, 'nuxt', 3],
+      [3, 'nuxt', 3],
+    ],
+  );
 });
 
 // --- interop ------------------------------------------------------------------

@@ -1,7 +1,8 @@
 // Framework drift: an instruction file says "Nuxt 3" while the repository installs Nuxt 4. Only an explicit
 // "<Name> <major>" claim counts; precision over recall. Runtime imports: node:* and sibling modules only.
-import { basename, posix } from 'node:path';
+import { basename } from 'node:path';
 import { readText } from './files.mjs';
+import { chainUp, dirOf, isExcluded, joinPath } from './paths.mjs';
 import { proseLinesOf } from './pointers.mjs';
 
 const VERSION = String.raw`\s+v?(\d+)((?:\.(?:\d+|x))*)(?![\w.]*\w)`;
@@ -20,34 +21,21 @@ const CLAIMS = [
 ];
 
 // A claim followed by one of these is a range or a list, not a version: "3+", "2/3", "16-18", "14 and 15".
-const RANGE_AFTER = /^(?:\s*(?:\+|\/|-|–|—|&|\|)|\s*(?:,\s*)?(?:and|or|to)\s+v?\d|\s*,\s*\d)/i;
+// A separator makes a range only when a number follows it: "| Nuxt 3 |", "Nuxt 3 — SSR", "Nuxt 3-based" are claims.
+const RANGE_AFTER = /^(?:\s*\+|\s*[/|&–—-]\s*v?\d|\s*(?:,\s*)?(?:and|or|to)\s+v?\d|\s*,\s*\d)/i;
+const MAX_MAJOR = 99; // "Vue 2024" is a year, not a major
 // A line about a migration or a past state does not describe the current version.
 const HISTORY = /\bfrom\b.*\bto\b|\b(?:migrat\w*|upgrad\w*|legacy|deprecated|previously|formerly|instead of)\b|→|->|=>|міграц|мігру|оновлен|застар|раніше|замість/i;
 const NEGATED = /\b(?:not|never|no longer|without|avoid|avoiding)\s+(?:use\s+|using\s+)?(?:the\s+)?$/i;
 const DEP_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies'];
 const MIN_DOTNET = 5;
-const EXCLUDED = new Set(['node_modules', 'vendor', 'dist', 'build', '.git']);
-
-const isExcluded = (rel) => rel.split('/').some((s) => EXCLUDED.has(s));
-const dirOf = (rel) => (rel.includes('/') ? posix.dirname(rel) : '');
 const inside = (dir, base) => (base === '' ? dir !== '' : dir.startsWith(`${base}/`));
-
-/** `dir`, its parent, … up to the root (''). */
-function chainOf(dir) {
-  const out = [];
-  for (let d = dir; ; d = dirOf(d)) {
-    out.push(d);
-    if (d === '') return out;
-  }
-}
 
 /** Major of a plain version range ("^4.1.0", "~3", "4.x", "5.0.0-rc.1"); null for anything that is not one version line. */
 function rangeMajor(range) {
   const m = /^(?:[\^~=]|v)?\s*(\d+)(?:\.(?:\d+|x|\*))*(?:[-+][\w.-]+)?$/i.exec(String(range).trim());
   return m ? Number(m[1]) : null;
 }
-
-const joinPath = (dir, rel) => (dir === '' ? rel : `${dir}/${rel}`);
 
 /** Facts about the repository's manifests, read once. */
 function manifestsOf(root, files) {
@@ -79,7 +67,7 @@ function manifestsOf(root, files) {
 
 /** Major installed under `node_modules/<pkg>` at `dir` or an ancestor, else the declared range's major, else null. */
 function npmMajor(root, dir, pkg, range) {
-  for (const d of chainOf(dir)) {
+  for (const d of chainUp(dir)) {
     try {
       const v = JSON.parse(readText(root, joinPath(d, `node_modules/${pkg}/package.json`)) ?? 'null')?.version;
       const m = /^\d+/.exec(String(v ?? ''));
@@ -97,7 +85,7 @@ function npmMajor(root, dir, pkg, range) {
  */
 function actualMajors(root, m, dir, claim) {
   if (claim.pkg === null) {
-    for (const d of chainOf(dir)) if (m.dotnet.has(d)) return [...new Set(m.dotnet.get(d))];
+    for (const d of chainUp(dir)) if (m.dotnet.has(d)) return [...new Set(m.dotnet.get(d))];
     return [...new Set([...m.dotnet].filter(([d]) => inside(d, dir)).flatMap(([, v]) => v))];
   }
   const declared = (d) => {
@@ -105,7 +93,7 @@ function actualMajors(root, m, dir, claim) {
     const field = DEP_FIELDS.find((f) => typeof json?.[f]?.[claim.pkg] === 'string');
     return field ? npmMajor(root, d, claim.pkg, json[field][claim.pkg]) : undefined;
   };
-  for (const d of chainOf(dir)) {
+  for (const d of chainUp(dir)) {
     const v = declared(d);
     if (v !== undefined) return v === null ? [] : [v];
   }
@@ -137,7 +125,7 @@ export function frameworkDrift(root, files, texts) {
         const end = hit.index + hit[0].length;
         if (RANGE_AFTER.test(text.slice(end)) || NEGATED.test(text.slice(0, hit.index))) continue;
         const claimed = Number(hit[1]);
-        if (claim.pkg === null && claimed < MIN_DOTNET) continue;
+        if (claimed > MAX_MAJOR || (claim.pkg === null && claimed < MIN_DOTNET)) continue;
         const majors = actualFor(dirOf(path), claim);
         if (majors.length === 0 || majors.includes(claimed)) continue;
         const id = `${path}:${line}:${claim.name}:${claimed}`;

@@ -10,6 +10,7 @@ import { MAX_TEXT_BYTES, readText } from './files.mjs';
 import { charCount, estimateTokens } from './tokens.mjs';
 import { parseFrontmatter } from './frontmatter.mjs';
 import { globToRegExp, isMixedConcern } from './globs.mjs';
+import { areaOf, chainOf, joinPath } from './paths.mjs';
 
 /** `@import` depth limit (config constraint): hop 1 is an import of a loaded file, hop 4 the last one followed. */
 export const MAX_HOPS = 4;
@@ -52,8 +53,6 @@ export function extractImports(text) {
 // --- reading -------------------------------------------------------------------
 
 const toPosix = (p) => p.split(sep).join('/');
-const at = (dir, name) => (dir ? `${dir}/${name}` : name);
-const dirOf = (rel) => (rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '');
 
 function normDir(dir) {
   const d = String(dir ?? '')
@@ -61,17 +60,6 @@ function normDir(dir) {
     .replace(/^(\.\/)+/, '')
     .replace(/\/+$/, '');
   return d === '.' ? '' : d;
-}
-
-/** Directories from the root down to `dir`: '', 'a', 'a/b'. */
-function chainOf(dir) {
-  const out = [''];
-  let cur = '';
-  for (const part of dir ? dir.split('/') : []) {
-    cur = at(cur, part);
-    out.push(cur);
-  }
-  return out;
 }
 
 function lineCount(text) {
@@ -292,7 +280,7 @@ function ruleGlobs(data) {
  */
 export function readRules(root, dir) {
   const rels = [];
-  walkRules(join(root, at(dir, RULES_DIR)), at(dir, RULES_DIR), 0, rels);
+  walkRules(join(root, joinPath(dir, RULES_DIR)), joinPath(dir, RULES_DIR), 0, rels);
   const rules = [];
   for (const rel of rels) {
     const res = readAbs(join(root, rel));
@@ -325,7 +313,7 @@ const MEMORY_FILES = [
 /** Load the memory files of directory `d` into `out`; texts of loaded files go to `texts` and, if `follow`, to `parents`. */
 function loadMemoryFiles(root, d, { out, seen, parents, texts, follow }) {
   for (const [name, reason, personal] of MEMORY_FILES) {
-    const rel = at(d, name);
+    const rel = joinPath(d, name);
     const res = readAbs(join(root, rel));
     if (res.state === 'missing') continue;
     seen.add(rel);
@@ -493,8 +481,7 @@ export function lazyAreas(root, startDir, ctx) {
   const dirs = new Set();
   for (const f of ctx.files.all) {
     if (basename(f) === 'CLAUDE.md') {
-      const d = dirOf(f);
-      const area = d === '.claude' ? '' : d.endsWith('/.claude') ? d.slice(0, -'/.claude'.length) : d;
+      const area = areaOf(f);
       if (below(area)) dirs.add(area);
     }
     if (ctx.listSkills) {

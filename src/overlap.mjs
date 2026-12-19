@@ -1,20 +1,9 @@
 // Config overlap: prose rules in instruction files that a formatter or compiler setting already enforces
 // ("No semicolons" next to `.prettierrc` with `semi: false`). Candidates only: keyword matches the model
 // confirms or drops later. Runtime imports: node:* and sibling modules only.
-import { posix } from 'node:path';
 import { readText } from './files.mjs';
+import { chainUp, dirOf, joinPath } from './paths.mjs';
 import { proseLinesOf } from './pointers.mjs';
-
-const dirOf = (rel) => (rel.includes('/') ? posix.dirname(rel) : '');
-const joinPath = (dir, name) => (dir === '' ? name : `${dir}/${name}`);
-
-function chainOf(dir) {
-  const out = [];
-  for (let d = dir; ; d = dirOf(d)) {
-    out.push(d);
-    if (d === '') return out;
-  }
-}
 
 // Prettier looks for one config per directory in this order (package.json only counts when it has a "prettier" object).
 const PRETTIER_FILES = [
@@ -143,7 +132,7 @@ export function configOverlap(root, files, texts) {
 
   const nullableCandidates = (dir) =>
     memo(`cs:${dir}`, () => {
-      const dirs = chainOf(dir);
+      const dirs = chainUp(dir);
       const below = [...files.all].filter((f) => (dir === '' || f.startsWith(`${dir}/`)) && !dirs.includes(dirOf(f))).sort();
       const inChain = [...files.all].filter((f) => dirs.includes(dirOf(f)) && CSPROJ_FILES.test(f.split('/').pop()));
       const order = [
@@ -163,7 +152,7 @@ export function configOverlap(root, files, texts) {
       const c = nullableCandidates(dir);
       return c ? `${c.path} ${key} = ${c.values[key]}` : null;
     }
-    for (const d of chainOf(dir)) {
+    for (const d of chainUp(dir)) {
       if (kind === 'prettier') {
         // one config file per directory: the first prettier finds decides, whether or not it sets this key
         const c = prettierAt(d);

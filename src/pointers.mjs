@@ -4,6 +4,7 @@
 import { statSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { FENCE, stripHtmlCommentsMapped } from './loadmodel.mjs';
+import { dirOf } from './paths.mjs';
 
 const LINK = /(!?)\[[^\]]*\]\(\s*(<[^>]*>|[^)\s]*)(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g;
 const CODE = /(`+)(.+?)\1(?!`)/g;
@@ -12,7 +13,7 @@ const FILE_EXT = /\.(?:md|mdx|txt|json|yaml|yml|mjs|js|ts|sh)$/i;
 const NOT_A_PATH = /[\s<>*?{}|"']/;
 
 /** Lines the model reads as prose: block HTML comments and fenced blocks removed, CRLF as LF, `line` 1-based on disk. */
-export function proseLines(text) {
+function proseLines(text) {
   const { text: kept, lineMap } = stripHtmlCommentsMapped(text.replace(/\r\n/g, '\n'));
   const out = [];
   let fence = null;
@@ -96,8 +97,6 @@ export function extractPointers(text, files) {
   }
   return out;
 }
-
-const dirOf = (rel) => (rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '');
 
 function onDisk(root, rel) {
   try {
