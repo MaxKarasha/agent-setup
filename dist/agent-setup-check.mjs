@@ -4087,7 +4087,7 @@ function summaryLines(r) {
   if (r.levelFailure) out.push(r.levelFailure.message);
   if (r.baseline) {
     const note = [`${r.baseline.file}: ${plural2(r.baseline.entries, "entry", "entries")}${r.baseline.written ? ", written" : ""}`];
-    if (r.pruned > 0) note.push(`${plural2(r.pruned, "stale entry", "stale entries")} removed`);
+    if (r.pruned > 0) note.push(`${plural2(r.pruned, "entry", "entries")} removed (stale or switched off)`);
     out.push(`Baseline ${note.join(", ")}.`);
   }
   if (r.stale > 0) out.push(`${plural2(r.stale, "baseline entry", "baseline entries")} no longer ${r.stale === 1 ? "matches" : "match"} a finding: run again with --prune to remove ${r.stale === 1 ? "it" : "them"}.`);

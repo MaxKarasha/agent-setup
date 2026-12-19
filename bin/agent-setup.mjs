@@ -198,19 +198,35 @@ function cmdExplain(args, out) {
   return 0;
 }
 
+/** Largest report or scan file `validate-report` reads: a hand-edited report is small, and a scan of a very large repository is not. */
+const MAX_REPORT_BYTES = 4 * 1024 * 1024;
+const MAX_SCAN_BYTES = 32 * 1024 * 1024;
+
 /** Reads `path` as JSON; the error names the file and the reason, never the content. */
-function readJson(path, what) {
+function readJson(path, what, maxBytes) {
+  const name = stripControls(path);
   let text;
   try {
+    const st = statSync(path);
+    if (st.isDirectory()) throw Object.assign(new Error('directory'), { code: 'EISDIR' });
+    if (!st.isFile()) throw Object.assign(new Error('not a file'), { code: 'NOTFILE' });
+    if (st.size > maxBytes) throw Object.assign(new Error('too large'), { code: 'TOOBIG' });
     text = readFileSync(path, 'utf8').replace(/^\uFEFF/, '');
   } catch (e) {
-    const why = { ENOENT: 'it does not exist', EISDIR: 'it is a directory', EACCES: 'permission denied', EPERM: 'permission denied' }[e.code] ?? e.code ?? 'unreadable';
-    throw new InputError(`cannot read the ${what} ${stripControls(path)} (${why})`);
+    const why = {
+      ENOENT: 'it does not exist',
+      EISDIR: 'it is a directory',
+      NOTFILE: 'it is not a regular file',
+      TOOBIG: `it is larger than ${maxBytes / (1024 * 1024)} MiB`,
+      EACCES: 'permission denied',
+      EPERM: 'permission denied',
+    }[e.code] ?? e.code ?? 'unreadable';
+    throw new InputError(`cannot read the ${what} ${name} (${why})`);
   }
   try {
     return JSON.parse(text);
   } catch {
-    throw new InputError(`the ${what} ${stripControls(path)} is not valid JSON`);
+    throw new InputError(`the ${what} ${name} is not valid JSON`);
   }
 }
 
@@ -218,10 +234,10 @@ function cmdValidateReport(args, out) {
   const { values, positionals } = parse(args, { scan: { type: 'string' } });
   if (positionals.length !== 1) throw new UsageError('validate-report takes exactly one <report.json>');
   if (values.scan === '') throw new UsageError('--scan needs a file name');
-  const report = readJson(positionals[0], 'report');
+  const report = readJson(positionals[0], 'report', MAX_REPORT_BYTES);
   let scanResult = null;
   if (values.scan !== undefined) {
-    scanResult = readJson(values.scan, 'scan file');
+    scanResult = readJson(values.scan, 'scan file', MAX_SCAN_BYTES);
     if (!isScanResult(scanResult)) throw new InputError(`the scan file ${stripControls(values.scan)} is not a scan result (no findings list); create it with "agent-setup scan --out <file>"`);
   }
   const errors = validateReport(report, scanResult);

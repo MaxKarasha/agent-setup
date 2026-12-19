@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { CATALOG } from '../src/catalog.mjs';
-import { DO_NOTHING, isScanResult, validateReport } from '../src/report.mjs';
+import { DO_NOTHING, isScanResult, MIN_SUBSTANCE, validateReport } from '../src/report.mjs';
 import { scan } from '../src/scan.mjs';
 import { makeRepo, ROOT, tempDir } from './helpers.mjs';
 
@@ -24,7 +24,7 @@ const finding = (over = {}) => ({
   proposal: 'Fix the path or delete the line.',
   effect: 'About 20 tokens less per session; no dead link.',
   cost: 'S',
-  alternatives: ['Delete the line.', 'Do nothing: the line is harmless.'],
+  alternatives: ['Delete the line and the link.', 'Do nothing: the line is harmless.'],
   confidence: 'high',
   label: 'estimated',
   fingerprint: 'abcdef012345',
@@ -61,21 +61,73 @@ test('a minimal valid report has no errors, with and without findings', () => {
 });
 
 test('an unknown finding id is an error; model-judged and deterministic ids are accepted', () => {
-  has(validateReport(withFinding({ id: 'PB999' })), /findings\[0\]\.id PB999 is not a known finding id/);
+  const unknown = validateReport(withFinding({ id: 'PB999' }));
+  has(unknown, /^findings\[0\]\.id is not a known finding id$/);
+  assert.ok(!unknown.some((e) => /^findings\[0\]\.id.*PB999/.test(e)), 'the value is not quoted');
   for (const c of CATALOG) assert.deepEqual(validateReport(withFinding({ id: c.id, fingerprint: c.kind === 'llm' ? null : 'abcdef012345' })), [], c.id);
 });
 
 test('a finding without a "do nothing" alternative is an error', () => {
-  has(validateReport(withFinding({ alternatives: ['Delete the line.'] })), /alternatives needs a "do nothing" entry/);
+  has(validateReport(withFinding({ alternatives: ['Delete the line and the link.'] })), /alternatives needs a "do nothing" entry/);
   has(validateReport(withFinding({ alternatives: [] })), /alternatives needs a "do nothing" entry/);
   has(validateReport(withFinding({ alternatives: ['Nothing to do here.', 'We do nothing'] })), /alternatives needs a "do nothing" entry/);
 });
 
 test('"do nothing" is accepted in any case and as the [do-nothing] marker of another language', () => {
-  for (const alt of ['do nothing', 'DO NOTHING: keep it', 'Do nothing.', '  Do nothing', '[do-nothing] Нічого не змінювати: рядок безпечний', '[DO-NOTHING] Nichts tun']) {
-    assert.deepEqual(validateReport(withFinding({ alternatives: ['Delete the line.', alt] })), [], alt);
+  for (const alt of ['do nothing: the line is harmless', 'DO NOTHING: keep it as it is now', 'Do nothing. The target is generated nightly.', '  Do nothing - the link is harmless', '[do-nothing] Нічого не змінювати: рядок безпечний', '[DO-NOTHING] Nichts tun, die Zeile ist harmlos']) {
+    assert.deepEqual(validateReport(withFinding({ alternatives: ['Delete the line and the link.', alt] })), [], alt);
   }
   assert.ok(!DO_NOTHING.test('Нічого не змінювати'));
+  assert.ok(!DO_NOTHING.test('do nothingness is not a decision'));
+  has(validateReport(withFinding({ alternatives: ['Delete the line and the link.', 'Do nothingness, a long enough text'] })), /needs a "do nothing" entry/);
+});
+
+test('content-free fields are errors in any language: "n/a", "see above", "-"', () => {
+  for (const key of ['evidence', 'conclusion', 'proposal', 'effect']) {
+    for (const text of ['n/a', 'see above', '-', 'Немає даних', '   see   above   ']) {
+      has(validateReport(withFinding({ [key]: text })), new RegExp(`^findings\\[0\\]\\.${key} must have at least 15 characters other than whitespace$`));
+    }
+  }
+  // 14 characters other than whitespace fail, 15 pass; whitespace does not count; code points, not UTF-16 units
+  has(validateReport(withFinding({ proposal: 'a b c d e f g h i j k l m n' })), /proposal must have at least 15/);
+  assert.deepEqual(validateReport(withFinding({ proposal: 'a b c d e f g h i j k l m n o' })), []);
+  assert.deepEqual(validateReport(withFinding({ proposal: '😀 '.repeat(15) })), []);
+});
+
+test('every alternative gives a reason; a bare "do nothing" is not one', () => {
+  const rule = /^findings\[0\]\.alternatives\[1\] must give a reason/;
+  has(validateReport(withFinding({ alternatives: ['Delete the line and the link.', 'do nothing'] })), rule);
+  has(validateReport(withFinding({ alternatives: ['Delete the line and the link.', 'Do nothing: fine'] })), rule);
+  has(validateReport(withFinding({ alternatives: ['Delete the line and the link.', '[do-nothing]'] })), rule);
+  has(validateReport(withFinding({ alternatives: ['Delete the line and the link.', '[do-nothing] Нічого'] })), rule);
+  has(validateReport(withFinding({ alternatives: ['Delete it.', 'Do nothing: the line is harmless.'] })), /^findings\[0\]\.alternatives\[0\] must give a reason/);
+  assert.deepEqual(validateReport(withFinding({ alternatives: ['do nothing: the file is generated and rewritten nightly'] })), []);
+});
+
+test('the evidence names the finding\'s file path or its file name', () => {
+  const rule = /^findings\[0\]\.evidence must contain the finding's file path or its file name$/;
+  has(validateReport(withFinding({ file: 'docs/guide/setup.md', evidence: 'The pointer leads to a file that does not exist.' })), rule);
+  assert.deepEqual(validateReport(withFinding({ file: 'docs/guide/setup.md', evidence: 'docs/guide/setup.md:4 points to a missing file.' })), []);
+  assert.deepEqual(validateReport(withFinding({ file: 'docs/guide/setup.md', evidence: 'Line 4 of setup.md points to a missing file.' })), []);
+  assert.deepEqual(validateReport(withFinding({ file: null, line: null, evidence: 'The repository keeps four decision records and no index.' })), []);
+});
+
+test('a report in Ukrainian with the [do-nothing] marker is valid', () => {
+  const uk = report({
+    language: 'uk',
+    findings: [finding({
+      title: 'Посилання веде в нікуди',
+      evidence: 'CLAUDE.md:4 посилається на docs/gone.md, якого немає в репозиторії.',
+      conclusion: 'Агент на кожному старті читає мертве посилання і марно витрачає контекст.',
+      proposal: 'Виправити шлях або видалити рядок із CLAUDE.md.',
+      effect: 'Приблизно на 20 токенів менше за сесію, жодного мертвого посилання.',
+      alternatives: ['Видалити рядок і посилання на документ.', '[do-nothing] Нічого не змінювати: посилання не шкодить роботі.'],
+    })],
+    goodPractices: [{ title: 'Короткий стартовий файл', evidence: 'CLAUDE.md має 80 рядків.' }],
+    plan: [{ order: 1, findingIds: ['PB007'], summary: 'Спершу виправити мертве посилання.' }],
+    notVerified: ['Судження моделі не звіряли з історією сесій.'],
+  });
+  assert.deepEqual(validateReport(uk), []);
 });
 
 test('empty evidence, conclusion, proposal, effect and title are errors', () => {
@@ -129,7 +181,7 @@ test('a deterministic finding needs its fingerprint; a model-judged one may have
 });
 
 test('plan ids must be known and belong to a finding of the report', () => {
-  has(validateReport(report({ plan: [{ order: 1, findingIds: ['PB999'], summary: 'x' }] })), /plan\[0\]\.findingIds\[0\] PB999 is not a known finding id/);
+  has(validateReport(report({ plan: [{ order: 1, findingIds: ['PB999'], summary: 'x' }] })), /^plan\[0\]\.findingIds\[0\] is not a known finding id$/);
   has(validateReport(report({ plan: [{ order: 1, findingIds: ['PB003'], summary: 'x' }] })), /plan\[0\]\.findingIds\[0\] PB003 is not a finding of this report/);
   has(validateReport(report({ plan: [{ order: 1, findingIds: [], summary: 'x' }] })), /plan\[0\]\.findingIds must be a non-empty list/);
   has(validateReport(report({ plan: [{ order: 0, findingIds: ['PB007'], summary: '' }] })), /plan\[0\]\.order/);
@@ -168,7 +220,7 @@ test('with the scan, a scan finding absent from the report is a coverage error n
   const dropped = result.findings[0];
   const partial = { ...full, findings: full.findings.slice(1), plan: [{ order: 1, findingIds: [full.findings[1].id], summary: 'x' }] };
   const errors = validateReport(partial, result);
-  assert.deepEqual(errors, [`missing scan finding ${dropped.id} ${dropped.file}`]);
+  assert.deepEqual(errors, [`missing scan finding ${dropped.id} ${dropped.file} (fingerprint ${dropped.fingerprint})`]);
   assert.deepEqual(validateReport(partial), [], 'without the scan there is no coverage check');
 });
 
@@ -181,11 +233,39 @@ test('a finding with a "keep" verdict covers its scan finding; model-judged find
 
 test('a scan finding without a file is reported with a dash; a malformed scan is an error', () => {
   const noFile = { findings: [{ id: 'PB012', file: null, fingerprint: '0123456789ab' }] };
-  assert.deepEqual(validateReport(report(), noFile), ['missing scan finding PB012 -']);
+  assert.deepEqual(validateReport(report({ findings: [], plan: [] }), noFile), ['missing scan finding PB012 - (fingerprint 0123456789ab)']);
   assert.deepEqual(validateReport(report(), {}), ['the scan has no findings list']);
   assert.equal(isScanResult({ findings: [] }), true);
   assert.equal(isScanResult({}), false);
   assert.equal(isScanResult(null), false);
+});
+
+test('with the scan, a deterministic finding whose fingerprint is not in the scan is made up', () => {
+  const result = scan(brokenRepo(), { home: HOME });
+  const full = coveringReport(result);
+  const made = { ...full, findings: [...full.findings, finding({ id: 'PB007', fingerprint: 'ffffffffffff' })] };
+  assert.deepEqual(validateReport(made, result), [`findings[${full.findings.length}] PB007 has a fingerprint that is not in the scan`]);
+  assert.deepEqual(validateReport(made), [], 'without the scan the report is judged on its own');
+  const judged = { ...full, findings: [...full.findings, finding({ id: 'PB104', fingerprint: 'ffffffffffff' })] };
+  assert.deepEqual(validateReport(judged, result), [], 'a model-judged finding may be unknown to the scan');
+});
+
+test('with the scan, a scan fingerprint under another id is a mismatch and does not cover the scan finding', () => {
+  const result = scan(brokenRepo(), { home: HOME });
+  const full = coveringReport(result);
+  const other = result.findings[0].id === 'PB003' ? 'PB004' : 'PB003';
+  const swapped = { ...full, findings: [{ ...full.findings[0], id: other }, ...full.findings.slice(1)], plan: [{ order: 1, findingIds: [other], summary: 'x' }] };
+  const errors = validateReport(swapped, result);
+  assert.deepEqual(errors, [
+    `findings[0] ${other} carries the fingerprint of scan finding ${result.findings[0].id}`,
+    `missing scan finding ${result.findings[0].id} ${result.findings[0].file} (fingerprint ${result.findings[0].fingerprint})`,
+  ]);
+});
+
+test('two findings with one fingerprint are an error', () => {
+  const f = finding();
+  has(validateReport(report({ findings: [f, { ...f }] })), /^findings\[1\]\.fingerprint repeats findings\[0\]/);
+  assert.deepEqual(validateReport(report({ findings: [finding({ id: 'PB104', fingerprint: null }), finding({ id: 'PB105', fingerprint: null })], plan: [] })), []);
 });
 
 // --- schema -------------------------------------------------------------------------------------------
@@ -201,7 +281,11 @@ test('the schema file agrees with the validator', () => {
   assert.match(schema.description, /do nothing/);
   assert.match(schema.description, /\[do-nothing\]/);
   const pattern = new RegExp(schema.$defs.finding.properties.alternatives.contains.pattern);
-  for (const alt of ['do nothing', 'Do Nothing', '[do-nothing] x', 'delete it', 'nothing', '[do nothing]']) assert.equal(pattern.test(alt), DO_NOTHING.test(alt), alt);
+  for (const alt of ['do nothing', 'Do Nothing', '[do-nothing] x', 'delete it', 'nothing', '[do nothing]', 'do nothingness', 'Do nothing: ok']) assert.equal(pattern.test(alt), DO_NOTHING.test(alt), alt);
+  const floor = new RegExp(schema.$defs.substance.pattern);
+  for (const text of ['n/a', 'see above', 'a b c d e f g h i j k l m n', 'a b c d e f g h i j k l m n o', 'Не застосовується до цього']) assert.equal(floor.test(text), [...text.replace(/\s/gu, '')].length >= MIN_SUBSTANCE, text);
+  for (const key of ['evidence', 'conclusion', 'proposal', 'effect']) assert.equal(schema.$defs.finding.properties[key].$ref, '#/$defs/substance', key);
+  assert.equal(schema.$defs.finding.properties.file.minLength, 1);
 });
 
 // --- validate-report ----------------------------------------------------------------------------------
@@ -222,12 +306,12 @@ test('validate-report: a valid report exits 0', () => {
 
 test('validate-report: errors go to stdout one per line and exit 1', () => {
   const dir = tempDir('agent-setup-report-');
-  const bad = report({ findings: [finding({ id: 'PB999', evidence: '', alternatives: ['Delete it.'] })] });
+  const bad = report({ findings: [finding({ id: 'PB999', evidence: '', alternatives: ['Delete the line and the link.'] })] });
   const r = cli(['validate-report', write(dir, 'report.json', bad)]);
   assert.equal(r.status, 1);
   const lines = r.stdout.trimEnd().split('\n');
   assert.equal(lines.length, 3 + 1, r.stdout); // id, evidence, alternatives, plan id PB007 not in the report
-  assert.ok(lines.some((l) => /findings\[0\]\.id PB999/.test(l)));
+  assert.ok(lines.some((l) => /^findings\[0\]\.id is not a known finding id$/.test(l)));
   assert.ok(lines.some((l) => /findings\[0\]\.evidence must not be empty/.test(l)));
   assert.ok(lines.some((l) => /do nothing/.test(l)));
 });
@@ -246,7 +330,7 @@ test('validate-report --scan: coverage through the command line', () => {
   const partial = write(dir, 'partial.json', { ...full, findings: full.findings.slice(1), plan: [{ order: 1, findingIds: [full.findings[1].id], summary: 'x' }] });
   const miss = cli(['validate-report', partial, '--scan', scanFile]);
   assert.equal(miss.status, 1);
-  assert.equal(miss.stdout, `missing scan finding ${result.findings[0].id} ${result.findings[0].file}\n`);
+  assert.equal(miss.stdout, `missing scan finding ${result.findings[0].id} ${result.findings[0].file} (fingerprint ${result.findings[0].fingerprint})\n`);
 });
 
 test('validate-report: a missing file, invalid JSON or a wrong scan file exit 2 and quote no file content', () => {
@@ -266,6 +350,11 @@ test('validate-report: a missing file, invalid JSON or a wrong scan file exit 2 
   const noScan = cli(['validate-report', good, '--scan', join(dir, 'gone-scan.json')]);
   assert.equal(noScan.status, 2);
   assert.match(noScan.stderr, /cannot read the scan file/);
+  const big = join(dir, 'big.json');
+  writeFileSync(big, ' '.repeat(4 * 1024 * 1024 + 1));
+  const tooBig = cli(['validate-report', big]);
+  assert.equal(tooBig.status, 2);
+  assert.match(tooBig.stderr, /is larger than 4 MiB/);
   const dirArg = cli(['validate-report', dir]);
   assert.equal(dirArg.status, 2);
   assert.match(dirArg.stderr, /is a directory/);

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/MaxKarasha/agent-setup/schema/report.schema.json",
   "title": "agent-setup audit report",
-  "description": "The audit report `.agent-setup/report.json`, written by the `audit` skill and checked by `agent-setup validate-report <report.json> [--scan <scan.json>]`. The prose fields are free text in the report's language; the enums and keys are fixed. Every finding carries evidence, a conclusion, a proposal, its effect, a cost (S under an hour, M a few hours to a day, L more than a day; the model may judge it differently from the catalog), alternatives and a confidence. The alternatives must include \"do nothing\": an entry that starts with `do nothing` (any case) or, in a report in another language, with the marker `[do-nothing]`. Findings PB0xx come from the scan and carry its fingerprint; model-judged PB1xx findings may have `fingerprint: null`. Given the scan, every scan finding fingerprint must appear in `findings[].fingerprint` (the JSON Schema cannot express that cross-check; the validator does). Numbers carry a label: estimated, calibrated or measured.",
+  "description": "The audit report `.agent-setup/report.json`, written by the `audit` skill and checked by `agent-setup validate-report <report.json> [--scan <scan.json>]`. The prose fields are free text in the report's language; the enums and keys are fixed. Every finding carries evidence (naming its file), a conclusion, a proposal and its effect, each with at least 15 characters other than whitespace in any language, a cost (S under an hour, M a few hours to a day, L more than a day; the model may judge it differently from the catalog), alternatives and a confidence. Each alternative gives a reason (the same floor, counted after \"do nothing\" or its marker). The alternatives must include \"do nothing\": an entry that starts with `do nothing` (any case) or, in a report in another language, with the marker `[do-nothing]`. Findings PB0xx come from the scan and carry its fingerprint (with --scan, one that exists in the scan, under the same id; no fingerprint appears twice); model-judged PB1xx findings may have `fingerprint: null`. Given the scan, every scan finding fingerprint must appear in `findings[].fingerprint` (the JSON Schema cannot express that cross-check; the validator does). Numbers carry a label: estimated, calibrated or measured.",
   "type": "object",
   "required": [
     "schemaVersion",
@@ -329,7 +329,9 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "minLength": 1,
+          "pattern": "\\S"
         },
         "line": {
           "type": [
@@ -344,24 +346,17 @@
           "pattern": "\\S"
         },
         "evidence": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "\\S"
+          "$ref": "#/$defs/substance",
+          "description": "Names the finding's file path or its file name (the validator checks that)."
         },
         "conclusion": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "\\S"
+          "$ref": "#/$defs/substance"
         },
         "proposal": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "\\S"
+          "$ref": "#/$defs/substance"
         },
         "effect": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "\\S"
+          "$ref": "#/$defs/substance"
         },
         "cost": {
           "enum": [
@@ -373,15 +368,13 @@
         "alternatives": {
           "type": "array",
           "items": {
-            "type": "string",
-            "minLength": 1,
-            "pattern": "\\S"
+            "$ref": "#/$defs/substance"
           },
           "contains": {
             "type": "string",
-            "pattern": "^\\s*([Dd][Oo] [Nn][Oo][Tt][Hh][Ii][Nn][Gg]|\\[do-nothing\\])"
+            "pattern": "^\\s*([Dd][Oo] [Nn][Oo][Tt][Hh][Ii][Nn][Gg]\\b|\\[do-nothing\\])"
           },
-          "description": "Includes an entry that starts with \"do nothing\" (any case) or the marker [do-nothing]."
+          "description": "Each entry gives a reason (at least 15 characters other than whitespace; for \"do nothing\" the validator counts those after the words or the marker). Includes an entry that starts with \"do nothing\" (any case, whole word) or the marker [do-nothing]."
         },
         "confidence": {
           "enum": [
@@ -426,6 +419,11 @@
           }
         }
       }
+    },
+    "substance": {
+      "type": "string",
+      "pattern": "^(?:\\s*\\S){15}",
+      "description": "At least 15 characters other than whitespace: a reason, not \"n/a\" or \"see above\"."
     }
   }
 }

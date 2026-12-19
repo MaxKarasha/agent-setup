@@ -20,7 +20,7 @@ function summaryLines(r) {
   if (r.levelFailure) out.push(r.levelFailure.message);
   if (r.baseline) {
     const note = [`${r.baseline.file}: ${plural(r.baseline.entries, 'entry', 'entries')}${r.baseline.written ? ', written' : ''}`];
-    if (r.pruned > 0) note.push(`${plural(r.pruned, 'stale entry', 'stale entries')} removed`);
+    if (r.pruned > 0) note.push(`${plural(r.pruned, 'entry', 'entries')} removed (stale or switched off)`);
     out.push(`Baseline ${note.join(', ')}.`);
   }
   if (r.stale > 0) out.push(`${plural(r.stale, 'baseline entry', 'baseline entries')} no longer ${r.stale === 1 ? 'matches' : 'match'} a finding: run again with --prune to remove ${r.stale === 1 ? 'it' : 'them'}.`);

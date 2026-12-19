@@ -372,7 +372,7 @@ test('text output points to --prune when a baselined finding is gone', () => {
   assert.equal(r.stale, 1);
   assert.equal(r.exitCode, 0);
   assert.match(formatText(r), /1 baseline entry no longer matches a finding: run again with --prune/);
-  assert.match(formatText(run(root, { prune: true })), /1 stale entry removed/);
+  assert.match(formatText(run(root, { prune: true })), /1 entry removed \(stale or switched off\)/);
 });
 
 test('text output warns when the directory is not a git work tree', () => {
