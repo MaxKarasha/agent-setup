@@ -16,9 +16,12 @@ installed plugin.
      `.agent-setup/measure.json` and copies the hook script to `.agent-setup/measure-log.mjs`. Nothing else in the
      repository changes.
    - Tell the user to add `.agent-setup/` to `.gitignore`. Do not edit it.
-   - Tell the user to start Claude Code from the repository root: project hooks are not inherited by sessions started
-     in a subdirectory (measured, `docs/research/2026-12-19-loading-facts.md`, caveat 1). A session that is already
-     open does not log. Run `stop` before uninstalling the plugin.
+   - The hook sits in `.claude/settings.local.json`, which the settings docs say Claude Code reads from the
+     repository root in a git repository, even for sessions started in a subdirectory, and reloads when it changes
+     (https://code.claude.com/docs/en/settings). Neither is measured here; a root hook in the shared
+     `.claude/settings.json` did not run for a subdirectory session (`docs/research/2026-12-19-loading-facts.md`,
+     caveat 1). Outside a git repository, tell the user to start sessions in the directory where `start` ran. Run
+     `stop` before uninstalling the plugin.
 4. `stop`:
    - Run `measure stop`. It removes exactly the hook `start` added and prints the summary.
    - Read `.agent-setup/loads.jsonl`. List the always-on files (`session_start`) that no logged `trigger_file_path` or
@@ -30,4 +33,4 @@ installed plugin.
      confidence. Change nothing until the user picks an item, and back up a file before editing it.
 5. For a ratio between the estimate and the real token count, run `calibrate`. It sends the text of the instruction
    files (secrets redacted) to the Anthropic API, so say so first, and it needs `ANTHROPIC_API_KEY` in the
-   environment. Never print or store the key.
+   environment.

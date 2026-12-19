@@ -52,7 +52,7 @@ test('a bloated repository fails on its enforced findings and lists the rest as 
   assert.equal(r.exitCode, 1);
   assert.ok(ids(r.errors).includes('PB003'));
   assert.ok(ids(r.errors).every((id) => DEFAULT_ENFORCE.includes(id)));
-  assert.ok(ids(r.warnings).includes('PB004'));
+  assert.ok(ids(r.warnings).includes('PB009'));
   assert.ok(ids(r.warnings).every((id) => !DEFAULT_ENFORCE.includes(id)));
   assert.equal(r.baselined, 0);
   assert.equal(r.pruned, 0);
@@ -161,13 +161,13 @@ test('without a baseline file nothing is baselined', () => {
 
 test('config.checks moves a finding between errors and warnings, or drops it', () => {
   const root = materializeBloated();
-  writeFileSync(join(root, '.agent-setup.json'), JSON.stringify({ checks: { PB003: 'warn', PB004: 'enforce', PB010: 'off' } }));
+  writeFileSync(join(root, '.agent-setup.json'), JSON.stringify({ checks: { PB003: 'warn', PB009: 'enforce', PB010: 'off' } }));
   const r = run(root);
   assert.ok(!ids(r.errors).includes('PB003'));
   assert.ok(ids(r.warnings).includes('PB003'));
-  assert.ok(ids(r.errors).includes('PB004'));
+  assert.ok(ids(r.errors).includes('PB009'));
   assert.ok(![...r.errors, ...r.warnings].some((f) => f.id === 'PB010'));
-  assert.equal(r.exitCode, 1); // PB004 and PB007 still enforce
+  assert.equal(r.exitCode, 1); // PB009 is enforced now
 });
 
 test('a warn-only configuration passes', () => {
@@ -252,7 +252,7 @@ test('github output: one workflow command per finding, errors and warnings apart
   const r = run(materializeBloated());
   const out = formatGithub(r);
   assert.match(out, /^::error file=web\/CLAUDE\.md,line=\d+::PB003 /m);
-  assert.match(out, /^::warning file=api\/CLAUDE\.md,line=\d+::PB004 /m);
+  assert.match(out, /^::warning file=\.claude\/rules\/style\.md,line=\d+::PB009 /m);
   assert.equal(out.split('\n').filter((l) => l.startsWith('::error ')).length, r.errors.length);
   assert.equal(out.split('\n').filter((l) => l.startsWith('::warning ')).length, r.warnings.length);
 });
@@ -361,7 +361,7 @@ test('text output names the findings, the counts and the way to adopt a baseline
   const r = run(materializeBloated());
   const out = formatText(r);
   assert.match(out, /error\s+PB003\s+critical\s+web\/CLAUDE\.md:\d+/);
-  assert.match(out, /warning\s+PB004/);
+  assert.match(out, /warning\s+PB009/);
   assert.match(out, new RegExp(`${r.errors.length} errors?`));
   assert.match(out, /--update-baseline/);
   assert.match(out, /level/i);

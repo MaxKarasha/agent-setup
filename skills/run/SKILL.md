@@ -19,7 +19,7 @@ two directories above this skill's folder.
    - Code and instructions: read `../audit/SKILL.md` (next to this skill's folder) and follow it from step 1; the
      paths in it (`references/…`) are relative to the audit skill's folder.
    - Code, no instructions, or empty: say that `generate` (draft a setup from the code) arrives in v0.2 and
-     `bootstrap` (a skeleton for a new repository) in v0.3, and offer what works now:
+     `bootstrap` (a skeleton for a new repository) in v0.3 (the README's planned releases), and offer what works now:
      - the audit of what exists (settings, hooks, skills and the personal layer still load into every session);
      - `/agent-setup:measure`, to log what real sessions load;
      - `npx agent-setup` in a terminal, for the one-page executive report: no model, nothing leaves the machine; it

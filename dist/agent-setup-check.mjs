@@ -2572,9 +2572,9 @@ var CATALOG = Object.freeze([
     "PB004",
     "late-safety-rule",
     "low",
-    'A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of a long lazily loaded file (nested `CLAUDE.md`, its imports, a path rule). The tail is what the size cap cuts first if the file grows; position itself has no measured effect on adherence (a study of 1,650 Claude Code sessions found none).',
-    "Move guardrails to the top of the file or into the root `CLAUDE.md`; better still, enforce them with `permissions.deny` or a hook.",
-    "A lazily loaded file over 200 lines has a safety keyword after 70% of its lines and the line still reaches the model. Startup files are not checked: they are never cut.",
+    'A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of a long lazily loaded file (nested `CLAUDE.md`, its imports, a path rule) that is already past half of the size cap. That tail is what the cap cuts first if the file grows. Position itself has no measured effect on adherence (a study of 1,650 Claude Code sessions found none).',
+    "Keep guardrails out of the tail: split the file, or move them to the root `CLAUDE.md`.",
+    "A lazily loaded file over 200 lines and at least half of the configured window's truncation limit (75,000 of 150,000 chars by default) has a safety keyword after 70% of its lines, and the line still reaches the model. Startup files are not checked: they were delivered whole up to 45,000 chars (larger not tested).",
     "The keyword is part of an example or a quoted message, not a rule."
   ),
   det(
@@ -2736,7 +2736,7 @@ var CATALOG = Object.freeze([
     "low",
     "The repository has a linter or formatter but no hook runs it when the agent edits, so style rules rely on prose.",
     "Add a PostToolUse hook on Edit|Write that runs the formatter or linter on the changed file.",
-    "Instruction files and a lint/format tool configuration exist, and a start directory's own shared settings have no PreToolUse or PostToolUse hook (hooks are not inherited from the root). One finding lists every such start directory.",
+    "Instruction files and a lint/format tool configuration exist, and a start directory's own shared settings have no PreToolUse or PostToolUse hook (the settings docs say the shared file is read from the start directory; measured here for an `InstructionsLoaded` hook only). One finding lists every such start directory.",
     "CI or a pre-commit hook already gives the agent the same feedback within the session."
   ),
   det(
@@ -2842,7 +2842,7 @@ var CATALOG = Object.freeze([
     "PB108",
     "blind-reference",
     "low",
-    "A pointer names a file but not when to read it, so the agent reads it always or never.",
+    "A pointer names a file but not when to read it, so nothing in the pointer tells the agent which work needs it.",
     'Add the trigger: "When <kind of work> → <file> §section".',
     'A pointer line in a startup file without a trigger word or a "When to read" column.',
     "The pointer is a citation inside a rule that already states its scope."
@@ -2879,7 +2879,7 @@ var CATALOG = Object.freeze([
     "rule-violated-in-sessions",
     "high",
     "Session history shows the agent acting against a rule.",
-    "Classify the cause (absence, dilution, defiance) and fix accordingly: make the rule reachable, slim the surroundings, or enforce it with a hook or permission.",
+    "Classify the cause (absence, conflict, defiance) and fix accordingly: make the rule reachable, resolve the contradiction (another instruction, or a legacy marker against the dominant code pattern), or enforce it with a hook or permission.",
     "Session events that contradict a rule in the instruction files.",
     "The rule was changed after those sessions."
   )
@@ -2931,6 +2931,7 @@ var plural = (n, one, many = `${one}s`) => `${fmt(n)} ${n === 1 ? one : many}`;
 import { posix as posix4 } from "node:path";
 var BIG_IMPORT_TOKENS = 1e3;
 var LATE_SHARE = 0.7;
+var NEAR_CAP_SHARE = 0.5;
 function importSite(root, importer, path) {
   const disk = readText(root, importer);
   if (disk === null) return { line: null, target: path };
@@ -3092,9 +3093,12 @@ function bloatFindings(core, cuts) {
 function lateSafetyFindings(core, cuts) {
   const out = [];
   const win = configuredWindow(core.config);
+  const limit = win === "200K" ? core.config.truncationLimit200k : core.config.truncationLimit;
   const loaded2 = new Set(core.startDirs.flatMap((d) => [...d.lazy.flatMap((a) => a.files.map((f) => f.path)), ...d.pathRules.filter((r) => !r.parseError).map((r) => r.path)]));
   for (const [path, { text: text2 }] of core.texts) {
     if (!loaded2.has(path)) continue;
+    const chars = charCount(text2);
+    if (chars < limit * NEAR_CAP_SHARE) continue;
     const total = text2.replace(/\n$/, "").split("\n").length;
     if (total <= core.config.claudeMdLineWarn) continue;
     const from = Math.ceil(total * LATE_SHARE);
@@ -3109,7 +3113,7 @@ function lateSafetyFindings(core, cuts) {
       key: "late-safety",
       file: path,
       line: late[0].line,
-      message: `${path} has ${plural(late.length, "safety rule line")} in its last 30% (after line ${fmt(from)} of ${fmt(total)}).`,
+      message: `${path} has ${plural(late.length, "safety rule line")} in its last 30% (after line ${fmt(from)} of ${fmt(total)}), and at ${fmt(chars)} chars it is past half of the ${fmt(limit)}-char cap that would cut that tail first.`,
       evidence: `${path}:${late[0].line}: ${quote(late[0].text)}`,
       confidence: "medium"
     }));
@@ -3560,7 +3564,7 @@ function editTimeFindings(core) {
   const file = [claudeMd(lacking[0]), "CLAUDE.md"].find((f) => core.files.all.has(f)) ?? (tool.startsWith("package.json") ? "package.json" : tool);
   const rootHasHook = hasEditHook("");
   const where2 = sessionsInAll(lacking);
-  const inherited = rootHasHook ? ` The root's edit hook does not run there: Claude Code reads hooks from the start directory's own .claude/settings.json only.` : "";
+  const inherited = rootHasHook ? ` The root's edit hook may not run there: the settings docs say the shared .claude/settings.json is read from the start directory (measured for an InstructionsLoaded hook only).` : "";
   return [
     finding("PB022", {
       file,

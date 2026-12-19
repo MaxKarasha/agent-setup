@@ -296,7 +296,7 @@ test('PB022 is one finding per repository naming every start directory without a
   const pb022 = byId(run(root), 'PB022');
   assert.equal(pb022.length, 1);
   assert.equal(pb022[0].file, 'api/CLAUDE.md');
-  assert.match(pb022[0].message, /sessions started in api and in web have no .*root's edit hook does not run there/);
+  assert.match(pb022[0].message, /sessions started in api and in web have no .*root's edit hook may not run there/);
   const both = byId(run(makeRepo({ 'CLAUDE.md': '# Root\n', '.prettierrc': '{}', 'web/CLAUDE.md': '# Web\n' })), 'PB022');
   assert.match(both[0].message, /sessions started at the repository root and in web have no/);
   assert.match(pb022[0].evidence, /api\/\.claude\/settings\.json: absent; web\/\.claude\/settings\.json: absent/);
@@ -561,8 +561,9 @@ test('CLI: an invalid .agent-setup.json is reported with its reason and exit cod
   }
 });
 
-test('PB004: a late safety rule is low in a lazily loaded file and not reported in a startup file', () => {
-  const long = (tail) => `# Notes\n\n${Array.from({ length: 300 }, (_, i) => `- Note ${i}: keep the build green.`).join('\n')}\n${tail}\n`;
+test('PB004: a late safety rule is low in a lazily loaded file near the cap and not reported in a startup file', () => {
+  // 1,500 lines of 54 chars ≈ 81,000 chars: over half of the default 150,000-char cap.
+  const long = (tail, n = 1500) => `# Notes\n\n${Array.from({ length: n }, (_, i) => `- Note ${String(i).padStart(4, '0')}: keep the build green and the logs quiet.`).join('\n')}\n${tail}\n`;
   const late = '- Never run `terraform apply` against prod.';
   const startup = run(makeRepo({ 'CLAUDE.md': long(late), 'src/a.js': 'x\n' }));
   assert.equal(byId(startup, 'PB004').length, 0);
@@ -573,4 +574,16 @@ test('PB004: a late safety rule is low in a lazily loaded file and not reported 
   assert.equal(found[0].severity, 'low');
   const rule = run(makeRepo({ 'CLAUDE.md': '# X\n', '.claude/rules/infra.md': `---\npaths:\n  - "infra/**"\n---\n${long(late)}`, 'infra/main.tf': 'x\n' }));
   assert.equal(byId(rule, 'PB004').length, 1);
+});
+
+test('PB004: a lazy file far from the cap is not reported', () => {
+  const short = `# Notes\n\n${Array.from({ length: 300 }, (_, i) => `- Note ${i}: keep the build green.`).join('\n')}\n- Never run \`terraform apply\` against prod.\n`;
+  assert.equal(byId(run(makeRepo({ 'CLAUDE.md': '# X\n', 'api/CLAUDE.md': short, 'api/a.js': 'x\n' })), 'PB004').length, 0);
+});
+
+test('PB004: a rule whose frontmatter does not parse loads at start, so it is not reported', () => {
+  const body = `${Array.from({ length: 1300 }, (_, i) => `- Note ${String(i).padStart(4, '0')}: keep the build green and the logs quiet.`).join('\n')}\n- Never run \`terraform apply\` against prod.\n`;
+  const r = run(makeRepo({ 'CLAUDE.md': '# X\n', '.claude/rules/infra.md': `---\npaths: [unclosed\n---\n${body}`, 'infra/main.tf': 'x\n' }));
+  assert.equal(byId(r, 'PB010').length, 1);
+  assert.equal(byId(r, 'PB004').length, 0);
 });

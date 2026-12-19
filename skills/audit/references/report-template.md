@@ -41,9 +41,9 @@ alternative starts with `[do-nothing]`):
 {
   "id": "PB003", "severity": "critical", "file": "web/CLAUDE.md", "line": 3101, "fingerprint": "544b37904bd3",
   "title": "Git rule past the truncation cut",
-  "evidence": "web/CLAUDE.md is 160,000 chars; on 1M-window models only about the first 150,000 chars arrive, cut at a line boundary; line 3101 \"Never run git commit without asking first.\" is past the cut (scan, estimated)",
+  "evidence": "web/CLAUDE.md is 160,000 chars; on 1M-window models only about the first 150,000 chars arrive, cut at a line boundary; line 3101 \"Never run git commit without asking first.\" is past the cut (scan; character counts are measured)",
   "conclusion": "…", "proposal": "…", "effect": "…",
-  "cost": "M", "confidence": "high", "label": "estimated", "verdict": "proposed",
+  "cost": "M", "confidence": "high", "label": "measured", "verdict": "proposed",
   "alternatives": ["do nothing: …the reason…", "…"]
 }
 ```

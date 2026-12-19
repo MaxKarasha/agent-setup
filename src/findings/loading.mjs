@@ -7,11 +7,14 @@ import { parseFrontmatter } from '../frontmatter.mjs';
 import { extractImports, stripHtmlCommentsMapped, truncation } from '../loadmodel.mjs';
 import { proseLinesOf } from '../pointers.mjs';
 import { isMixedConcern } from '../globs.mjs';
+import { charCount } from '../tokens.mjs';
 import { dirOf, joinPath, showDir } from '../paths.mjs';
 import { ARCHIVE_DIR, PROSE_EXT, finding, fmt, lineAt, lineOf, plural, quote } from './common.mjs';
 
 const BIG_IMPORT_TOKENS = 1000;
 const LATE_SHARE = 0.7;
+/** PB004 looks only at lazy files at least this share of the configured window's truncation limit. */
+const NEAR_CAP_SHARE = 0.5;
 
 
 /** Line and written target of the `@import` in `importer` that resolves to `path`. */
@@ -193,11 +196,15 @@ function bloatFindings(core, cuts) {
 function lateSafetyFindings(core, cuts) {
   const out = [];
   const win = configuredWindow(core.config);
-  // Only lazily loaded files (nested `CLAUDE.md`, their imports, path rules): their tail is what a size cap cuts first.
-  // Startup files are never cut, and position itself has no measured effect on adherence, so they are not checked.
+  // Only lazily loaded files (nested `CLAUDE.md`, their imports, path rules) near the cap: their tail is what the size
+  // cap cuts first if they grow. Startup files were delivered whole up to 45,000 chars (larger not tested), and
+  // position itself has no measured effect on adherence, so startup files are not checked.
+  const limit = win === '200K' ? core.config.truncationLimit200k : core.config.truncationLimit;
   const loaded = new Set(core.startDirs.flatMap((d) => [...d.lazy.flatMap((a) => a.files.map((f) => f.path)), ...d.pathRules.filter((r) => !r.parseError).map((r) => r.path)]));
   for (const [path, { text }] of core.texts) {
     if (!loaded.has(path)) continue;
+    const chars = charCount(text);
+    if (chars < limit * NEAR_CAP_SHARE) continue;
     const total = text.replace(/\n$/, '').split('\n').length;
     if (total <= core.config.claudeMdLineWarn) continue;
     const from = Math.ceil(total * LATE_SHARE);
@@ -212,7 +219,7 @@ function lateSafetyFindings(core, cuts) {
       key: 'late-safety',
       file: path,
       line: late[0].line,
-      message: `${path} has ${plural(late.length, 'safety rule line')} in its last 30% (after line ${fmt(from)} of ${fmt(total)}).`,
+      message: `${path} has ${plural(late.length, 'safety rule line')} in its last 30% (after line ${fmt(from)} of ${fmt(total)}), and at ${fmt(chars)} chars it is past half of the ${fmt(limit)}-char cap that would cut that tail first.`,
       evidence: `${path}:${late[0].line}: ${quote(late[0].text)}`,
       confidence: 'medium',
     }));

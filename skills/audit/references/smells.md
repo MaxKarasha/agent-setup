@@ -13,7 +13,7 @@ Effort is the estimated cost to apply the usual fix: S under an hour, M a few ho
 | [PB001](#pb001-eager-import) | eager-import | high | S | scanner | An `@import` in a startup file pulls a data file, a large document or history into every session. |
 | [PB002](#pb002-context-bloat) | context-bloat | medium | M | scanner | An instruction file is longer than the documented target: a start file over 200 lines, or a lazily loaded file over 30,000 characters. |
 | [PB003](#pb003-truncation-loss) | truncation-loss | high | M | scanner | A lazily loaded file is longer than the size cap, so the model receives only its start; the rest, rules included, never reaches it. |
-| [PB004](#pb004-late-safety-rule) | late-safety-rule | low | S | scanner | A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of a long lazily loaded file (nested `CLAUDE.md`, its imports, a path rule). The tail is what the size cap cuts first if the file grows; position itself has no measured effect on adherence (a study of 1,650 Claude Code sessions found none). |
+| [PB004](#pb004-late-safety-rule) | late-safety-rule | low | S | scanner | A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of a long lazily loaded file (nested `CLAUDE.md`, its imports, a path rule) that is already past half of the size cap. That tail is what the cap cuts first if the file grows. Position itself has no measured effect on adherence (a study of 1,650 Claude Code sessions found none). |
 | [PB005](#pb005-over-broad-trigger) | over-broad-trigger | high | S | scanner | A pointer tells the agent to read a large document before any edit or task, so it loads for work that never needed it. |
 | [PB006](#pb006-over-loading) | over-loading | medium | S | scanner | A path rule matches far more files than its content concerns, so it loads on most edits in its area. |
 | [PB007](#pb007-broken-pointer) | broken-pointer | medium | S | scanner | An instruction file points to a file that does not exist in the repository. |
@@ -43,7 +43,7 @@ Effort is the estimated cost to apply the usual fix: S under an hour, M a few ho
 | [PB105](#pb105-rule-without-reason) | rule-without-reason | low | S | model | A hard rule gives no reason, so the agent cannot judge edge cases. |
 | [PB106](#pb106-task-only-material-always-on) | task-only-material-always-on | medium | M | model | A section that only some tasks need loads in every session. |
 | [PB107](#pb107-duplication) | duplication | low | S | model | The same instruction appears in several loaded files. |
-| [PB108](#pb108-blind-reference) | blind-reference | low | S | model | A pointer names a file but not when to read it, so the agent reads it always or never. |
+| [PB108](#pb108-blind-reference) | blind-reference | low | S | model | A pointer names a file but not when to read it, so nothing in the pointer tells the agent which work needs it. |
 | [PB109](#pb109-legacy-pattern-unmarked) | legacy-pattern-unmarked | medium | S | model | Code follows an old pattern that new code must not copy, and no instruction says so. |
 | [PB110](#pb110-missing-review-step) | missing-review-step | low | M | model | Judgement rules exist but nothing applies them before commit or merge. |
 | [PB111](#pb111-dead-rule-config-overlap) | dead-rule-config-overlap | low | S | model | A prose rule restates what a formatter or compiler setting already enforces. |
@@ -86,10 +86,10 @@ A lazily loaded file is longer than the size cap, so the model receives only its
 
 Severity low, found by the scanner; effort S (under an hour, estimated).
 
-A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of a long lazily loaded file (nested `CLAUDE.md`, its imports, a path rule). The tail is what the size cap cuts first if the file grows; position itself has no measured effect on adherence (a study of 1,650 Claude Code sessions found none).
+A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of a long lazily loaded file (nested `CLAUDE.md`, its imports, a path rule) that is already past half of the size cap. That tail is what the cap cuts first if the file grows. Position itself has no measured effect on adherence (a study of 1,650 Claude Code sessions found none).
 
-- **Signal:** A lazily loaded file over 200 lines has a safety keyword after 70% of its lines and the line still reaches the model. Startup files are not checked: they are never cut.
-- **Fix:** Move guardrails to the top of the file or into the root `CLAUDE.md`; better still, enforce them with `permissions.deny` or a hook.
+- **Signal:** A lazily loaded file over 200 lines and at least half of the configured window's truncation limit (75,000 of 150,000 chars by default) has a safety keyword after 70% of its lines, and the line still reaches the model. Startup files are not checked: they were delivered whole up to 45,000 chars (larger not tested).
+- **Fix:** Keep guardrails out of the tail: split the file, or move them to the root `CLAUDE.md`.
 - **When not to act:** The keyword is part of an example or a quoted message, not a rule.
 - **Why it matters:** [docs/semantics.md#pb004-late-safety-rule](../../../docs/semantics.md#pb004-late-safety-rule)
 
@@ -286,7 +286,7 @@ Severity low, found by the scanner; effort S (under an hour, estimated).
 
 The repository has a linter or formatter but no hook runs it when the agent edits, so style rules rely on prose.
 
-- **Signal:** Instruction files and a lint/format tool configuration exist, and a start directory's own shared settings have no PreToolUse or PostToolUse hook (hooks are not inherited from the root). One finding lists every such start directory.
+- **Signal:** Instruction files and a lint/format tool configuration exist, and a start directory's own shared settings have no PreToolUse or PostToolUse hook (the settings docs say the shared file is read from the start directory; measured here for an `InstructionsLoaded` hook only). One finding lists every such start directory.
 - **Fix:** Add a PostToolUse hook on Edit|Write that runs the formatter or linter on the changed file.
 - **When not to act:** CI or a pre-commit hook already gives the agent the same feedback within the session.
 - **Why it matters:** [docs/semantics.md#pb022-no-edit-time-checks](../../../docs/semantics.md#pb022-no-edit-time-checks)
@@ -416,7 +416,7 @@ The same instruction appears in several loaded files.
 
 Severity low, judged by the model; effort S (under an hour, estimated).
 
-A pointer names a file but not when to read it, so the agent reads it always or never.
+A pointer names a file but not when to read it, so nothing in the pointer tells the agent which work needs it.
 
 - **Signal:** A pointer line in a startup file without a trigger word or a "When to read" column.
 - **Fix:** Add the trigger: "When <kind of work> → <file> §section".
@@ -463,6 +463,6 @@ Severity high, judged by the model; effort L (more than a day, estimated).
 Session history shows the agent acting against a rule.
 
 - **Signal:** Session events that contradict a rule in the instruction files.
-- **Fix:** Classify the cause (absence, dilution, defiance) and fix accordingly: make the rule reachable, slim the surroundings, or enforce it with a hook or permission.
+- **Fix:** Classify the cause (absence, conflict, defiance) and fix accordingly: make the rule reachable, resolve the contradiction (another instruction, or a legacy marker against the dominant code pattern), or enforce it with a hook or permission.
 - **When not to act:** The rule was changed after those sessions.
 - **Why it matters:** [docs/semantics.md#model-judged-smells](../../../docs/semantics.md#model-judged-smells)

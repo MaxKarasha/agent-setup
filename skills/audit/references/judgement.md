@@ -19,14 +19,14 @@ Each scan finding gets a verdict:
 
 ## Loading consequences
 
-Measured on Claude Code 2.1.353 (`docs/research/2026-12-19-loading-facts.md` in the agent-setup repository) unless
-marked otherwise. These are the consequences authors rarely see; a finding that rests on one names it.
+Measured on Claude Code 2.1.353 with the model `haiku` (`docs/research/2026-12-19-loading-facts.md` in the
+agent-setup repository) unless marked otherwise. These are the consequences authors rarely see; a finding that rests on one names it.
 
 | Fact | Consequence to look for |
 |---|---|
 | Grep and Glob do not trigger path rules or nested `CLAUDE.md` (measured) | Knowledge needed to *find* code (where X lives, naming) behind a path rule or an area file never reaches a session that only searches: Q&A, review, planning. Locating knowledge belongs in T1 (L0 map); path rules carry edit-time knowledge. |
-| A lazy file over the cap is cut at a line boundary: about 150,000 chars on 1M-window models (measured), 40,000 on 200K-window models (Claude Code docs) | Whatever sits past the cut, rules included, never arrives; the scan lists safety lines past the cut. Startup files were delivered whole at 45,000 chars (measured): a big root file is paid in full, not cut (not tested above 45,000 chars). |
-| A session started in a subdirectory does not get three things from the root: `@imports` inside an ancestor `CLAUDE.md`, hooks in the root `.claude/settings.json` (measured for `InstructionsLoaded`), and a root `permissions.deny` (measured for a `Read` rule; Bash and Edit rules untested) | For everyone who starts in a package or service directory, content moved into imports "to keep the root small" is missing, edit-time formatter hooks and SessionStart digests do not run, and deny guardrails do not hold. Compare `explain <area>` with `explain .`. |
+| A lazy file over about 150,000 chars was cut at a line boundary (measured); the docs give 40,000 on 200K windows, 200,000 for Opus 4.6 and Sonnet 4.6 on 1M, 150,000 for later 1M-window models | Whatever sits past the cut, rules included, never arrives; the scan lists safety lines past the cut. Startup files were delivered whole up to 45,000 chars (measured; larger not tested): a big root file is paid in full. |
+| A session started in a subdirectory did not get three things from the root: `@imports` inside an ancestor `CLAUDE.md`, a hook in the root `.claude/settings.json` (measured for `InstructionsLoaded`; the settings docs say the shared file is read from the session's working directory), and a root `permissions.deny` (measured for a `Read` rule; Bash and Edit rules untested) | For everyone who starts in a package or service directory, content moved into imports "to keep the root small" is missing, root hooks may not run, and deny guardrails may not hold. Compare `explain <area>` with `explain .`. |
 | Sessions whose working directory is in a system temp directory load no project `CLAUDE.md`, `CLAUDE.local.md` or rules (measured 2026-12-19; an earlier run on the same version loaded them, so the behaviour can change without a client update) | CI or scripts that clone into `mktemp -d` or `/tmp` and run `claude -p` work without the project's instructions. Look for `claude -p` or a Claude action next to `mktemp`/`/tmp` in CI files and scripts. |
 | `.claude/rules` frontmatter that does not parse makes the rule always-on (Claude Code docs; PB010) | A rule meant for one file type costs every session. |
 | Built-in Explore and Plan subagents start without `CLAUDE.md` (Claude Code docs) | Rules relied on during exploration or planning are absent there; they reach those subagents only through the prompt the main agent writes. |
@@ -35,22 +35,17 @@ marked otherwise. These are the consequences authors rarely see; a finding that 
 
 ## Tiers and triggers
 
-Place each piece of knowledge on the lowest tier that still reaches the agent when the task needs it:
-T1 start (every session: identity, non-goals, L0 map, commands, routing table, guardrails, agent contract) ·
-T2 task (path rule, nested `CLAUDE.md`, routed pointer, skill) · T3 enforced (hooks, permissions, lint, types, tests,
-CI) · T4 review (fresh-context reviewer, diff-scoped) · T5 learn (recurring misses move down the ladder).
+Proposals name tiers: T1 start (every session), T2 task (path or work-type trigger), T3 enforced (hooks,
+permissions, lint, types, tests, CI), T4 review (diff-scoped), T5 learn.
 
 - Path trigger only for single-concern files: `*.scss`, `*.stories.*`, `*.test.*`, `locales/**`,
   `Migrations/**`, `appsettings*.json`, CI files, one directory. Mixed-concern files (`*.vue`, `*.svelte`, `*.tsx`
   with CSS-in-JS, `*.cs` for layer rules) need a work-type trigger: a routed pointer line or a skill ("Changing
   the look: layout, spacing, colour, a `<style>` block → `docs/rules/style.md` §2").
-- A pointer to a large document routes by section ("SCSS → §6, stories → §10"); "read X before any edit" loads X
-  for every task.
-- `@import` only what T1 would hold anyway. Reference material, data files, registries and history are pointers.
-- A routing row has three parts: file, what it is, when to read it. A row without the trigger is a blind reference.
-
-Per-session state (current task, plans, hand-offs) in `CLAUDE.md` or rules is a finding: every session pays for a
-file that every session rewrites.
+- A pointer to a large document routes by section ("SCSS → §6, stories → §10"), and a routing row has three parts:
+  file, what it is, when to read it.
+- A path rule fires deterministically; a routed row depends on the agent matching its trigger, which is not measured.
+  Propose a row only where no single-concern glob fits.
 
 ## Outcomes over layout
 

@@ -23,8 +23,8 @@ Ground rules for every step:
   to add `.agent-setup/` to `.gitignore`.
 - Prose goes in the chosen language; ids, enums and JSON keys stay English. In a non-English report each "do nothing"
   alternative starts with the marker `[do-nothing]`.
-- Privacy: quote at most one line of session evidence, never a transcript. For a credential, name the file and line,
-  tell the user to rotate it, and keep its value out of every output.
+- Privacy: quote at most one line of session evidence, never a transcript. For a credential, name the file and line
+  only.
 
 ## Steps
 
@@ -52,7 +52,7 @@ Ground rules for every step:
    - Confirm or dismiss every scan finding, each with a reason tied to the files you read. Read the smell's entry in
      `references/smells.md` (signal, fix, when not to act) when you confirm or dismiss it.
    - Judge every `candidates` entry into a PB1xx finding or a dismissal.
-   - For each rule that session events act against, classify absence, dilution or defiance with `agent-setup explain`
+   - For each rule that session events act against, classify absence, conflict or defiance with `agent-setup explain`
      on the event's path. Session evidence leads to a hook only for defiance.
    - Read `references/pattern-cards.md`; propose a pattern only when its signal is present here (a prose ban on a
      whole command is the signal for `permissions.deny`, with or without session evidence).

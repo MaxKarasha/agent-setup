@@ -36,8 +36,9 @@ read it, routed by section for large files. Effect: the import's tokens leave ev
 `Bash(…)` deny rules match a command prefix, so they hold only for bans on a whole command or prefix
 (`terraform apply`, `npm publish`, `kubectl delete`). Add `Bash(<prefix>:*)` to `permissions.deny` in the committed
 `.claude/settings.json` (create it with only that key if absent), one entry per known spelling of the prefix
-(`docker compose down` and `docker-compose down`). Deny wins over ask and allow; a rule for `Edit(path)` also covers
-Write. Keep one prose line with the reason.
+(`docker compose down` and `docker-compose down`). Deny is evaluated before ask and allow, whatever the specificity
+(https://code.claude.com/docs/en/permissions#manage-permissions); a rule for `Edit(path)` also covers Write. Keep one
+prose line with the reason.
 
 A ban on an argument (`git push --force`) slips past prefix rules: `git push -f`, `git push origin +main` and
 `git -C . push --force` all miss `Bash(git push --force:*)`. For those, propose a PreToolUse hook on `Bash` that
@@ -63,8 +64,9 @@ PB009: replace the mixed-concern glob with a work-type routed row, or narrow it 
 
 A `PostToolUse` entry with matcher `Edit|Write|MultiEdit` whose command reads the hook's JSON on stdin, takes
 `tool_input.file_path`, and runs the repository's own formatter or linter on that file. When clean it prints nothing
-and exits 0. On errors it prints only the errors to stderr and exits 2: only exit 2 sends stderr to Claude; any
-other non-zero exit is a non-blocking error in the Claude Code docs' terms. Use the command the repository already
+and exits 0. On errors it prints only the errors to stderr and exits 2: on PostToolUse only exit 2 shows stderr to
+Claude, and any other non-zero exit is a non-blocking error (https://code.claude.com/docs/en/hooks#exit-code-output).
+Use the command the repository already
 runs in CI or `package.json`; ask before adding a dependency such as `jq`.
 
 ## CI check
@@ -82,13 +84,14 @@ Ask first: this adds files that run in the team's pipeline.
 
 ## Secrets (PB015)
 
-Tell the user to rotate the credential before anything else, then replace the value with an environment variable
-reference if the config needs one. History rewriting is the user's call. Keep the value out of every output, command
-line and backup listing you show.
+Replace the value with an environment variable reference if the config needs one. A backup taken before the edit
+holds the value too: name its id so the user can delete it after rotating.
 
-## Agent contract and other T1 lines
+## Agent contract and attribution
 
-Insert the block under its own heading in the root `CLAUDE.md`, one line per rule, in the chosen language.
+The contract block goes into the root `CLAUDE.md` in the chosen language. Commit trailers go into the committed
+`.claude/settings.json` as `attribution`, not into the block; if a prose rule about trailers exists, it is removed in
+the same item.
 
 ## Verdicts
 

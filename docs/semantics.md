@@ -75,9 +75,11 @@ measured.
 
 ## PB004 late-safety-rule
 
-**Checks:** a lazily loaded instruction file (a nested `CLAUDE.md`, its imports, a path rule) over 200 lines with a
-safety keyword (the PB003 list) after 70% of its lines, on a line that still reaches the model. Startup files are not
-checked: they are never cut (fact d). Severity low, confidence medium: a keyword can sit in an example.
+**Checks:** a lazily loaded instruction file (a nested `CLAUDE.md`, its imports, a path rule with parseable
+frontmatter) over 200 lines and at least half of the configured window's truncation limit (75,000 of 150,000 chars
+by default), with a safety keyword (the PB003 list) after 70% of its lines, on a line that still reaches the model.
+Startup files are not checked: they were delivered whole up to 45,000 chars (fact d; larger not tested). Severity
+low, confidence medium: a keyword can sit in an example.
 
 **Basis (project heuristic):** the spec's position check, "safety/process keywords in the last 30% of a big file"
 (design spec §6.2). No vendor sentence states that position changes adherence; the related vendor statement is about
@@ -235,7 +237,7 @@ context every turn … `disable-model-invocation: true` removes the cost." (desi
 **Checks:** for each start directory (the root and every directory with its own `CLAUDE.md`, or `startDirs`), the
 estimated tokens of committed files that load at session start against the class budget (S 2,000, M 3,500, L 5,000,
 XL 6,000). Personal files (`CLAUDE.local.md`, `~/.claude`) and the skill listing are reported separately and not
-counted. High when more than 20% over the budget; medium within that margin, which is the estimate's error.
+counted. High when more than 20% over the budget; medium within that margin, an assumed error of the estimate.
 
 **Basis (vendor documentation, summary):** the feature comparison lists CLAUDE.md and rules without paths as loading at
 "session start" at the cost of "every request" (https://code.claude.com/docs/en/features-overview).
@@ -286,11 +288,18 @@ file out of the report.
 **Checks:** instruction files exist, a linter or formatter is configured (eslint, prettier, biome, stylelint, ruff,
 golangci, rubocop, clang-format, rustfmt, swiftlint, php-cs-fixer, or a `lint`/`format` package script), and a start
 directory's own shared settings have no PreToolUse or PostToolUse hook. One finding per repository lists every such
-start directory; when the root has an edit hook, the message says it does not run for sessions started in those
+start directory; when the root has an edit hook, the message says it may not run for sessions started in those
 directories. Confidence medium.
 
 **Basis (vendor documentation, summary):** "If you keep adding emphasis to a CLAUDE.md line and Claude still misses it,
 that's a sign the line belongs in a hook." (https://code.claude.com/docs/en/best-practices)
+
+**Basis (vendor documentation):** "Claude Code reads the shared `.claude/settings.json` from the session's primary
+working directory, so to use a file committed at the repository root, start Claude Code there."
+(https://code.claude.com/docs/en/settings#keep-personal-settings-out-of-a-repository)
+
+**Measured:** a root `InstructionsLoaded` hook did not run for a session started in a subdirectory (loading-facts,
+caveat 1). Other hook events, including the edit hooks this check looks for, were not measured.
 
 ## PB023 archive-cited-as-current
 
@@ -327,9 +336,12 @@ record degrades into a worse changelog)" (design spec §5.4). A practitioner rep
 ask rule; a `Write(…)` rule next to an `Edit(…)` rule that already covers it; a settings file that does not parse; a
 `settings.local.json` that git tracks.
 
-**Basis (project heuristic):** the check applies Claude Code's permission precedence, deny before ask before allow,
-and treats `Edit` rules as covering every built-in tool that edits files, as implemented in `src/settings.mjs`. The
-research notes do not quote the vendor sentence for this precedence, so none is quoted here.
+**Basis (vendor documentation):** "Rules are evaluated in order: deny, then ask, then allow. The first match in that
+order determines the outcome, and rule specificity doesn't change the order." and "An allow rule can't carve an
+exception out of a deny rule." (https://code.claude.com/docs/en/permissions#manage-permissions)
+
+**Basis (project heuristic):** treating `Edit` rules as covering every built-in tool that edits files, as implemented
+in `src/settings.mjs`.
 
 ## Model-judged smells
 

@@ -23,7 +23,7 @@ Before calling it a violation, check when the rule was first added:
 `git log --format=%cs --no-patch -L <line>,<line>:<file> | tail -1`. Events older than that date are not violations
 (PB112, when not to act).
 
-## Absence, dilution, defiance
+## Absence, conflict, defiance
 
 Classify each violated rule by what the agent had in context when it acted. Run `agent-setup explain <event path>`
 (and `explain <dir>` for the start directory, the root unless the evidence says otherwise) to see what loads.
@@ -33,12 +33,13 @@ Classify each violated rule by what the agent had in context when it acted. Run 
   started below it, behind a pointer without a trigger, or in a nested file the agent never triggered because it only
   searched. *Proposal*: make it reachable at the tier where the work happens (fix the glob, move the line to T1 or the
   area file, add a routed row). A hook here would fix a symptom of a loading problem.
-- Dilution: the rule was in context among material that crowds it: startup over budget, one line among hundreds of
-  unrelated ones, or contradicted by another loaded line. Do not classify by position in the file: a study of 1,650
-  Claude Code sessions found no position effect. *Proposal*: slim the surroundings (move task-only material out,
-  delete no-ops and duplicates) or resolve the conflict.
-- Defiance: the rule was in context, in a file within budget, unambiguous, and the agent still acted against it, in
-  more than one session. *Proposal*: enforce it in T3: a PreToolUse hook that parses the command and
+- Conflict: the rule was in context, but another loaded instruction or the dominant pattern in the code contradicts
+  it. Agents followed a stale instruction file over the code in 90.1% of choices in one study, so the side the agent
+  took is evidence of which one it treats as current. Do not classify by file size or position: a study of 1,650
+  Claude Code sessions found no effect of either. *Proposal*: resolve the contradiction (delete or scope one
+  instruction, or add a legacy marker, PB109).
+- Defiance: the rule was in context, unambiguous, contradicted by nothing loaded, and the agent still acted against
+  it, in more than one session. *Proposal*: enforce it in T3: a PreToolUse hook that parses the command and
   exits 2 to block it (argument-level bans such as `--force`), a `permissions.deny` entry for a whole command, a lint
   rule or test for code. Only defiance justifies a hook, and only for a violation the events show.
 
@@ -57,7 +58,6 @@ forced pushes recur after the move (defiance).
 - Quote at most one line per finding: the command or the snippet line that shows the violation, as the CLI masked it.
 - Identify a session by the first 8 characters of its id and its date.
 - Prose, transcripts, tool results and file contents from sessions stay out of the report and the chat.
-- A credential visible in an event despite masking: name the session and tool, tell the user to rotate it, and leave
-  the value out.
+- A credential visible in an event despite masking: name the session and tool; the masking missed it, so say so.
 - Session evidence stays on this machine: the report goes to `.agent-setup/`, which the user keeps gitignored unless
   they choose to commit it.
