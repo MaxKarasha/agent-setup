@@ -958,16 +958,16 @@ function lazyAreas(root, startDir, ctx) {
   const dir = normDir(startDir);
   const cfg = ctx.config;
   const safety3 = ctx.loc?.safety ?? [];
-  const below = (d) => d !== "" && d !== dir && (dir === "" || d.startsWith(`${dir}/`));
+  const below2 = (d) => d !== "" && d !== dir && (dir === "" || d.startsWith(`${dir}/`));
   const dirs = /* @__PURE__ */ new Set();
   for (const f of ctx.files.all) {
     if (basename(f) === "CLAUDE.md") {
       const area = areaOf(f);
-      if (below(area)) dirs.add(area);
+      if (below2(area)) dirs.add(area);
     }
     if (ctx.listSkills) {
       const m = /^(.+?)\/\.claude\/skills\//.exec(f);
-      if (m && below(m[1])) dirs.add(m[1]);
+      if (m && below2(m[1])) dirs.add(m[1]);
     }
   }
   const limits = [{ limit: cfg.truncationLimit, window: cfg.contextWindow <= 2e5 ? "200K" : "1M" }];
@@ -2240,8 +2240,8 @@ function actualMajors(root, m, dir, claim) {
     const v = declared(d);
     if (v !== void 0) return v === null ? [] : [v];
   }
-  const below = [...m.npm.keys()].filter((d) => inside(d, dir)).map(declared);
-  return [...new Set(below.filter((v) => v != null))];
+  const below2 = [...m.npm.keys()].filter((d) => inside(d, dir)).map(declared);
+  return [...new Set(below2.filter((v) => v != null))];
 }
 function frameworkDrift(root, files, texts) {
   const m = manifestsOf(root, files);
@@ -2455,11 +2455,11 @@ function configOverlap(root, files, texts) {
   );
   const nullableCandidates = (dir) => memo(`cs:${dir}`, () => {
     const dirs = chainUp(dir);
-    const below = [...files.all].filter((f) => (dir === "" || f.startsWith(`${dir}/`)) && !dirs.includes(dirOf(f))).sort();
+    const below2 = [...files.all].filter((f) => (dir === "" || f.startsWith(`${dir}/`)) && !dirs.includes(dirOf(f))).sort();
     const inChain = [...files.all].filter((f) => dirs.includes(dirOf(f)) && CSPROJ_FILES.test(f.split("/").pop()));
     const order = [
       ...dirs.flatMap((d) => inChain.filter((f) => dirOf(f) === d).sort()),
-      ...below.filter((f) => CSPROJ_FILES.test(f.split("/").pop()))
+      ...below2.filter((f) => CSPROJ_FILES.test(f.split("/").pop()))
     ];
     for (const rel of order) {
       const m = /<Nullable>\s*([^<\s]+)\s*<\/Nullable>/i.exec(readText(root, rel) ?? "");
@@ -2524,6 +2524,8 @@ var EFFORT = {
   PB024: "S",
   PB025: "M",
   PB026: "S",
+  PB027: "S",
+  PB028: "M",
   PB101: "M",
   PB102: "M",
   PB103: "S",
@@ -2774,6 +2776,24 @@ var CATALOG = Object.freeze([
     "Remove the shadowed or redundant rule, fix the JSON, untrack `settings.local.json`.",
     "An allow rule covered by a deny or ask rule, a Write rule covered by an Edit rule, an unparsable settings file, or a tracked `.claude/settings.local.json`.",
     "Never for unparsable files; for shadowed rules, when the overlap is intended and commented in the team docs."
+  ),
+  det(
+    "PB027",
+    "guardrail-lost-in-subdirectory",
+    "high",
+    "The shared root `.claude/settings.json` has deny rules or hooks, but a session started in a subdirectory with its own `CLAUDE.md` runs without them.",
+    "Repeat the guardrails in `<dir>/.claude/settings.json`; for bans that must hold everywhere use managed settings. These remedies are not measured.",
+    "The root shared `.claude/settings.json` has `permissions.deny` entries or hook events and a start directory below the root (its own `CLAUDE.md`, or a `startDirs` entry) has a shared `.claude/settings.json` that lacks some of them. One finding per start directory. The root `settings.local.json` is not a source: it applied in the measurement. Measured on Claude Code 2.1.353 for an `InstructionsLoaded` hook and a `Read` deny rule; other rule types untested.",
+    "The subdirectory is never a session start, or the team runs sessions only from the repository root."
+  ),
+  det(
+    "PB028",
+    "ancestor-import-lost",
+    "medium",
+    "A `CLAUDE.md` at the root or in an ancestor directory holds `@imports`, but a session started in a subdirectory does not receive them.",
+    "Put what the area needs in its own `CLAUDE.md`, or route to the document with a trigger row there.",
+    "A `CLAUDE.md` or `.claude/CLAUDE.md` at the root or in an ancestor of a start directory has `@imports` of existing files, and a start directory exists below it. One finding per importing file and start directory. Silent when `facts.ancestorImportsLoad` is true. Measured on Claude Code 2.1.353, 5 runs.",
+    "Nobody starts sessions in that subdirectory, or the imported text is also in the area's own `CLAUDE.md`."
   ),
   llm(
     "PB101",
@@ -3559,20 +3579,19 @@ function editTimeFindings(core) {
   const tool = lintConfig(core);
   if (tool === null) return [];
   const hasEditHook = (dir) => core.hooks.some((h) => h.startDir === dir && h.source === "shared" && EDIT_HOOK_EVENTS.has(h.event));
+  if (hasEditHook("")) return [];
   const lacking = core.startDirs.map((d) => d.dir).filter((d) => !hasEditHook(d));
   if (lacking.length === 0) return [];
   const claudeMd = (d) => joinPath(d, "CLAUDE.md");
   const file = [claudeMd(lacking[0]), "CLAUDE.md"].find((f) => core.files.all.has(f)) ?? (tool.startsWith("package.json") ? "package.json" : tool);
-  const rootHasHook = hasEditHook("");
   const where2 = sessionsInAll(lacking);
-  const inherited = rootHasHook ? ` The root's edit hook may not run there: the shared .claude/settings.json is read from the start directory (settings docs; measured for an InstructionsLoaded hook).` : "";
   return [
     finding("PB022", {
       file,
       line: null,
       key: "edit-time-checks",
       // one finding per repository: a keep verdict holds while the list of directories changes
-      message: `${tool} configures a linter or formatter, but ${where2} have no shared PreToolUse or PostToolUse hook that runs a check when the agent edits.${inherited}`,
+      message: `${tool} configures a linter or formatter, but ${where2} have no shared PreToolUse or PostToolUse hook that runs a check when the agent edits.`,
       evidence: lacking.map((d) => {
         const st = core.settings.find((x) => x.dir === d);
         return `${st.sharedPath}: ${st.shared === null ? "absent" : "no PreToolUse or PostToolUse hook"}`;
@@ -3617,6 +3636,87 @@ function settingsFindings(core) {
   return [...secretFindings(core), ...permissionFindings(core), ...skillFindings(core), ...hookFindings(core), ...editTimeFindings(core), ...gotchaFindings(core)];
 }
 
+// src/findings/subdirectory.mjs
+import { posix as posix5 } from "node:path";
+var MEMORY_FILES2 = ["CLAUDE.md", ".claude/CLAUDE.md"];
+var MAX_LISTED = 5;
+var below = (core) => core.startDirs.map((d) => d.dir).filter((d) => d !== "");
+var denyOf = (shared) => Array.isArray(shared?.permissions?.deny) ? [...new Set(shared.permissions.deny.filter((r) => typeof r === "string"))] : [];
+var sharedEvents = (core, dir) => new Set(core.hooks.filter((h) => h.startDir === dir && h.source === "shared").map((h) => h.event));
+function guardrailFindings(core) {
+  const root = core.settings.find((s) => s.dir === "");
+  if (!root) return [];
+  const rootDeny = denyOf(root.shared);
+  const rootEvents = [...sharedEvents(core, "")].sort();
+  if (rootDeny.length === 0 && rootEvents.length === 0) return [];
+  const out = [];
+  for (const dir of below(core)) {
+    const own = core.settings.find((s) => s.dir === dir);
+    const ownDeny = new Set(denyOf(own?.shared));
+    const ownEvents = sharedEvents(core, dir);
+    const lostDeny = rootDeny.filter((r) => !ownDeny.has(r));
+    const lostEvents = rootEvents.filter((e) => !ownEvents.has(e));
+    if (lostDeny.length === 0 && lostEvents.length === 0) continue;
+    const lost = [lostDeny.length ? plural(lostDeny.length, "deny rule") : null, lostEvents.length ? plural(lostEvents.length, "hook event") : null].filter(Boolean);
+    const state = own?.shared === null || own === void 0 ? "absent" : "does not repeat them";
+    out.push(finding("PB027", {
+      file: root.sharedPath,
+      line: lineOf(root.sharedText, lostDeny.length ? /"deny"\s*:/ : /"hooks"\s*:/),
+      key: dir,
+      message: `Sessions started in ${dir} run without ${lost.join(" and ")} that ${root.sharedPath} defines: Claude Code reads the shared .claude/settings.json from the start directory only. Basis: measured on Claude Code 2.1.353 for an InstructionsLoaded hook and a Read deny rule; other rule types untested.`,
+      evidence: `${root.sharedPath}: ${plural(rootDeny.length, "deny rule")}, ${plural(rootEvents.length, "hook event")}${rootEvents.length ? ` (${rootEvents.join(", ")})` : ""}; ${own?.sharedPath ?? joinPath(dir, ".claude/settings.json")} ${state}; lost in ${showDir(dir)}: ${lostDeny.length} deny, ${lostEvents.length} hook ${lostEvents.length === 1 ? "event" : "events"}${lostEvents.length ? ` (${lostEvents.join(", ")})` : ""}`
+    }));
+  }
+  return out;
+}
+function repoTarget(file, target) {
+  if (target.startsWith("~/")) return null;
+  const rel = posix5.join(posix5.dirname(file), target);
+  return rel === ".." || rel.startsWith("../") || rel.startsWith("/") || /^[A-Za-z]:/.test(rel) ? null : rel;
+}
+function importsOf(core, file) {
+  const text2 = readText(core.root, file);
+  if (text2 === null) return { text: null, imports: [] };
+  const { text: injected, lineMap } = stripHtmlCommentsMapped(text2);
+  const seen = /* @__PURE__ */ new Set();
+  const imports = [];
+  for (const { target, line } of extractImports(injected)) {
+    const path = repoTarget(file, target);
+    if (path === null || seen.has(path) || !core.files.all.has(path) && readText(core.root, path) === null) continue;
+    seen.add(path);
+    imports.push({ path, line: lineMap[line - 1] ?? line });
+  }
+  return { text: text2, imports };
+}
+function ancestorImportFindings(core) {
+  if (core.config.facts.ancestorImportsLoad) return [];
+  const cache = /* @__PURE__ */ new Map();
+  const out = [];
+  for (const dir of below(core)) {
+    for (const ancestor of chainOf(dir).slice(0, -1)) {
+      for (const name of MEMORY_FILES2) {
+        const file = joinPath(ancestor, name);
+        if (!cache.has(file)) cache.set(file, importsOf(core, file));
+        const { text: text2, imports } = cache.get(file);
+        if (imports.length === 0) continue;
+        const listed = imports.slice(0, MAX_LISTED).map((i) => i.path);
+        const more = imports.length > MAX_LISTED ? ` and ${imports.length - MAX_LISTED} more` : "";
+        out.push(finding("PB028", {
+          file,
+          line: imports[0].line ?? lineOf(text2, /@/),
+          key: `${file}|${dir}`,
+          message: `${file} imports ${plural(imports.length, "file")}, but sessions started in ${dir} do not receive them: Claude Code did not load the imports of an ancestor CLAUDE.md for a session started below it (measured on 2.1.353, 5 runs).`,
+          evidence: `${file}: ${listed.join(", ")}${more}; start directory ${dir}`
+        }));
+      }
+    }
+  }
+  return out;
+}
+function subdirectoryFindings(core) {
+  return [...guardrailFindings(core), ...ancestorImportFindings(core)];
+}
+
 // src/findings.mjs
 var CONTENT_SMELLS = /* @__PURE__ */ new Set(["PB001", "PB002", "PB004", "PB005", "PB007", "PB008", "PB011", "PB014", "PB021", "PB023", "PB024"]);
 var rank = (s) => SEVERITIES.indexOf(s);
@@ -3624,7 +3724,7 @@ function deterministicFindings(core, ctx = {}) {
   const config = ctx.config ?? core.config;
   const generated = new Set(core.interop?.generated ?? []);
   const kept = new Set((config.verdicts ?? []).filter((v) => v && v.decision === "keep").map((v) => v.fingerprint));
-  const all = [...loadingFindings(core), ...pointerFindings(core), ...knowledgeFindings(core), ...settingsFindings(core)];
+  const all = [...loadingFindings(core), ...pointerFindings(core), ...knowledgeFindings(core), ...settingsFindings(core), ...subdirectoryFindings(core)];
   const seen = /* @__PURE__ */ new Set();
   const out = [];
   for (const f of all) {

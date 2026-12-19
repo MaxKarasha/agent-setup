@@ -72,7 +72,7 @@ test('catalog: ids are unique, PB0xx deterministic and PB1xx model-judged, every
     assert.ok(['critical', 'high', 'medium', 'low'].includes(c.severity), c.id);
     for (const k of ['name', 'summary', 'fix', 'signal', 'whenNot', 'docRef']) assert.ok(c[k], `${c.id}.${k}`);
   }
-  assert.equal(CATALOG.filter((c) => c.kind === 'det').length, 26);
+  assert.equal(CATALOG.filter((c) => c.kind === 'det').length, 28);
   assert.equal(CATALOG.filter((c) => c.kind === 'llm').length, 12);
 });
 
@@ -291,15 +291,28 @@ test('PB022 is one finding per repository naming every start directory without a
     '.prettierrc': '{}',
     'web/CLAUDE.md': '# Web\n',
     'api/CLAUDE.md': '# Api\n',
-    '.claude/settings.json': JSON.stringify({ hooks: { PostToolUse: [{ matcher: 'Edit', hooks: [{ type: 'command', command: 'npm run lint' }] }] } }),
   });
   const pb022 = byId(run(root), 'PB022');
   assert.equal(pb022.length, 1);
-  assert.equal(pb022[0].file, 'api/CLAUDE.md');
-  assert.match(pb022[0].message, /sessions started in api and in web have no .*root's edit hook may not run there/);
+  assert.equal(pb022[0].file, 'CLAUDE.md');
+  assert.match(pb022[0].message, /sessions started at the repository root, in api and in web have no/);
+  assert.match(pb022[0].evidence, /\.claude\/settings\.json: absent; api\/\.claude\/settings\.json: absent; web\/\.claude\/settings\.json: absent/);
   const both = byId(run(makeRepo({ 'CLAUDE.md': '# Root\n', '.prettierrc': '{}', 'web/CLAUDE.md': '# Web\n' })), 'PB022');
   assert.match(both[0].message, /sessions started at the repository root and in web have no/);
-  assert.match(pb022[0].evidence, /api\/\.claude\/settings\.json: absent; web\/\.claude\/settings\.json: absent/);
+});
+
+test('PB022 leaves a root edit hook that subdirectories lack to PB027 (one report per gap)', () => {
+  const hook = { PostToolUse: [{ matcher: 'Edit', hooks: [{ type: 'command', command: 'npm run lint' }] }] };
+  const root = makeRepo({
+    'CLAUDE.md': '# Root\n',
+    '.prettierrc': '{}',
+    'web/CLAUDE.md': '# Web\n',
+    'api/CLAUDE.md': '# Api\n',
+    '.claude/settings.json': JSON.stringify({ hooks: hook }),
+  });
+  const r = run(root);
+  assert.equal(byId(r, 'PB022').length, 0);
+  assert.deepEqual(byId(r, 'PB027').map((f) => f.message.match(/started in (\S+)/)[1]).sort(), ['api', 'web']);
 });
 
 test('PB008: Claude Code personal files are not reported; untracked is high confidence, gitignored low', () => {

@@ -36,6 +36,8 @@ Effort is the estimated cost to apply the usual fix: S under an hour, M a few ho
 | [PB024](#pb024-placeholder-in-always-on) | placeholder-in-always-on | low | S | scanner | An always-on file holds an unfilled placeholder (`TODO`, `TBD`, `<fill …>`), which costs context and tells the agent nothing. |
 | [PB025](#pb025-adr-without-rejected-alternatives) | adr-without-rejected-alternatives | low | M | scanner | A decision record does not say which options were rejected and why, so nothing in it answers a re-proposal (one practitioner reports the section stops them; not measured more widely). |
 | [PB026](#pb026-settings-gotcha) | settings-gotcha | medium | S | scanner | A settings file does not do what it looks like: a rule another rule shadows, a redundant rule, a file that does not parse, or a personal file that git publishes. |
+| [PB027](#pb027-guardrail-lost-in-subdirectory) | guardrail-lost-in-subdirectory | high | S | scanner | The shared root `.claude/settings.json` has deny rules or hooks, but a session started in a subdirectory with its own `CLAUDE.md` runs without them. |
+| [PB028](#pb028-ancestor-import-lost) | ancestor-import-lost | medium | M | scanner | A `CLAUDE.md` at the root or in an ancestor directory holds `@imports`, but a session started in a subdirectory does not receive them. |
 | [PB101](#pb101-lint-leakage) | lint-leakage | medium | M | model | Prose states a rule a linter or formatter could enforce. |
 | [PB102](#pb102-skill-leakage) | skill-leakage | medium | M | model | A step-by-step procedure sits in an always-on file instead of a skill. |
 | [PB103](#pb103-conflicting-instructions) | conflicting-instructions | high | S | model | Two loaded instructions contradict each other; the model may follow either. |
@@ -334,6 +336,28 @@ A settings file does not do what it looks like: a rule another rule shadows, a r
 - **Fix:** Remove the shadowed or redundant rule, fix the JSON, untrack `settings.local.json`.
 - **When not to act:** Never for unparsable files; for shadowed rules, when the overlap is intended and commented in the team docs.
 - **Why it matters:** [docs/semantics.md#pb026-settings-gotcha](../../../docs/semantics.md#pb026-settings-gotcha)
+
+## PB027 guardrail-lost-in-subdirectory
+
+Severity high, found by the scanner; effort S (under an hour, estimated).
+
+The shared root `.claude/settings.json` has deny rules or hooks, but a session started in a subdirectory with its own `CLAUDE.md` runs without them.
+
+- **Signal:** The root shared `.claude/settings.json` has `permissions.deny` entries or hook events and a start directory below the root (its own `CLAUDE.md`, or a `startDirs` entry) has a shared `.claude/settings.json` that lacks some of them. One finding per start directory. The root `settings.local.json` is not a source: it applied in the measurement. Measured on Claude Code 2.1.353 for an `InstructionsLoaded` hook and a `Read` deny rule; other rule types untested.
+- **Fix:** Repeat the guardrails in `<dir>/.claude/settings.json`; for bans that must hold everywhere use managed settings. These remedies are not measured.
+- **When not to act:** The subdirectory is never a session start, or the team runs sessions only from the repository root.
+- **Why it matters:** [docs/semantics.md#pb027-guardrail-lost-in-subdirectory](../../../docs/semantics.md#pb027-guardrail-lost-in-subdirectory)
+
+## PB028 ancestor-import-lost
+
+Severity medium, found by the scanner; effort M (a few hours to a day, estimated).
+
+A `CLAUDE.md` at the root or in an ancestor directory holds `@imports`, but a session started in a subdirectory does not receive them.
+
+- **Signal:** A `CLAUDE.md` or `.claude/CLAUDE.md` at the root or in an ancestor of a start directory has `@imports` of existing files, and a start directory exists below it. One finding per importing file and start directory. Silent when `facts.ancestorImportsLoad` is true. Measured on Claude Code 2.1.353, 5 runs.
+- **Fix:** Put what the area needs in its own `CLAUDE.md`, or route to the document with a trigger row there.
+- **When not to act:** Nobody starts sessions in that subdirectory, or the imported text is also in the area's own `CLAUDE.md`.
+- **Why it matters:** [docs/semantics.md#pb028-ancestor-import-lost](../../../docs/semantics.md#pb028-ancestor-import-lost)
 
 ## PB101 lint-leakage
 

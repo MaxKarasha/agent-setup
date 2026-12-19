@@ -6,6 +6,7 @@ import { loadingFindings } from './findings/loading.mjs';
 import { pointerFindings } from './findings/pointers.mjs';
 import { knowledgeFindings } from './findings/knowledge.mjs';
 import { settingsFindings } from './findings/settings.mjs';
+import { subdirectoryFindings } from './findings/subdirectory.mjs';
 import { charCount } from './tokens.mjs';
 
 export { fingerprint };
@@ -24,7 +25,7 @@ export function deterministicFindings(core, ctx = {}) {
   const config = ctx.config ?? core.config;
   const generated = new Set(core.interop?.generated ?? []);
   const kept = new Set((config.verdicts ?? []).filter((v) => v && v.decision === 'keep').map((v) => v.fingerprint));
-  const all = [...loadingFindings(core), ...pointerFindings(core), ...knowledgeFindings(core), ...settingsFindings(core)];
+  const all = [...loadingFindings(core), ...pointerFindings(core), ...knowledgeFindings(core), ...settingsFindings(core), ...subdirectoryFindings(core)];
   const seen = new Set();
   const out = [];
   for (const f of all) {

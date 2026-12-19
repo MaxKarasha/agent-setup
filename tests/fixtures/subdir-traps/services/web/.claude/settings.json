@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "deny": ["Bash(terraform apply:*)", "Read(./secrets/**)"]
+  },
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "echo checking" }] }
+    ]
+  }
+}

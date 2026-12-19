@@ -124,27 +124,27 @@ function lintConfig(core) {
 
 /**
  * One finding per repository (ruling R19) listing the start directories whose own shared settings run no check on edit,
- * while a linter or formatter is configured. The shared root `.claude/settings.json` does not apply to a session
- * started in an area (measured for an `InstructionsLoaded` hook), so the root's shared edit hook does not cover it.
+ * while a linter or formatter is configured. When the root's shared settings have an edit hook, a start directory
+ * without one is a guardrail lost in that subdirectory: PB027 reports it (the root hook does not apply there, measured
+ * for an `InstructionsLoaded` hook), so this finding is silent then and the gap is reported once.
  */
 function editTimeFindings(core) {
   if (core.texts.size === 0) return [];
   const tool = lintConfig(core);
   if (tool === null) return [];
   const hasEditHook = (dir) => core.hooks.some((h) => h.startDir === dir && h.source === 'shared' && EDIT_HOOK_EVENTS.has(h.event));
+  if (hasEditHook('')) return [];
   const lacking = core.startDirs.map((d) => d.dir).filter((d) => !hasEditHook(d));
   if (lacking.length === 0) return [];
   const claudeMd = (d) => joinPath(d, 'CLAUDE.md');
   const file = [claudeMd(lacking[0]), 'CLAUDE.md'].find((f) => core.files.all.has(f)) ?? (tool.startsWith('package.json') ? 'package.json' : tool);
-  const rootHasHook = hasEditHook('');
   const where = sessionsInAll(lacking);
-  const inherited = rootHasHook ? ` The root's edit hook may not run there: the shared .claude/settings.json is read from the start directory (settings docs; measured for an InstructionsLoaded hook).` : '';
   return [
     finding('PB022', {
       file,
       line: null,
       key: 'edit-time-checks', // one finding per repository: a keep verdict holds while the list of directories changes
-      message: `${tool} configures a linter or formatter, but ${where} have no shared PreToolUse or PostToolUse hook that runs a check when the agent edits.${inherited}`,
+      message: `${tool} configures a linter or formatter, but ${where} have no shared PreToolUse or PostToolUse hook that runs a check when the agent edits.`,
       evidence: lacking
         .map((d) => {
           const st = core.settings.find((x) => x.dir === d);

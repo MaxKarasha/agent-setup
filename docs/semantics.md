@@ -294,8 +294,9 @@ file out of the report.
 **Checks:** instruction files exist, a linter or formatter is configured (eslint, prettier, biome, stylelint, ruff,
 golangci, rubocop, clang-format, rustfmt, swiftlint, php-cs-fixer, or a `lint`/`format` package script), and a start
 directory's own shared settings have no PreToolUse or PostToolUse hook. One finding per repository lists every such
-start directory; when the root has an edit hook, the message says it may not run for sessions started in those
-directories. Confidence medium.
+start directory. When the root's shared settings have an edit hook, a start directory without one has lost it, and
+[PB027](#pb027-guardrail-lost-in-subdirectory) reports that gap; PB022 is then silent, so one gap is reported once.
+Confidence medium.
 
 **Basis (vendor documentation, summary):** "If you keep adding emphasis to a CLAUDE.md line and Claude still misses it,
 that's a sign the line belongs in a hook." (https://code.claude.com/docs/en/best-practices)
@@ -350,6 +351,51 @@ exception out of a deny rule." (https://code.claude.com/docs/en/permissions#mana
 
 **Basis (project heuristic):** treating `Edit` rules as covering every built-in tool that edits files, as implemented
 in `src/settings.mjs`.
+
+## PB027 guardrail-lost-in-subdirectory
+
+**Checks:** the root shared `.claude/settings.json` has `permissions.deny` entries or command hooks, and a start
+directory below the root (a directory with its own `CLAUDE.md`, or a `startDirs` entry from `.agent-setup.json`, as the
+load model lists them) has a shared `.claude/settings.json` that does not repeat them. Deny rules are compared by their
+text, hooks by event name. One finding per start directory; its evidence names the root file, how many deny rules and
+hook events that directory lost and the event names; hook commands are never quoted. The root `settings.local.json` is
+not a source: a hook in it was logged for subdirectory sessions. A directory's own local settings are not read either:
+they are one developer's, not the team's. Severity high, confidence high, default mode `warn`.
+
+**Basis (vendor documentation):** "Claude Code reads the shared `.claude/settings.json` from the session's primary
+working directory, so to use a file committed at the repository root, start Claude Code there."
+(https://code.claude.com/docs/en/settings#keep-personal-settings-out-of-a-repository)
+
+**Measured (Claude Code 2.1.353):** an `InstructionsLoaded` hook and a `Read` deny rule in the shared root
+`.claude/settings.json` did not apply to a session started in a subdirectory (loading facts, caveat 1 and the
+[deny](research/2026-12-19-loading-facts.md#root-permissionsdeny-does-not-protect-sessions-started-in-a-subdirectory)
+and [shared versus local](research/2026-12-19-loading-facts.md#shared-versus-local-settings-in-subdirectory-sessions)
+addenda). Other hook events and Bash or Edit deny rules were not measured; the finding text says so.
+
+**Remedy (not measured):** repeat the guardrails in `<dir>/.claude/settings.json`, or put bans that must hold
+everywhere in managed settings. Neither was run against a session; the vendor documentation describes both.
+
+**Overlap with PB022:** a root edit hook (PreToolUse or PostToolUse) that a start directory lacks is counted here and
+not in PB022.
+
+## PB028 ancestor-import-lost
+
+**Checks:** a `CLAUDE.md` or `.claude/CLAUDE.md` at the root or in an ancestor directory of a start directory has
+`@imports` of files that exist in the repository (a missing target is [PB007](#pb007-broken-pointer); personal and
+outside-repository targets are not counted), and that start directory is below it. One finding per importing file and
+start directory; the evidence lists up to five imported paths. Silent when `facts.ancestorImportsLoad` is true.
+Severity medium, default mode `warn`.
+
+**Basis (vendor documentation):** `@path` imports are expanded when the file that contains them loads
+(https://code.claude.com/docs/en/memory). That page does not state what happens to an ancestor's imports when the
+session starts below it, so this finding rests on the measurement.
+
+**Measured (Claude Code 2.1.353, 5 runs):** `@imports` inside an ancestor `CLAUDE.md` did not load for a session
+started in a subdirectory, while the ancestor file itself did (loading facts, caveat 2). The load model encodes this as
+`facts.ancestorImportsLoad: false`.
+
+**Remedy:** put what the area needs in its own `CLAUDE.md`, or route to the document with a trigger row there. The
+import mechanism itself is documented, so the remedy is not labelled unmeasured.
 
 ## Model-judged smells
 
