@@ -7,13 +7,12 @@ import { parseFrontmatter } from '../frontmatter.mjs';
 import { extractImports, stripHtmlCommentsMapped, truncation } from '../loadmodel.mjs';
 import { proseLinesOf } from '../pointers.mjs';
 import { isMixedConcern } from '../globs.mjs';
-import { dirOf, joinPath } from '../paths.mjs';
+import { dirOf, joinPath, showDir } from '../paths.mjs';
 import { ARCHIVE_DIR, PROSE_EXT, finding, fmt, lineAt, lineOf, plural, quote } from './common.mjs';
 
 const BIG_IMPORT_TOKENS = 1000;
 const LATE_SHARE = 0.7;
 
-const show = (d) => (d === '' ? '.' : d);
 
 /** Line and written target of the `@import` in `importer` that resolves to `path`. */
 function importSite(root, importer, path) {
@@ -280,7 +279,7 @@ function budgetFindings(core) {
       key: `start:${d.dir}`,
       file,
       line: null,
-      message: `A session started in ${show(d.dir)} loads ${fmt(b.tokens)} estimated tokens of committed instructions before the first prompt; the class ${b.class} budget is ${fmt(b.limit)}${clear ? '' : ' (over by less than the estimate\'s 20% error margin)'}.`,
+      message: `A session started in ${showDir(d.dir)} loads ${fmt(b.tokens)} estimated tokens of committed instructions before the first prompt; the class ${b.class} budget is ${fmt(b.limit)}${clear ? '' : ' (over by less than the estimate\'s 20% error margin)'}.`,
       evidence: `largest startup files (estimated tokens): ${top.join('; ')}`,
       tokens: b.tokens - b.limit,
       severity: clear ? 'high' : 'medium',

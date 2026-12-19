@@ -4,7 +4,7 @@
 // read for counts only. Settings are evaluated per start directory: Claude Code reads them from the start directory only. Runtime imports: node:* and sibling modules only.
 import { basename } from 'node:path';
 import { readText } from '../files.mjs';
-import { isExcluded, joinPath } from '../paths.mjs';
+import { isExcluded, joinPath, showDir } from '../paths.mjs';
 import { unboundedOutputHooks } from '../settings.mjs';
 import { finding, fmt, lineOf, permissionCount, plural, quote } from './common.mjs';
 
@@ -15,8 +15,13 @@ const EDIT_HOOK_EVENTS = new Set(['PreToolUse', 'PostToolUse']);
 const LINT_CONFIG = /^(?:\.eslintrc(?:\.\w+)?|eslint\.config\.[cm]?[jt]s|\.prettierrc(?:\.\w+)?|prettier\.config\.[cm]?[jt]s|biome\.jsonc?|\.stylelintrc(?:\.\w+)?|stylelint\.config\.[cm]?js|ruff\.toml|\.ruff\.toml|\.golangci\.ya?ml|\.rubocop\.yml|\.clang-format|rustfmt\.toml|\.rustfmt\.toml|\.swiftlint\.yml|\.php-cs-fixer(?:\.dist)?\.php|\.editorconfig-checker\.json)$/;
 const LINT_SCRIPT = /^(?:lint|format|fmt|check|prettier|eslint|stylelint|biome)(?::|$)/;
 
-const show = (d) => (d === '' ? '.' : d);
-const sessionsIn = (d) => (d === '' ? 'sessions started at the root' : `sessions started in ${d}`);
+const placeOf = (d) => (d === '' ? 'at the repository root' : `in ${d}`);
+const sessionsIn = (d) => `sessions started ${placeOf(d)}`;
+/** "sessions started at the repository root, in api and in web". */
+function sessionsInAll(dirs) {
+  const places = [...dirs].sort().map(placeOf);
+  return `sessions started ${places.length === 1 ? places[0] : `${places.slice(0, -1).join(', ')} and ${places[places.length - 1]}`}`;
+}
 
 function secretFindings(core) {
   return core.secrets.map((s) => {
@@ -91,7 +96,7 @@ function hookFindings(core) {
       line: h?.line ?? null,
       key: `run:${h?.rawCommand ?? r.command}`,
       message: `SessionStart hook ${quote(r.command)} printed ${fmt(r.outChars)} chars into ${sessionsIn(r.startDir)} at startup (measured by running it).`,
-      evidence: `ran ${quote(r.command)} in ${show(r.startDir)}: ${fmt(r.outChars)} chars of stdout, exit code ${r.exitCode ?? 'none'}${r.timedOut ? ', timed out' : ''}; warning threshold ${fmt(core.config.hookOutputWarn)}`,
+      evidence: `ran ${quote(r.command)} in ${showDir(r.startDir)}: ${fmt(r.outChars)} chars of stdout, exit code ${r.exitCode ?? 'none'}${r.timedOut ? ', timed out' : ''}; warning threshold ${fmt(core.config.hookOutputWarn)}`,
       label: 'measured',
     }));
   }
@@ -129,17 +134,16 @@ function editTimeFindings(core) {
   const hasEditHook = (dir) => core.hooks.some((h) => h.startDir === dir && h.source === 'shared' && EDIT_HOOK_EVENTS.has(h.event));
   const lacking = core.startDirs.map((d) => d.dir).filter((d) => !hasEditHook(d));
   if (lacking.length === 0) return [];
-  const names = lacking.map(show).sort();
   const claudeMd = (d) => joinPath(d, 'CLAUDE.md');
   const file = [claudeMd(lacking[0]), 'CLAUDE.md'].find((f) => core.files.all.has(f)) ?? (tool.startsWith('package.json') ? 'package.json' : tool);
   const rootHasHook = hasEditHook('');
-  const where = lacking.length === 1 ? sessionsIn(lacking[0]) : `sessions started in ${names.join(', ')}`;
+  const where = sessionsInAll(lacking);
   const inherited = rootHasHook ? ` The root's edit hook does not run there: Claude Code reads hooks from the start directory's own .claude/settings.json only.` : '';
   return [
     finding('PB022', {
       file,
       line: null,
-      key: `start:${names.join(',')}`,
+      key: 'edit-time-checks', // one finding per repository: a keep verdict holds while the list of directories changes
       message: `${tool} configures a linter or formatter, but ${where} have no shared PreToolUse or PostToolUse hook that runs a check when the agent edits.${inherited}`,
       evidence: lacking
         .map((d) => {

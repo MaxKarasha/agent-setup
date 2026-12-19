@@ -1,6 +1,6 @@
 // `scan`: every scanner module run over one repository, assembled into the ScanResult that reports, the CI check and
 // the audit skill read. The result never holds a raw secret: settings appear as counts and redacted strings only, and
-// every string of the result passes through `redactSecrets` at the end. Nothing is written into the repository. Runtime imports: node:* and sibling modules only.
+// every string of the result passes through `redactSecretsStrict` at the end. Nothing is written into the repository. Runtime imports: node:* and sibling modules only.
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename } from 'node:path';
@@ -11,7 +11,7 @@ import { globToRegExp } from './globs.mjs';
 import { locales } from './locales/index.mjs';
 import { lazyAreas, pathRules, startupSet } from './loadmodel.mjs';
 import { listSkills } from './skills.mjs';
-import { findSecrets, hooksOf, personalLayer, readSettings, redactSecrets, runSessionStartHooks, settingsGotchas, mergePermissions } from './settings.mjs';
+import { findSecrets, hooksOf, personalLayer, readSettings, redactSecretsStrict, runSessionStartHooks, settingsGotchas, mergePermissions } from './settings.mjs';
 import { extractPointers, isArchivePointer, isOverBroad, resolvePointerPath } from './pointers.mjs';
 import { detectAdrs } from './adr.mjs';
 import { parseRulesIndex, validateRegistry } from './registry.mjs';
@@ -43,7 +43,8 @@ export function normDir(dir) {
 }
 
 /** How a directory is shown in output: '.' for the root. */
-export const showDir = (d) => (d === '' ? '.' : d);
+export { showDir } from './paths.mjs';
+import { showDir } from './paths.mjs';
 
 /** Inventory without the paths `config.ignore` names (globs; a pattern ending in '/' is a directory prefix). */
 export function inventory(root, config) {
@@ -300,13 +301,13 @@ function settingsView(core) {
 }
 
 /**
- * A deep copy of `value` with every string passed through `redactSecrets`: the one place that guarantees no
+ * A deep copy of `value` with every string passed through `redactSecretsStrict` (whole secrets and cut fragments): the one place that guarantees no
  * credential reaches the result, whatever a module quoted (pointer targets, ADR titles, registry rows, candidates).
  */
 function redactDeep(value) {
-  if (typeof value === 'string') return redactSecrets(value);
+  if (typeof value === 'string') return redactSecretsStrict(value);
   if (Array.isArray(value)) return value.map(redactDeep);
-  if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [redactSecrets(k), redactDeep(v)]));
+  if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [redactSecretsStrict(k), redactDeep(v)]));
   return value;
 }
 

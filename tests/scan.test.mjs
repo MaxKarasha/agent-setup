@@ -7,6 +7,7 @@ import { CATALOG } from '../src/catalog.mjs';
 import { fingerprint } from '../src/findings.mjs';
 import { scan } from '../src/scan.mjs';
 import { explain } from '../src/explain.mjs';
+import { redactSecrets, redactSecretsStrict } from '../src/settings.mjs';
 import { gitInit, makeRepo, materialize, materializeBloated, materializeNoGit, ROOT, tempDir } from './helpers.mjs';
 
 const HOME = tempDir('agent-setup-home-'); // empty: the real ~/.claude never leaks into a test
@@ -280,7 +281,7 @@ test('settings and hooks are read per start directory, as Claude Code does', () 
   const pb020 = byId(r, 'PB020');
   assert.ok(pb020.some((f) => f.file === 'web/.claude/settings.json' && /cat STATUS\.md/.test(f.message) && /started in web/.test(f.message)));
   assert.ok(pb020.some((f) => f.label === 'measured' && /started in web/.test(f.message)), 'the hook ran with web as its start directory');
-  assert.deepEqual(byId(r, 'PB022').map((f) => f.message.includes('sessions started at the root')), [true], 'only the root lacks an edit hook');
+  assert.deepEqual(byId(r, 'PB022').map((f) => f.message.includes('sessions started at the repository root have no')), [true], 'only the root lacks an edit hook');
 
 });
 
@@ -295,7 +296,9 @@ test('PB022 is one finding per repository naming every start directory without a
   const pb022 = byId(run(root), 'PB022');
   assert.equal(pb022.length, 1);
   assert.equal(pb022[0].file, 'api/CLAUDE.md');
-  assert.match(pb022[0].message, /sessions started in api, web .*root's edit hook does not run there/);
+  assert.match(pb022[0].message, /sessions started in api and in web have no .*root's edit hook does not run there/);
+  const both = byId(run(makeRepo({ 'CLAUDE.md': '# Root\n', '.prettierrc': '{}', 'web/CLAUDE.md': '# Web\n' })), 'PB022');
+  assert.match(both[0].message, /sessions started at the repository root and in web have no/);
   assert.match(pb022[0].evidence, /api\/\.claude\/settings\.json: absent; web\/\.claude\/settings\.json: absent/);
 });
 
@@ -407,6 +410,35 @@ test('no raw secret anywhere in the result: pointer line, registry row, ADR titl
   const json = JSON.stringify(r);
   assert.ok(!json.includes(token), 'raw token in the result');
   assert.ok(!json.includes(token.slice(4)), 'token body in the result');
+});
+
+test('a token cut by the 160-char quote limit is still redacted, in findings and candidates', () => {
+  const body = 'R5'.repeat(18);
+  const token = `ghp_${body}`;
+  const pad = 'z'.repeat(104);
+  const root = makeRepo({
+    // the token starts near char 125 of each line, so a cut at 157 chars would split it
+    'CLAUDE.md': `# X\n\nSee \`docs/missing.md\` ${pad} ${token}\nNotes \`docs/notes.md\` ${pad} ${token}\n`,
+    'docs/notes.md': 'n\n',
+  });
+  const r = run(root);
+  assert.ok(byId(r, 'PB007').length === 1 && r.candidates.some((c) => c.id === 'PB108'), 'both lines are quoted');
+  const json = JSON.stringify(r);
+  for (let i = 0; i + 12 <= body.length; i++) assert.ok(!json.includes(body.slice(i, i + 12)), `fragment ${body.slice(i, i + 12)}`);
+});
+
+test('redactSecretsStrict masks a cut token fragment that the full patterns miss', () => {
+  const cut = `ghp_${'K9'.repeat(7)}`; // 14 body chars: shorter than a full GitHub token
+  assert.equal(redactSecrets(cut), cut);
+  assert.equal(redactSecretsStrict(`x ${cut} y`), 'x ghp_… y');
+  assert.equal(redactSecretsStrict('task-force-alignment-notes'), 'task-force-alignment-notes', 'sk- inside a word is not a prefix');
+});
+
+test('PB024: identical placeholder lines in one file have different fingerprints', () => {
+  const r = run(makeRepo({ 'CLAUDE.md': '# X\n\nTBD\n\nTBD\n' }));
+  const fps = byId(r, 'PB024').map((f) => f.fingerprint);
+  assert.equal(fps.length, 2);
+  assert.notEqual(fps[0], fps[1]);
 });
 
 test('personal layer: the auto-memory folder name (an absolute path) is hidden in the result', () => {

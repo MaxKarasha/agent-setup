@@ -94,6 +94,17 @@ export function redactSecrets(str) {
   return out;
 }
 
+// A known token prefix followed by 8 or more token characters: shorter than a full secret (a cut piece of one) still counts.
+const TOKEN_FRAGMENT = /(?<![A-Za-z0-9])(?:gh[pousr]_|github_pat_|figd_|sk-|xox[abpr]-|AKIA)[A-Za-z0-9_-]{8,}/g;
+
+/**
+ * `redactSecrets`, plus any fragment that starts like a token (`ghp_`, `github_pat_`, `figd_`, `sk-`, `xoxb-`, `AKIA`)
+ * and continues for 8 or more token characters. A safety net for text that was cut before it was redacted.
+ */
+export function redactSecretsStrict(str) {
+  return redactSecrets(str).replace(TOKEN_FRAGMENT, (m) => `${m.slice(0, 4)}…`);
+}
+
 /**
  * Secrets in a string, or in every string inside an array or object. `where` labels the value
  * (`permissions.allow[3]` below an object). `masked` is the first four characters and `…`: the secret never appears in the result.

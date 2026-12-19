@@ -10,6 +10,9 @@ export const isExcluded = (rel) => rel.split('/').some((s) => EXCLUDED_DIRS.has(
 /** Parent directory of `rel`: 'a/b/c.md' → 'a/b', 'c.md' → ''. */
 export const dirOf = (rel) => (rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '');
 
+/** How a directory is shown in output: '.' for the root. */
+export const showDir = (d) => (d === '' ? '.' : d);
+
 /** `name` inside `dir` ('' is the root). */
 export const joinPath = (dir, name) => (dir ? `${dir}/${name}` : name);
 

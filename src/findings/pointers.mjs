@@ -116,11 +116,14 @@ export function pointerFindings(core) {
 
   for (const [file, { text, alwaysOn }] of core.texts) {
     if (!alwaysOn) continue;
+    const seen = new Map(); // identical placeholder lines in one file are told apart by their order
     for (const ph of placeholders(text, core.loc)) {
       const visible = ph.text.replace(CODE_SPAN, (m) => ' '.repeat(m.length)).trim();
       if (!PLACEHOLDER_AT_START.test(visible) && !PLACEHOLDER_AFTER_COLON.test(visible)) continue;
+      const n = seen.get(ph.text) ?? 0;
+      seen.set(ph.text, n + 1);
       out.push(finding('PB024', {
-        key: ph.text,
+        key: `${ph.text}#${n}`,
         file,
         line: ph.line,
         message: `${file} loads at every session start with an unfilled placeholder: ${quote(ph.text)}.`,

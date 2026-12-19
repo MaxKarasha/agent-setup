@@ -2,7 +2,7 @@
 // Runtime imports: node:* and sibling modules only.
 import { createHash } from 'node:crypto';
 import { byId } from '../catalog.mjs';
-import { redactSecrets } from '../settings.mjs';
+import { redactSecretsStrict } from '../settings.mjs';
 
 /** Build directories: a pointer into one of them names build output, not a shared source file. */
 export const BUILD_DIRS = new Set(['dist', 'build', 'out', '.next', 'coverage', 'node_modules']);
@@ -28,7 +28,7 @@ export function fingerprint(id, file, key) {
 /**
  * A Finding: {id, smell, severity, confidence, file, line, message, evidence, tokens, label, fingerprint}.
  * `key` identifies the finding within its file for the fingerprint (see `fingerprint`); it is hashed, never stored.
- * Message and evidence pass through `redactSecrets`, so a quoted line never carries a credential.
+ * Message and evidence pass through `redactSecretsStrict`, so a quoted line never carries a credential.
  * `label` is 'estimated' unless the numbers were measured.
  */
 export function finding(id, { file, line = null, key, message, evidence, tokens = null, label = 'estimated', confidence = 'high', severity }) {
@@ -42,8 +42,8 @@ export function finding(id, { file, line = null, key, message, evidence, tokens 
     confidence,
     file: file ?? null,
     line: line ?? null,
-    message: redactSecrets(message),
-    evidence: redactSecrets(evidence),
+    message: redactSecretsStrict(message),
+    evidence: redactSecretsStrict(evidence),
     tokens,
     label,
   };
@@ -54,9 +54,9 @@ export function finding(id, { file, line = null, key, message, evidence, tokens 
 /** 12345 → "12,345". */
 export const fmt = (n) => Number(n).toLocaleString('en-US');
 
-/** A line as evidence: trimmed, at most 160 characters, in double quotes. */
+/** A line as evidence: secrets redacted first (a cut must never split a token past recognition), trimmed, at most 160 characters, in double quotes. */
 export function quote(text) {
-  const t = String(text ?? '').trim();
+  const t = redactSecretsStrict(String(text ?? '')).trim();
   return `"${t.length > 160 ? `${t.slice(0, 157)}…` : t}"`;
 }
 
