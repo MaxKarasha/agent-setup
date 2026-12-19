@@ -19,8 +19,9 @@ a rule governs that breaks the rule (the snippet shows it), a file written where
 first, then search events for its concrete form (the command, the path glob, the API name). One event is a signal;
 the same violation in several sessions is a pattern.
 
-Before calling it a violation, check the rule's age: `git blame --date=short -L <line>,<line> -- <file>`. Events
-older than the rule are not violations (PB112, when not to act).
+Before calling it a violation, check when the rule was first added:
+`git log --format=%cs --no-patch -L <line>,<line>:<file> | tail -1`. Events older than that date are not violations
+(PB112, when not to act).
 
 ## Absence, dilution, defiance
 
@@ -36,9 +37,9 @@ Classify each violated rule by what the agent had in context when it acted. Run 
   line among hundreds of unrelated ones, or contradicted by another loaded line. *Proposal*: slim the surroundings
   (move task-only material out, delete no-ops and duplicates), move the rule up, or resolve the conflict.
 - **Defiance**: the rule was in context, near the top of a file within budget, unambiguous, and the agent still acted
-  against it, in more than one session. *Proposal*: enforce it in T3: `permissions.deny` for a command, a PreToolUse
-  hook for a pattern a command can test, a lint rule or test for code. Only defiance justifies a hook, and only for a
-  violation the events show.
+  against it, in more than one session. *Proposal*: enforce it in T3: a PreToolUse hook that parses the command and
+  exits 2 to block it (argument-level bans such as `--force`), a `permissions.deny` entry for a whole command, a lint
+  rule or test for code. Only defiance justifies a hook, and only for a violation the events show.
 
 When `loads.jsonl` covers the violating session, it decides absence directly (was the rule's file loaded before the
 event?). Without it, the classification rests on `explain`: set confidence to `medium` and say that the start
@@ -46,8 +47,9 @@ directory and the session's compaction state are assumed.
 
 Example chain for one finding (PB112): *evidence* "3 of 50 sessions ran `git push --force` (`sessions.json`, latest
 2026-12-02); the ban is `docs/git.md:88`, reached only through a pointer without a trigger in `CLAUDE.md:14`" →
-*conclusion* absence: sessions never load `docs/git.md` → *proposal* move the ban into `CLAUDE.md` guardrails and add
-`Bash(git push --force:*)` to `permissions.deny`, since a forced push is irreversible.
+*conclusion* absence: sessions never load `docs/git.md` → *proposal* move the ban into the `CLAUDE.md` guardrails →
+*alternative* a PreToolUse hook now, rejected while the rule has never been in context: it becomes the proposal if
+forced pushes recur after the move (defiance).
 
 ## Privacy
 

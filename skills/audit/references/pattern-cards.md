@@ -68,20 +68,22 @@ ids, scan fields (`scan.json`) or session evidence.
 
 ## `permissions.deny` for command bans
 
-- **Signal:** a prose ban on a command ("never `git push --force`", "never `terraform apply`") and, for defiance,
-  session events of that command.
-- **Pattern:** `"permissions": {"deny": ["Bash(git push --force:*)"]}` in the committed `.claude/settings.json`; the
-  prose keeps one line with the reason. Deny wins over ask and allow.
-- **Cost:** S. **Effect:** enforced at zero context cost; the prose line can shrink.
-- **When not:** the command is legitimate in some flows the team runs through the agent; use `ask` instead. Sessions
-  started in a subdirectory do not read the root's settings (inferred from the measured hook behaviour): say so.
+- **Signal:** a prose ban on a whole command or command prefix ("never `terraform apply`", "never `npm publish`").
+- **Pattern:** `"permissions": {"deny": ["Bash(terraform apply:*)"]}` in the committed `.claude/settings.json`, one
+  entry per known spelling; the prose keeps one line with the reason. Deny wins over ask and allow.
+- **Cost:** S. **Effect:** blocks the listed forms at zero context cost; the prose line can shrink.
+- **When not:** the ban is on an argument (`--force`, `-f`, `+main`): prefix rules miss its variants, so it needs a
+  PreToolUse hook that parses the command, proposed only for defiance (`apply.md`). Also not when the command is
+  legitimate in flows the team runs through the agent: use `ask`. Sessions started in a subdirectory do not read the
+  root's settings (measured for Read rules, Claude Code 2.1.353): say so.
 
 ## Edit-time hook
 
 - **Signal:** PB022, or PB101 / PB111 rules the repository's formatter or linter can check.
 - **Pattern:** a PostToolUse hook on `Edit|Write|MultiEdit` in `.claude/settings.json` that runs the repository's own
   formatter or linter on the edited file and prints only errors.
-- **Cost:** S. **Effect:** mechanical rules leave the prose; violations are fixed in the same turn.
+- **Cost:** S. **Effect:** mechanical rules leave the prose; the hook prints errors to stderr and exits 2, which
+  feeds them back to Claude, so they are fixed in the same turn.
 - **When not:** the tool is slow per file (over a few seconds), or sessions usually start in subdirectories, where
   project hooks do not run (measured).
 
@@ -105,9 +107,9 @@ ids, scan fields (`scan.json`) or session evidence.
 
 ## Agent contract
 
-- **Signal:** no contract block in T1, and either rules of this kind sit only in the personal layer (`scan.personal`
-  shows a personal `CLAUDE.md`; summarise it by kind, never quote it) or session evidence shows the gap (unreported
-  unverified changes, mixed commit identities or trailers in `git log`). Absence alone is a `low` suggestion.
+- **Signal:** no contract block in T1, and either, with consent (b), the personal `~/.claude/CLAUDE.md` holds rules
+  of this kind that the repository lacks (summarise them by kind, never quote them), or the evidence shows the gap
+  (session events, mixed commit identities or trailers in `git log`). Absence alone is a `low` suggestion.
 - **Pattern:** a short T1 block of team rules that change default behaviour, for example:
   - every answer after a change ends with a line "Not verified / risks:" naming what was not checked (tests, build,
     other callers);

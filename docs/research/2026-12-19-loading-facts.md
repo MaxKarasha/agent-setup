@@ -180,17 +180,17 @@ Additional measured value, not one of the four booleans: lazy-file truncation ob
 
 ## Reproducing
 
-Requirements: `claude` (authenticated), `node`, `git`, `awk`, bash. The script writes only under its work directory, which must be empty or carry the `.agent-setup-spike` marker from an earlier run (otherwise it refuses and exits 2); with no argument it uses a fresh `mktemp -d`. It runs 15 short sessions on the cheap model: see the side effects at the top of this note.
+Requirements: `claude` (authenticated), `node`, `git`, `awk`, bash. The script writes only under the work directory you pass, which must be empty or carry the `.agent-setup-spike` marker from an earlier run (otherwise it refuses and exits 2). The work directory is required and must lie outside the system temp dir, with no `CLAUDE.md`, `CLAUDE.local.md` or `.claude/rules` in any ancestor: sessions in a temp dir load no project instructions (see the [addendum](#addendum-2026-12-19-later-the-same-day)), and ancestor files would load into every session. It runs 15 short sessions on the cheap model: see the side effects at the top of this note.
 
 ```sh
-# 1. Run the whole spike. Prints the work dir at the end.
-CLAUDE_BIN=claude MODEL=haiku tools/spike-loading.sh
+# 1. Run the whole spike in a work dir outside the system temp dir. Prints the work dir at the end.
+CLAUDE_BIN=claude MODEL=haiku tools/spike-loading.sh ~/spike-work
 
-# 2. Or choose the work dir yourself (empty, or left by a previous run).
-CLAUDE_BIN=claude tools/spike-loading.sh "$(mktemp -d)"
+# 2. Re-run into the same dir (it carries the marker from the first run).
+CLAUDE_BIN=claude tools/spike-loading.sh ~/spike-work
 
 # 3. If your Claude Code does not apply the project hook, pass it as a flag instead.
-HOOK_VIA=flag CLAUDE_BIN=claude tools/spike-loading.sh
+HOOK_VIA=flag CLAUDE_BIN=claude tools/spike-loading.sh ~/spike-work
 ```
 
 What the script does:
@@ -220,4 +220,24 @@ To read a result: `cat results/<session>/loads.jsonl` for the raw hook lines and
 - One Claude Code version (2.1.353) and one platform. Re-run after upgrades.
 - Each session was run 5 to 6 times as the script evolved (`e-big` 9 times); results agreed across runs unless noted above. Quoted lines and numbers come from the final run; statements about earlier runs are marked *unquoted*.
 - The lazy-file cap was bracketed (full at 50,016; cut at about 150,000), not bisected.
+- Sessions in a system temp dir behaved differently in two runs on the same version (addendum).
 - Auto-memory (`MEMORY.md`) loading, startup files above 45,000 chars, lazy files between 50,016 and 223,525 chars, and an `Edit` without a prior `Read` were not measured.
+
+## Addendum (2026-12-19, later the same day)
+
+Two further measurements on the same version (Claude Code 2.1.353, model `haiku`, headless `claude -p`), made in a non-temp, gitignored folder. Hook lines are not quoted here; the method is given so they can be reproduced.
+
+### Sessions in a system temp dir load no project instructions
+
+- **Method:** the spike fixture above (and, separately, a scratch repository with `agent-setup measure start`) with the `InstructionsLoaded` logger, sessions started with their working directory in `/private/tmp` and in a `mktemp -d` directory under `/var/folders`; then the same fixture copied to a non-temp folder that had never been trusted.
+- **Observed:** in the temp dirs every session logged exactly one event, the user `~/.claude/CLAUDE.md`, and the session's `instructions` attachment listed only that file: no project `CLAUDE.md`, `CLAUDE.local.md` or `.claude/rules`. In the non-temp folder the project files loaded as described above.
+- **Behaviour changed between runs on the same version.** The runs recorded in the body of this note were made in a `mktemp -d` work dir and logged five or more events per session. A rerun of `tools/spike-loading.sh` in `mktemp -d` the same day gave one event per session. The client version did not change, so the switch is probably server-side (a feature flag); treat temp-dir behaviour as unstable and measure outside temp dirs. The spike script now requires a work dir outside the system temp dir.
+- **Rerun outside temp:** the full spike run in a non-temp work dir the same day reproduced the body's results: 5 events for the Grep and Glob sessions with no `path_glob_match`, 0 events for the project hook from `app/` and 6 with `--settings`, `nested_traversal` and `path_glob_match` on Read of `app/x.scss`, and `huge/` and `longlines/` delivered cut at about 150,200 chars with the end marker absent.
+- **Consequence:** CI jobs or scripts that clone into a temp dir and run `claude -p` there work without the project's instructions.
+
+### Root `permissions.deny` does not protect sessions started in a subdirectory
+
+- **Method:** root `.claude/settings.json` with `{"permissions":{"deny":["Read(/secret.txt)","Read(/app/secret.txt)","Read(**/secret.txt)"]}}`, files `secret.txt` and `app/secret.txt`. One session started at the root asked to read `secret.txt`; one session started in `app/` asked to read `app/secret.txt`.
+- **Observed:** from the root, the Read was refused as denied by the permission settings. From `app/`, the Read returned the file's content.
+- **Result:** project settings, permissions included, are read from the start directory only, as caveat 1 found for hooks. Read was tested; Bash and Edit rules were not.
+

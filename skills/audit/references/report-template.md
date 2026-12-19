@@ -13,15 +13,22 @@ Where each value comes from:
   `maturity` the level (null if not computed). With no dollar amount in the summary, `costBefore` is 0 and
   `notVerified` says why. The `…After` values are your projection once the plan is applied.
   `label` is `estimated` unless a pasted baseline or `calibrate` backs it.
-- `startup`: one row per `scan.startDirs[]`: `tokensBefore` = its `tracked.tokens`, `tokensProjected` after the plan.
+- `startup`: one row per `scan.startDirs[]`: `dir` as in the scan, `tokensBefore` = its `tracked.tokens`,
+  `tokensProjected` after the plan, `label` (`estimated` unless measured).
 - `findings`: every scan finding (confirmed with `verdict: "proposed"`, dismissed with `verdict: "keep"`) and every
   PB1xx finding you judged. `fingerprint`: the scan's for PB0xx. For PB1xx, compute one so a rejection can be
-  remembered: the first 12 hex characters of SHA-1 over `<id>|<file>|<key>`, where the key is the section heading or
-  the rule's text, e.g.
+  remembered: the first 12 hex characters of SHA-1 over `<id>|<file>|<key>` (`-` for a null file), with one key per
+  kind of finding, copied exactly from the file:
+  - section-level (PB102, PB106): the section's heading line, `#` marks included;
+  - line-level (PB101, PB103, PB104, PB105, PB107, PB108, PB111, PB112): the rule's line, trimmed; for a pair (PB103,
+    PB107) the line in the finding's `file`;
+  - PB109: the legacy pattern's identifier (class, function or API name); PB110: the word `review-step`.
+
   `node -e 'console.log(require("crypto").createHash("sha1").update(process.argv[1]).digest("hex").slice(0,12))' 'PB106|CLAUDE.md|## Release process'`.
-- `plan`: ordered steps, each with the `findingIds` it resolves and a one-line `summary`; your recommended order
-  first (highest effect per cost, safety and lost rules before savings).
-- `goodPractices`: what already works, each with evidence, so nobody "fixes" it.
+  Edit the line or heading and the fingerprint changes, so a `keep` verdict lapses when its text does.
+- `plan`: ordered steps, each with `order` (1, 2, …), the `findingIds` it resolves and a one-line `summary`; your
+  recommended order first (highest effect per cost, safety and lost rules before savings).
+- `goodPractices`: what already works, each with a `title` and its `evidence`, so nobody "fixes" it.
 - `builtins`: Claude Code built-ins worth running and why (`/doctor prompt-audit` for wording conflicts across files,
   `/context` for the live window, `/doctor` for unused plugins and MCP servers).
 - `notVerified`: what this audit did not check (hooks not run, no session history, a start directory not modelled,

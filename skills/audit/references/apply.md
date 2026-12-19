@@ -1,11 +1,12 @@
 # Apply
 
-Read it in step 7 (verdicts) and step 8 (picked items). The user picked the item; you decide the exact text.
+Read it in step 8. The user picked the item or rejected it; you decide the exact text.
 
 ## The cycle, for every item
 
 1. List every file the item touches, new files included.
-2. `agent-setup backup <file>...` and note the id it prints. Items that touch the same file share one backup.
+2. `agent-setup backup <file>...` and note the id it prints. Items that touch the same file share one backup, and
+   `revert <id>` undoes every item under that id: keep a list of the items each id covers and show it to the user.
 3. Edit. Text you add goes in the chosen language.
 4. `agent-setup backup --applied <id>`, so `revert` can tell this apply from a later hand edit.
 5. Check the item's own effect: `agent-setup explain <dir or file>` for loading changes, `agent-setup scan` for
@@ -30,11 +31,22 @@ read it, routed by section for large files. Effect: the import's tokens leave ev
 3. Keep each new file under 30,000 chars, so it stays clear of both truncation caps.
 4. `explain` the root and each affected area before and after.
 
-## `permissions.deny` for command bans
+## Command bans: `permissions.deny` or a PreToolUse hook
 
-Add `Bash(<command prefix>:*)` to `permissions.deny` in the committed `.claude/settings.json` (create it with only
-that key if absent). Deny wins over ask and allow; a rule for `Edit(path)` also covers Write. Keep one prose line
-with the reason. Tell the user that sessions started in a subdirectory read that directory's settings, not the root's.
+`Bash(…)` deny rules match a command prefix, so they hold only for bans on a whole command or prefix
+(`terraform apply`, `npm publish`, `kubectl delete`). Add `Bash(<prefix>:*)` to `permissions.deny` in the committed
+`.claude/settings.json` (create it with only that key if absent), one entry per known spelling of the prefix
+(`docker compose down` and `docker-compose down`). Deny wins over ask and allow; a rule for `Edit(path)` also covers
+Write. Keep one prose line with the reason.
+
+A ban on an argument (`git push --force`) slips past prefix rules: `git push -f`, `git push origin +main` and
+`git -C . push --force` all miss `Bash(git push --force:*)`. For those, propose a PreToolUse hook on `Bash` that
+reads `tool_input.command` from the JSON on stdin, parses it, and on a match prints the reason to stderr and exits 2,
+which blocks the call and shows Claude the reason; it exits 0 otherwise. Such a hook is for defiance (`evidence.md`).
+
+Describe the effect as "blocks the listed forms", never as "enforced". Tell the user that a session started in a
+subdirectory reads that directory's settings, not the root's, so root deny rules and hooks do not protect it
+(measured, Claude Code 2.1.353).
 
 ## Decisions view (PB012)
 
@@ -51,14 +63,16 @@ PB009: replace the mixed-concern glob with a work-type routed row, or narrow it 
 ## Edit-time hook (PB022)
 
 A `PostToolUse` entry with matcher `Edit|Write|MultiEdit` whose command reads the hook's JSON on stdin, takes
-`tool_input.file_path`, and runs the repository's own formatter or linter on that file, exiting non-zero with the
-errors only. Use the command the repository already runs in CI or `package.json`; ask before adding a dependency
-such as `jq`.
+`tool_input.file_path`, and runs the repository's own formatter or linter on that file. When clean it prints nothing
+and exits 0. On errors it prints only the errors to stderr and exits 2: only exit 2 feeds stderr back to Claude;
+another non-zero exit shows it to the user alone, and the agent never sees the problem. Use the command the
+repository already runs in CI or `package.json`; ask before adding a dependency such as `jq`.
 
 ## CI check
 
 Ask first: this adds files that run in the team's pipeline.
-1. `.agent-setup.json`: `{"standardVersion": "0.1"}`, plus `class` if the user overrides the detected one.
+1. `.agent-setup.json`: add `"standardVersion": "0.1"` (and `class` if the user overrides the detected one),
+   keeping every existing key; create the file with only those keys if absent.
 2. Copy `dist/agent-setup-check.mjs` from the plugin root (the folder that holds the CLI's `bin/`) to
    `tools/agent-setup-check.mjs`, unchanged.
 3. Host from `git remote -v`: GitHub → the plugin's `ci/github-actions.yml` to `.github/workflows/agent-setup.yml`;
@@ -81,8 +95,10 @@ language. Leave existing lines that already say the same thing in place and skip
 
 ## Verdicts
 
-A rejected item becomes a `keep` verdict in `.agent-setup.json`, with the same backup cycle:
+Written first in step 8. A rejected item becomes a `keep` verdict in `.agent-setup.json`, with the same backup
+cycle:
 `{"fingerprint": "<12 hex>", "decision": "keep", "reason": "<the user's reason>", "by": "<git config user.name>",
 "date": "YYYY-MM-DD"}` appended to `verdicts`. Scan findings use their fingerprint. A PB1xx finding uses the
 fingerprint written in the report (see `report-template.md`). The scanner then stops raising that PB0xx finding,
-and step 5 skips that PB1xx finding until its evidence changes.
+and step 5 skips that PB1xx finding. Both fingerprints hash the finding's text key, so when the line or heading
+changes, the fingerprint changes and the finding is judged again.

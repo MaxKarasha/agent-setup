@@ -29,7 +29,7 @@ because it sees nothing of this conversation:
 ## Merge
 
 - A subagent that fails or returns no JSON is re-dispatched once; after that, its area goes into `notVerified`.
-- Deduplicate by fingerprint; for PB1xx without one, by id, file and overlapping lines.
+- Deduplicate by fingerprint (every finding has one; PB1xx keys per `report-template.md`).
 - Judge across areas yourself: conflicts and duplicates between the root and an area or between areas (PB103,
   PB107), and anything an area finding attributes to a root file.
 - Check that every finding of `.agent-setup/scan.json` is covered by an area's verdict or yours.

@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 # spike-loading.sh — measure how Claude Code loads instruction files into context.
 #
-# Builds a throwaway git repo under the system temp dir, then runs headless
+# Builds a throwaway git repo under the work dir you name, then runs headless
 # `claude -p` sessions against it. An `InstructionsLoaded` hook appends every hook
 # payload (one JSON object per line) to the session's own loads.jsonl, so the load
 # order, `memory_type` and `load_reason` are recorded as raw evidence.
 #
-# Usage:   tools/spike-loading.sh [work-dir]
+# Usage:   tools/spike-loading.sh <work-dir>
+#          <work-dir> is required and must lie outside the system temp dir: Claude Code 2.1.353 loads no
+#          project CLAUDE.md, CLAUDE.local.md or rules for sessions whose cwd is in a system temp dir
+#          (/tmp, /private/tmp, /var/folders, $TMPDIR; measured 2026-12-19, see the addendum of
+#          docs/research/2026-12-19-loading-facts.md). It must also have no CLAUDE.md, CLAUDE.local.md or
+#          .claude/rules in any ancestor directory, because those would load into every session.
 # Env:     CLAUDE_BIN  claude executable        (default: claude)
 #          MODEL       model for the sessions   (default: haiku)
 #          MAX_TURNS   --max-turns per session  (default: 3)
@@ -22,9 +27,8 @@
 #     evidence.txt is built from those transcripts.
 #   - Your user-level CLAUDE.md applies to the sessions and shows up in loads.jsonl.
 #   - Result files contain your local paths: redact them before sharing.
-#   - [work-dir] is only reused if it is empty or was created by this script (it holds a
-#     .agent-setup-spike marker); otherwise the script refuses. Without an argument a
-#     fresh mktemp -d directory is used.
+#   - <work-dir> is only reused if it is empty or was created by this script (it holds a
+#     .agent-setup-spike marker); otherwise the script refuses.
 set -euo pipefail
 
 CLAUDE_BIN="${CLAUDE_BIN:-claude}"
@@ -32,14 +36,38 @@ MODEL="${MODEL:-haiku}"
 MAX_TURNS="${MAX_TURNS:-3}"
 HOOK_VIA="${HOOK_VIA:-project}"
 
-WORK="${1:-$(mktemp -d)}"
+if [ $# -lt 1 ] || [ -z "$1" ]; then
+  echo "usage: tools/spike-loading.sh <work-dir>  (outside the system temp dir; see the header)" >&2
+  exit 2
+fi
+WORK="$1"
 mkdir -p "$WORK"
 WORK="$(cd "$WORK" && pwd -P)"
+# Sessions in a system temp dir load no project instructions (measured): refuse those locations.
+for t in /tmp /private/tmp /var/folders /private/var/folders "${TMPDIR:-}"; do
+  [ -n "$t" ] && [ -d "$t" ] || continue
+  tp="$(cd "$t" && pwd -P)"
+  case "$WORK/" in
+    "$tp"/*) echo "spike-loading: $WORK is inside the system temp dir $tp; pick a work dir elsewhere." >&2; exit 2 ;;
+  esac
+done
+# Ancestor instruction files would load into every session and confound the results.
+d="$(dirname "$WORK")"
+while :; do
+  for f in CLAUDE.md CLAUDE.local.md .claude/rules; do
+    if [ -e "$d/$f" ] && [ "$d/$f" != "$HOME/.claude/rules" ]; then
+      echo "spike-loading: $d/$f would load into every session; pick a work dir with no instruction files above it." >&2
+      exit 2
+    fi
+  done
+  [ "$d" = / ] && break
+  d="$(dirname "$d")"
+done
 MARKER="$WORK/.agent-setup-spike"
 # Only touch a directory that is empty or that an earlier run of this script created.
 if [ ! -e "$MARKER" ] && [ -n "$(ls -A "$WORK")" ]; then
   echo "spike-loading: refusing to use non-empty $WORK (no .agent-setup-spike marker)." >&2
-  echo "Pass an empty directory, or no argument for a fresh temp dir." >&2
+  echo "Pass an empty directory, or one an earlier run created." >&2
   exit 2
 fi
 : > "$MARKER"
