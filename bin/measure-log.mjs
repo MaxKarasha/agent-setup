@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The InstructionsLoaded hook of `agent-setup measure`: reads the event from stdin and appends one line to
 // <cwd>/.agent-setup/loads.jsonl. It runs inside a session, so it never prints, never throws and always exits 0.
-// Runtime imports: node:* only.
+// Self-contained on purpose: `measure start` copies this file into the repository, so it imports node:* only.
 import { appendFileSync, existsSync, mkdirSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
@@ -23,7 +23,7 @@ function rel(cwd, path) {
   if (typeof path !== 'string' || path === '') return null;
   if (!isAbsolute(path)) return path;
   const r = relative(cwd, path);
-  return r === '' || r.startsWith('..') || isAbsolute(r) ? path : r.split(sep).join('/');
+  return r === '' || r === '..' || r.startsWith(`..${sep}`) || isAbsolute(r) ? path : r.split(sep).join('/');
 }
 
 async function run() {

@@ -13,7 +13,8 @@ Run the CLI as `npx agent-setup measure …`, or `node "${CLAUDE_PLUGIN_ROOT}/bi
 3. `start`:
    - Run `measure start`. It adds one InstructionsLoaded hook to `.claude/settings.local.json` and records it in `.agent-setup/measure.json`. Nothing else in the repository changes.
    - Tell the user to add `.agent-setup/` to `.gitignore`. Do not edit it.
-   - Tell the user to work normally in new sessions started in this directory, then come back and ask for `stop`. A session that is already open does not log.
+   - Tell the user to start Claude Code from the repository root: project hooks are not inherited by sessions started in a subdirectory (measured, `docs/research/2026-12-19-loading-facts.md`, caveat 1). A session that is already open does not log.
+   - Tell the user to work normally in new sessions, then come back and ask for `stop`, and to run `stop` before uninstalling the plugin.
 4. `stop`:
    - Run `measure stop`. It removes exactly the hook `start` added and prints the summary.
    - Show the summary as a table: file, reason, loads, tokens per load, total, sorted by total.

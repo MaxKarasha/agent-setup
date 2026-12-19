@@ -3,6 +3,7 @@
 // is sent only in the `x-api-key` header and never printed, logged or written. This is the only code that uses the
 // network, and only when the user runs `agent-setup calibrate`. Runtime imports: node:* and sibling modules only.
 import { listFiles, readText } from './files.mjs';
+import { isExcluded } from './paths.mjs';
 import { redactSecretsStrict } from './settings.mjs';
 import { safeText } from './safe-text.mjs';
 import { estimateTokens } from './tokens.mjs';
@@ -22,7 +23,9 @@ export class CalibrateError extends Error {
 
 export const NO_KEY = 'ANTHROPIC_API_KEY is not set; calibrate needs it to count tokens with the API (nothing was sent)';
 
-const isInstructionFile = (path) => /(^|\/)(CLAUDE|AGENTS)\.md$/.test(path) || /^\.claude\/rules\/.+\.md$/.test(path);
+export const NO_FILES = 'no instruction files (CLAUDE.md, AGENTS.md, .claude/rules/*.md) to count';
+
+const isInstructionFile = (path) => !isExcluded(path) && (/(^|\/)(CLAUDE|AGENTS)\.md$/.test(path) || /^\.claude\/rules\/.+\.md$/.test(path));
 
 /**
  * The instruction files to count: `CLAUDE.md`, `AGENTS.md` and `.claude/rules/**.md`, largest first, at most `max`.
@@ -39,13 +42,13 @@ export function pickSamples(root, { max = 10 } = {}) {
 }
 
 /**
- * Counts the tokens of `samples` ({path, text}) with the API, minus the count of an empty message (the fixed overhead
- * of one request), and compares with the estimate.
+ * Counts the tokens of `samples` ({path, text}) with the API, minus the count of a one-character message (the fixed overhead
+ * of one request; a one-character message, as an empty one may be refused), and compares with the estimate.
  * @returns {Promise<{ratio: number, model: string, samples: {path: string, estimated: number, counted: number}[]}>} ratio = Σcounted / Σestimated
  */
 export async function calibrate(samples, { apiKey, model = process.env.AGENT_SETUP_MODEL || DEFAULT_MODEL, fetchImpl = globalThis.fetch } = {}) {
   if (!apiKey) throw new CalibrateError(NO_KEY, 'input');
-  if (samples.length === 0) throw new CalibrateError('no instruction files (CLAUDE.md, AGENTS.md, .claude/rules/*.md) to count', 'input');
+  if (samples.length === 0) throw new CalibrateError(NO_FILES, 'input');
 
   const count = async (content) => {
     let res;
@@ -74,10 +77,10 @@ export async function calibrate(samples, { apiKey, model = process.env.AGENT_SET
     return body.input_tokens;
   };
 
-  const baseline = await count('');
+  const baseline = await count('.');
   const rows = [];
   for (const { path, text } of samples) rows.push({ path, estimated: estimateTokens(text), counted: (await count(text)) - baseline });
   const estimated = rows.reduce((n, r) => n + r.estimated, 0);
-  if (estimated === 0) throw new CalibrateError('no instruction files (CLAUDE.md, AGENTS.md, .claude/rules/*.md) to count', 'input');
+  if (estimated === 0) throw new CalibrateError(NO_FILES, 'input');
   return { ratio: rows.reduce((n, r) => n + r.counted, 0) / estimated, model, samples: rows };
 }

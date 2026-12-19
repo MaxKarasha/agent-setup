@@ -3,9 +3,9 @@
 // `.agent-setup/measure.json` (what was added), and only on an explicit `measure start` or `measure stop`; the hook
 // itself (`bin/measure-log.mjs`) appends to `.agent-setup/loads.jsonl`. Counts and files are `measured`; token numbers
 // are `estimated` from the file as it is now. Runtime imports: node:* and sibling modules only.
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { readText } from './files.mjs';
 import { safeText } from './safe-text.mjs';
 import { charCount, estimateTokens } from './tokens.mjs';
@@ -13,15 +13,19 @@ import { charCount, estimateTokens } from './tokens.mjs';
 export const WORK_DIR = '.agent-setup';
 export const LOG_FILE = `${WORK_DIR}/loads.jsonl`;
 export const STATE_FILE = `${WORK_DIR}/measure.json`;
+/** The hook script, copied into the repository so the hook does not depend on where the plugin or npx cache lives. */
+export const HOOK_COPY = `${WORK_DIR}/measure-log.mjs`;
+/** Largest `loads.jsonl` that is read. */
+export const MAX_LOG_BYTES = 16 * 1024 * 1024;
 export const SETTINGS_FILE = '.claude/settings.local.json';
 const EVENT = 'InstructionsLoaded';
 
 /** The user's input cannot be used (settings that are not JSON, a damaged state file). The CLI exits with 2. */
 export class MeasureError extends Error {}
 
-/** `node "<plugin root>/bin/measure-log.mjs"` */
-export function hookCommand(pluginRoot) {
-  return `node "${join(resolve(pluginRoot), 'bin', 'measure-log.mjs')}"`;
+/** `node "<root>/.agent-setup/measure-log.mjs"`: the hook runs the copy `start` makes in the repository. */
+export function hookCommand(root) {
+  return `node "${join(resolve(root), HOOK_COPY)}"`;
 }
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -74,80 +78,118 @@ function indexOfEntry(settings, entry) {
 
 /**
  * Adds the InstructionsLoaded hook that logs every instruction file a session loads. Keeps every other key, idempotent.
+ * It copies `<pluginRoot>/bin/measure-log.mjs` to `.agent-setup/measure-log.mjs` (the hook runs that copy) and moves
+ * an existing `loads.jsonl` to `loads-<time>.jsonl`, so a measurement never mixes with an earlier one.
  * @returns {{settingsPath: string, command: string}}
  */
 export function startMeasure(root, { pluginRoot }) {
+  root = resolve(root);
   const settingsPath = join(root, SETTINGS_FILE);
-  const command = hookCommand(pluginRoot);
+  const command = hookCommand(root);
   const entry = { hooks: [{ type: 'command', command }] };
   const state = readState(root);
   let settings = readSettingsFile(settingsPath);
-  const created = { file: settings === null, hooks: !settings?.hooks, event: !settings?.hooks?.[EVENT] };
+  const created = { dir: !existsSync(join(root, '.claude')), file: settings === null, hooks: !settings?.hooks, event: !settings?.hooks?.[EVENT] };
+  let pushed = true;
   if (settings === null) settings = {};
 
-  if (state && indexOfEntry(settings, state.entry) !== -1) {
-    // already measuring: keep the record, and replace the entry only when the plugin moved
-    if (sameJson(state.entry, entry)) return { settingsPath, command };
-    settings.hooks[EVENT].splice(indexOfEntry(settings, state.entry), 1);
+  const recorded = state ? indexOfEntry(settings, state.entry) : -1;
+  const copySource = join(resolve(pluginRoot), 'bin', 'measure-log.mjs');
+  if (recorded !== -1 && sameJson(state.entry, entry)) {
+    // already measuring: refresh the copy, keep the record
+    copyFileSync(copySource, join(root, HOOK_COPY));
+    return { settingsPath, command };
+  }
+  if (recorded !== -1) {
+    // the recorded entry names another place (the repository moved): replace it, keep what the first start recorded
+    if (state.pushed) settings.hooks[EVENT].splice(recorded, 1);
     Object.assign(created, state.created);
   }
   if (indexOfEntry(settings, entry) === -1) {
     settings.hooks ??= {};
     settings.hooks[EVENT] ??= [];
     settings.hooks[EVENT].push(entry);
+  } else {
+    pushed = false; // an identical entry was there before: it is not ours to remove
   }
+  mkdirSync(join(root, WORK_DIR), { recursive: true });
+  copyFileSync(copySource, join(root, HOOK_COPY));
+  if (existsSync(join(root, LOG_FILE))) renameSync(join(root, LOG_FILE), join(root, WORK_DIR, `loads-${new Date().toISOString().replace(/[-:]|\.\d+Z$/g, '')}.jsonl`));
   writeJson(settingsPath, settings);
-  writeJson(join(root, STATE_FILE), { startedAt: new Date().toISOString(), entry, created });
+  writeJson(join(root, STATE_FILE), { startedAt: new Date().toISOString(), entry, pushed, created });
   return { settingsPath, command };
 }
 
 function logLines(root) {
+  const file = join(root, LOG_FILE);
+  let text;
   try {
-    return readFileSync(join(root, LOG_FILE), 'utf8').split('\n').filter((l) => l.trim() !== '');
-  } catch {
+    if (statSync(file).size > MAX_LOG_BYTES) throw new MeasureError(`${LOG_FILE} is larger than ${MAX_LOG_BYTES / (1024 * 1024)} MiB; archive or delete it and measure again`);
+    text = readFileSync(file, 'utf8');
+  } catch (e) {
+    if (e instanceof MeasureError) throw e;
     return [];
   }
+  return text.split('\n').filter((l) => l.trim() !== '');
 }
 
 /** `{on, lines}`: whether the hook is recorded as active, and how many loads are logged. */
 export function measureStatus(root) {
+  root = resolve(root);
   return { on: readState(root) !== null, lines: logLines(root).length };
 }
 
-/** Removes exactly the recorded entry (and the containers `start` created), then summarizes the log. */
+/** Removes exactly the entry `start` added (and the containers and the hook copy it created), then summarizes the log. */
 export function stopMeasure(root) {
+  root = resolve(root);
   const state = readState(root);
   if (state) {
     const settingsPath = join(root, SETTINGS_FILE);
     const settings = readSettingsFile(settingsPath);
-    if (settings) {
-      const i = indexOfEntry(settings, state.entry);
-      if (i !== -1) {
-        settings.hooks[EVENT].splice(i, 1);
-        if (settings.hooks[EVENT].length === 0 && state.created?.event) delete settings.hooks[EVENT];
-        if (Object.keys(settings.hooks).length === 0 && state.created?.hooks) delete settings.hooks;
-        if (Object.keys(settings).length === 0 && state.created?.file) rmSync(settingsPath, { force: true });
-        else writeJson(settingsPath, settings);
+    const i = settings && state.pushed ? indexOfEntry(settings, state.entry) : -1;
+    if (i !== -1) {
+      settings.hooks[EVENT].splice(i, 1);
+      if (settings.hooks[EVENT].length === 0 && state.created?.event) delete settings.hooks[EVENT];
+      if (Object.keys(settings.hooks).length === 0 && state.created?.hooks) delete settings.hooks;
+      if (Object.keys(settings).length === 0 && state.created?.file) rmSync(settingsPath, { force: true });
+      else writeJson(settingsPath, settings);
+      if (state.created?.dir) {
+        try {
+          rmdirSync(join(root, '.claude'));
+        } catch {
+          // not empty: it holds other files now
+        }
       }
     }
+    rmSync(join(root, HOOK_COPY), { force: true });
     rmSync(join(root, STATE_FILE), { force: true });
   }
   return { ...summarize(logLines(root), root), wasOn: state !== null };
 }
 
-/** Text of a logged file as it is now; `~/` is the home directory, an absolute path is read where it is. null when it cannot be read. */
+/** Text of a logged file as it is now when it lies inside `root` (`~/` is the home directory); null when it cannot be read, `outside` true when it lies elsewhere and was not touched. */
 function readLogged(root, path) {
-  const file = path.startsWith('~/') ? join(homedir(), path.slice(2)) : path;
-  return isAbsolute(file) ? readText(dirname(file), basename(file)) : readText(root, file);
+  const abs = resolve(root, path.startsWith('~/') ? join(homedir(), path.slice(2)) : path);
+  const rel = relative(root, abs);
+  if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return { outside: true, text: null };
+  return { outside: false, text: readText(root, rel) };
+}
+
+/** Own property `key` of `obj`, created as a plain data property: a log value such as `__proto__` is a key like any other. */
+function own(obj, key, make) {
+  if (!Object.hasOwn(obj, key)) Object.defineProperty(obj, key, { value: make(), enumerable: true, writable: true, configurable: true });
+  return obj[key];
 }
 
 /**
- * Sessions and loads from the lines of `loads.jsonl` (lines that are not JSON or have no file_path are skipped).
- * `count` is measured; `chars` and `tokens` are one load of the file as it is now (tokens estimated, 0 when the file is gone).
+ * Sessions and loads from the lines of `loads.jsonl` (lines that are not JSON or have no file_path are skipped; every
+ * value in the log is untrusted). `count` is measured; `chars` and `tokens` are one load of the file as it is now
+ * (tokens estimated; 0 when the file is gone; null when it lies outside `root`, where nothing is read).
  * `loads` is sorted by count × tokens, the largest cost first.
- * @returns {{sessions: number, loads: {path: string, reason: string, count: number, chars: number, tokens: number}[], byReason: Record<string, {loads: number, tokens: number}>, labels: Record<string, string>}}
+ * @returns {{sessions: number, loads: {path: string, reason: string, count: number, chars: number|null, tokens: number|null}[], byReason: Record<string, {loads: number, tokens: number}>, labels: Record<string, string>}}
  */
 export function summarize(lines, root) {
+  root = resolve(root);
   const sessions = new Set();
   const groups = new Map();
   for (const line of lines) {
@@ -168,17 +210,19 @@ export function summarize(lines, root) {
   const sizes = new Map();
   const loads = [...groups.values()].map((g) => {
     if (!sizes.has(g.path)) {
-      const text = readLogged(root, g.path);
-      sizes.set(g.path, text === null ? { chars: 0, tokens: 0 } : { chars: charCount(text), tokens: estimateTokens(text) });
+      const { outside, text } = readLogged(root, g.path);
+      if (outside) sizes.set(g.path, { chars: null, tokens: null });
+      else sizes.set(g.path, text === null ? { chars: 0, tokens: 0 } : { chars: charCount(text), tokens: estimateTokens(text) });
     }
     return { ...g, ...sizes.get(g.path) };
   });
-  loads.sort((a, b) => b.count * b.tokens - a.count * a.tokens || b.count - a.count || a.path.localeCompare(b.path) || a.reason.localeCompare(b.reason));
+  const cost = (l) => l.count * (l.tokens ?? 0);
+  loads.sort((a, b) => cost(b) - cost(a) || b.count - a.count || a.path.localeCompare(b.path) || a.reason.localeCompare(b.reason));
   const byReason = {};
   for (const l of loads) {
-    const r = (byReason[l.reason] ??= { loads: 0, tokens: 0 });
+    const r = own(byReason, l.reason, () => ({ loads: 0, tokens: 0 }));
     r.loads += l.count;
-    r.tokens += l.count * l.tokens;
+    r.tokens += cost(l);
   }
   return { sessions: sessions.size, loads, byReason, labels: { sessions: 'measured', count: 'measured', chars: 'measured', tokens: 'estimated' } };
 }
@@ -190,12 +234,14 @@ export function formatSummary(summary) {
     lines.push('no loads logged');
     return `${lines.join('\n')}\n`;
   }
-  const rows = summary.loads.map((l) => [safeText(l.path, { oneLine: true }), l.reason, String(l.count), String(l.chars), String(l.tokens), String(l.count * l.tokens)]);
+  const text = (v) => safeText(v, { oneLine: true });
+  const num = (n) => (n === null ? '-' : String(n));
+  const rows = summary.loads.map((l) => [text(l.path), text(l.reason), String(l.count), num(l.chars), num(l.tokens), l.tokens === null ? '-' : String(l.count * l.tokens)]);
   const head = ['file', 'reason', 'loads', 'chars', 'tokens/load', 'tokens total'];
   const widths = head.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
   const fmtRow = (r) => r.map((c, i) => (i < 2 ? c.padEnd(widths[i]) : c.padStart(widths[i]))).join('  ');
   lines.push(fmtRow(head), ...rows.map(fmtRow));
-  lines.push('by reason: ' + Object.entries(summary.byReason).map(([r, v]) => `${r} ${v.loads} loads, ${v.tokens} tokens`).join('; '));
-  lines.push('loads and chars are measured; tokens are estimated from the file as it is now (tokens total = loads × tokens/load).');
+  lines.push('by reason: ' + Object.entries(summary.byReason).map(([r, v]) => `${text(r)} ${v.loads} loads, ${v.tokens} tokens`).join('; '));
+  lines.push('loads and chars are measured; tokens are estimated from the file as it is now (tokens total = loads × tokens/load). "-": the file lies outside the repository and was not read.');
   return `${lines.join('\n')}\n`;
 }

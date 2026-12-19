@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { measureStatus, MeasureError, startMeasure, stopMeasure, summarize } from '../src/measure.mjs';
+import { formatSummary, measureStatus, MeasureError, startMeasure, stopMeasure, summarize } from '../src/measure.mjs';
 import { main } from '../bin/agent-setup.mjs';
 import { ROOT, tempDir } from './helpers.mjs';
 
 const LOGGER = join(ROOT, 'bin', 'measure-log.mjs');
+const copyOf = (dir) => join(dir, '.agent-setup', 'measure-log.mjs');
 const settingsOf = (dir) => JSON.parse(readFileSync(join(dir, '.claude', 'settings.local.json'), 'utf8'));
 const hookCount = (s) => (s.hooks?.InstructionsLoaded ?? []).length;
 
@@ -30,11 +31,100 @@ test('start keeps existing keys and adds one InstructionsLoaded entry', () => {
   const s = settingsOf(dir);
   assert.deepEqual(s.permissions, { allow: ['Bash(ls)'] });
   assert.equal(hookCount(s), 1);
-  assert.deepEqual(s.hooks.InstructionsLoaded[0], { hooks: [{ type: 'command', command: `node "${LOGGER}"` }] });
+  assert.deepEqual(s.hooks.InstructionsLoaded[0], { hooks: [{ type: 'command', command: `node "${copyOf(dir)}"` }] });
   assert.equal(r.command, s.hooks.InstructionsLoaded[0].hooks[0].command);
   assert.equal(r.settingsPath, join(dir, '.claude', 'settings.local.json'));
   assert.ok(existsSync(join(dir, '.agent-setup', 'measure.json')));
   assert.ok(readFileSync(r.settingsPath, 'utf8').endsWith('}\n'));
+});
+
+test('the hook command points into .agent-setup/ and the copy runs on its own', () => {
+  const dir = tempDir('agent-setup-measure-');
+  const { command } = startMeasure(dir, { pluginRoot: ROOT });
+  assert.equal(command, `node "${join(dir, '.agent-setup', 'measure-log.mjs')}"`);
+  assert.equal(readFileSync(copyOf(dir), 'utf8'), readFileSync(LOGGER, 'utf8'));
+  const r = spawnSync(process.execPath, [copyOf(dir)], { input: JSON.stringify({ session_id: 's', cwd: dir, file_path: join(dir, 'CLAUDE.md'), load_reason: 'session_start' }), encoding: 'utf8' });
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, '');
+  assert.equal(measureStatus(dir).lines, 1);
+  stopMeasure(dir);
+  assert.equal(existsSync(copyOf(dir)), false);
+});
+
+test('start archives an earlier log; stop removes a .claude/ that start created', () => {
+  const dir = tempDir('agent-setup-measure-');
+  mkdirSync(join(dir, '.agent-setup'));
+  writeFileSync(join(dir, '.agent-setup', 'loads.jsonl'), '{"file_path":"old.md"}\n');
+  startMeasure(dir, { pluginRoot: ROOT });
+  const names = readdirSync(join(dir, '.agent-setup'));
+  const archive = names.find((n) => /^loads-\d{8}T\d{6}\.jsonl$/.test(n));
+  assert.ok(archive, names.join(', '));
+  assert.equal(readFileSync(join(dir, '.agent-setup', archive), 'utf8'), '{"file_path":"old.md"}\n');
+  assert.equal(existsSync(join(dir, '.agent-setup', 'loads.jsonl')), false);
+  assert.equal(measureStatus(dir).lines, 0);
+  startMeasure(dir, { pluginRoot: ROOT }); // idempotent: no second archive
+  assert.equal(readdirSync(join(dir, '.agent-setup')).filter((n) => n.startsWith('loads-')).length, 1);
+  stopMeasure(dir);
+  assert.equal(existsSync(join(dir, '.claude')), false);
+});
+
+test('stop keeps a .claude/ that start did not create', () => {
+  const dir = repoWith();
+  writeFileSync(join(dir, '.claude', 'other.json'), '{}');
+  startMeasure(dir, { pluginRoot: ROOT });
+  stopMeasure(dir);
+  assert.ok(existsSync(join(dir, '.claude', 'other.json')));
+});
+
+test('an identical entry that was there before start stays after stop', () => {
+  const dir = repoWith();
+  const entry = { hooks: [{ type: 'command', command: `node "${copyOf(dir)}"` }] };
+  writeFileSync(join(dir, '.claude', 'settings.local.json'), JSON.stringify({ hooks: { InstructionsLoaded: [entry] } }));
+  startMeasure(dir, { pluginRoot: ROOT });
+  assert.equal(hookCount(settingsOf(dir)), 1);
+  stopMeasure(dir);
+  assert.deepEqual(settingsOf(dir), { hooks: { InstructionsLoaded: [entry] } });
+});
+
+test('a recorded entry that names another place is replaced', () => {
+  const dir = repoWith({ permissions: {} });
+  startMeasure(dir, { pluginRoot: ROOT });
+  const old = { hooks: [{ type: 'command', command: 'node "/old/place/.agent-setup/measure-log.mjs"' }] };
+  const s = settingsOf(dir);
+  s.hooks.InstructionsLoaded = [old];
+  writeFileSync(join(dir, '.claude', 'settings.local.json'), JSON.stringify(s));
+  const state = JSON.parse(readFileSync(join(dir, '.agent-setup', 'measure.json'), 'utf8'));
+  writeFileSync(join(dir, '.agent-setup', 'measure.json'), JSON.stringify({ ...state, entry: old }));
+  startMeasure(dir, { pluginRoot: ROOT });
+  const after = settingsOf(dir);
+  assert.equal(hookCount(after), 1);
+  assert.equal(after.hooks.InstructionsLoaded[0].hooks[0].command, `node "${copyOf(dir)}"`);
+  stopMeasure(dir);
+  assert.deepEqual(settingsOf(dir), { permissions: {} });
+});
+
+test('a damaged measure.json is an input error and nothing is written', () => {
+  const dir = repoWith({ permissions: {} });
+  mkdirSync(join(dir, '.agent-setup'));
+  writeFileSync(join(dir, '.agent-setup', 'measure.json'), '{"entry": 5}');
+  const before = readFileSync(join(dir, '.claude', 'settings.local.json'), 'utf8');
+  assert.throws(() => startMeasure(dir, { pluginRoot: ROOT }), (e) => e instanceof MeasureError && /measure\.json/.test(e.message));
+  assert.throws(() => stopMeasure(dir), MeasureError);
+  assert.equal(readFileSync(join(dir, '.claude', 'settings.local.json'), 'utf8'), before);
+  assert.equal(existsSync(copyOf(dir)), false);
+  writeFileSync(join(dir, '.agent-setup', 'measure.json'), 'not json');
+  assert.throws(() => startMeasure(dir, { pluginRoot: ROOT }), MeasureError);
+});
+
+test('hooks or hooks.InstructionsLoaded of the wrong type is an input error and nothing is written', () => {
+  for (const settings of [{ hooks: [] }, { hooks: 'x' }, { hooks: { InstructionsLoaded: {} } }, []]) {
+    const dir = repoWith(settings);
+    const file = join(dir, '.claude', 'settings.local.json');
+    const before = readFileSync(file, 'utf8');
+    assert.throws(() => startMeasure(dir, { pluginRoot: ROOT }), MeasureError, JSON.stringify(settings));
+    assert.equal(readFileSync(file, 'utf8'), before);
+    assert.equal(existsSync(join(dir, '.agent-setup', 'measure.json')), false);
+  }
 });
 
 test('start twice still leaves one entry', () => {
@@ -133,6 +223,34 @@ test('summarize: sessions, loads sorted by count × tokens, byReason', () => {
   });
 });
 
+test('summarize: log values are untrusted (__proto__ reason, control characters, paths outside the repository)', () => {
+  const dir = tempDir('agent-setup-measure-');
+  const outside = tempDir('agent-setup-outside-');
+  writeFileSync(join(outside, 'secret.md'), 'z'.repeat(700));
+  writeFileSync(join(dir, 'a.md'), 'x'.repeat(35));
+  const row = (file_path, load_reason) => JSON.stringify({ session_id: 's', file_path, load_reason });
+  const s = summarize([row('a.md', '__proto__'), row('a.md', '__proto__'), row('a.md', 'evil\u001b[31mred'), row(join(outside, 'secret.md'), 'include'), row('../x.md', 'include')], dir);
+  assert.equal(({}).loads, undefined);
+  assert.equal(Object.prototype.hasOwnProperty.call(Object.prototype, 'tokens'), false);
+  assert.deepEqual(s.byReason['__proto__'], { loads: 2, tokens: 20 });
+  assert.equal(Object.getPrototypeOf(s.byReason), Object.prototype);
+  const out = summarize([row('a.md', 'evil\u001b[31mred\nnext')], dir);
+  const text = formatSummary(out);
+  assert.ok(!text.includes('\u001b'));
+  assert.match(text, /evil\[31mred next/);
+  const outsideRow = s.loads.find((l) => l.path === join(outside, 'secret.md'));
+  assert.deepEqual([outsideRow.chars, outsideRow.tokens], [null, null]);
+  assert.deepEqual([s.loads.find((l) => l.path === '../x.md').chars], [null]);
+  assert.match(formatSummary(s), /-/);
+});
+
+test('a log larger than the cap is an input error', () => {
+  const dir = tempDir('agent-setup-measure-');
+  mkdirSync(join(dir, '.agent-setup'));
+  writeFileSync(join(dir, '.agent-setup', 'loads.jsonl'), Buffer.alloc(16 * 1024 * 1024 + 1, 0x20));
+  assert.throws(() => measureStatus(dir), MeasureError);
+});
+
 test('stop summarizes the log: sessions === 1', () => {
   const dir = repoWith({ permissions: { allow: ['Read'] } });
   writeFileSync(join(dir, 'CLAUDE.md'), '# hi\n');
@@ -160,6 +278,8 @@ test('CLI: measure start, status, stop; a bad subcommand is a usage error', () =
   assert.equal(start.code, 0);
   assert.match(start.out, /\.agent-setup\//);
   assert.match(start.out, /\.gitignore/);
+  assert.match(start.out, /repository root/);
+  assert.match(start.out, /uninstalling/);
   assert.match(run(['measure', 'status', dir]).out, /measuring: on, 0 loads logged/);
   const stop = run(['measure', 'stop', dir]);
   assert.equal(stop.code, 0);

@@ -21,7 +21,7 @@ import { runCheck } from '../src/check-cli.mjs';
 import { SEVERITIES } from '../src/catalog.mjs';
 import { fmt } from '../src/findings/common.mjs';
 import { formatSummary, measureStatus, MeasureError, startMeasure, stopMeasure, STATE_FILE, WORK_DIR } from '../src/measure.mjs';
-import { calibrate, CalibrateError, DEFAULT_MODEL, NO_KEY, pickSamples } from '../src/calibrate.mjs';
+import { calibrate, CalibrateError, DEFAULT_MODEL, NO_FILES, NO_KEY, pickSamples } from '../src/calibrate.mjs';
 import { safeText } from '../src/safe-text.mjs';
 
 const USAGE = `agent-setup ${VERSION}: audit how a repository's Claude Code instructions load into context.
@@ -274,7 +274,8 @@ function cmdMeasure(args, out) {
     out.stdout(
       `agent-setup: measuring. Added the InstructionsLoaded hook to ${relativeTo(root, settingsPath)}:\n  ${safeText(command, { oneLine: true })}\n` +
         `Loads are logged to ${WORK_DIR}/loads.jsonl and the change is recorded in ${STATE_FILE}.\n` +
-        `Add ${WORK_DIR}/ to .gitignore (this tool does not edit it). Work normally in new sessions started in this directory, then run "agent-setup measure stop".\n`,
+        `Add ${WORK_DIR}/ to .gitignore (this tool does not edit it).\n` +
+        `Start Claude Code from the repository root: project hooks are not inherited by sessions started in a subdirectory. Work normally in new sessions, then run "agent-setup measure stop" (also before uninstalling the plugin).\n`,
     );
     return 0;
   }
@@ -298,6 +299,7 @@ async function cmdCalibrate(args, out) {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) throw new CalibrateError(NO_KEY, 'input');
   const samples = pickSamples(root);
+  if (samples.length === 0) throw new CalibrateError(NO_FILES, 'input');
   const model = process.env.AGENT_SETUP_MODEL || DEFAULT_MODEL;
   out.stderr(`agent-setup: sending the text of ${samples.length} instruction ${samples.length === 1 ? 'file' : 'files'} (secrets redacted) to the Anthropic API for counting, model ${safeText(model, { oneLine: true })}.\n`);
   const r = await calibrate(samples, { apiKey, model });
