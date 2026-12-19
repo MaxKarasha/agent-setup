@@ -1,0 +1,50 @@
+# agent-setup: re-measure the loading facts on a schedule, for GitLab CI.
+#
+# What it does: in a scheduled pipeline (and when you run the pipeline by hand), it installs the current Claude Code
+# and runs "agent-setup verify": four short headless "claude -p" sessions on a small synthetic repository that check
+# how Claude Code loads instructions (path rules on Grep and Read, ancestor rules and imports, root settings and deny
+# rules in subdirectory sessions). The job fails (exit 1) when an observation differs from the facts your scanner and
+# CI gate rely on, so you learn that Claude Code started loading differently before your checks mislead you. The log
+# shows the table: probe, fact, expected, observed, match. Exit 2 (also a failure) means a session could not run, for
+# example a missing or invalid API key.
+#
+# Cost: about half a cent per run on haiku (measured: $0.004 to $0.005 per run, as reported by Claude Code), billed
+# to the API key below.
+#
+# What is sent to the model: the probe prompts, the synthetic fixture verify writes (a few one-line files) and the
+# scratch folder's path. Nothing from your repository: the checkout is read only for the expected facts in
+# .agent-setup.json. The job's container has no ~/.claude/CLAUDE.md, so no personal instructions either.
+#
+# Where it runs: verify writes its fixture to the job's user cache (~/.cache/agent-setup/verify/<time>), not to /tmp
+# (Claude Code loaded no project instructions for sessions in a system temp dir), and deletes it afterwards.
+#
+# Install, once:
+#   1. In Settings > CI/CD > Variables, add ANTHROPIC_API_KEY (a key from the Claude Console; a key with a low
+#      spending limit is enough), masked and protected.
+#   2. Add the job below to .gitlab-ci.yml (and "test" to its stages if it has none).
+#   3. In Build > Pipeline schedules, create a weekly schedule for the default branch.
+#   4. Optional: after a run you agree with, record its result locally with "npx agent-setup verify --write" and
+#      commit .agent-setup.json; from then on "scan" and "check" print one line when the installed Claude Code
+#      differs from the version the facts were measured on.
+
+agent-setup-verify:
+  stage: test
+  # Debian-based: verify needs git (it runs "git init" on its fixture), and Claude Code needs bash on Alpine.
+  image: node:22
+
+  variables:
+    DISABLE_AUTOUPDATER: "1"
+
+  # The npm package installs the same native binary as the standalone installer
+  # (https://code.claude.com/docs/en/setup#install-with-npm); npm's global bin is on PATH in the node image.
+  before_script:
+    - npm install -g @anthropic-ai/claude-code@latest
+    - claude --version
+
+  # --yes: a CI job cannot answer the confirmation, and verify never asks when CI is set.
+  script:
+    - npx --yes agent-setup@0.1 verify --yes --model haiku
+
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "web"

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { CATALOG } from '../src/catalog.mjs';
 import { BASELINE_FILE, check, DEFAULT_ENFORCE, gate, modeOf } from '../src/check.mjs';
 import { formatGithub, formatGitlab, formatSarif, formatText } from '../src/formats.mjs';
-import { ESBUILD_SKIP, makeRepo, materialize, materializeBloated, ROOT, tempDir } from './helpers.mjs';
+import { ESBUILD_SKIP, makeRepo, materialize, materializeBloated, parseYamlSubset, ROOT, tempDir } from './helpers.mjs';
 
 const HOME = tempDir('agent-setup-home-'); // empty: the real ~/.claude never leaks into a test
 const run = (root, opts = {}) => check(root, { home: HOME, ...opts });
@@ -579,6 +579,42 @@ test('the CI snippets carry the commands the brief names, and comments that expl
     assert.ok(!text.includes('\t'));
     assert.match(text, /--update-baseline/);
   }
+});
+
+test('every CI snippet parses as YAML (the strict subset parser of tests/helpers.mjs) into the expected jobs', () => {
+  const doc = (name) => parseYamlSubset(readFileSync(join(ROOT, 'ci', name), 'utf8'));
+  assert.equal(doc('github-actions.yml').jobs['agent-setup'].steps.at(-1).run, 'node tools/agent-setup-check.mjs . --format github');
+  assert.deepEqual(doc('gitlab-ci.yml')['agent-setup'].script, ['node tools/agent-setup-check.mjs . --format gitlab']);
+  assert.throws(() => parseYamlSubset('a:\n  b: 1\n c: 2\n'), /indentation|not a key|unparsed/);
+  assert.throws(() => parseYamlSubset('a:\n\tb: 1\n'), /tab/);
+});
+
+test('the scheduled verify snippets: weekly and by hand, Claude Code from npm, verify --yes with the API key secret', () => {
+  const gh = readFileSync(join(ROOT, 'ci', 'github-actions-verify.yml'), 'utf8');
+  const g = parseYamlSubset(gh);
+  assert.match(g.on.schedule[0].cron, /^\d+ \d+ \* \* \d$/, 'weekly cron');
+  assert.ok('workflow_dispatch' in g.on);
+  assert.deepEqual(g.permissions, { contents: 'read' });
+  const steps = g.jobs.verify.steps;
+  assert.equal(g.jobs.verify['runs-on'], 'ubuntu-latest');
+  assert.match(steps.find((s) => s.name === 'Install Claude Code').run, /^npm install -g @anthropic-ai\/claude-code@latest$/m);
+  const run = steps.find((s) => s.name === 'agent-setup verify');
+  assert.match(run.run, /agent-setup@0\.1 verify --yes --model haiku$/);
+  assert.equal(run.env.ANTHROPIC_API_KEY, '${{ secrets.ANTHROPIC_API_KEY }}');
+  assert.equal(run.env.DISABLE_AUTOUPDATER, '1');
+  const glText = readFileSync(join(ROOT, 'ci', 'gitlab-ci-verify.yml'), 'utf8');
+  const gl = parseYamlSubset(glText)['agent-setup-verify'];
+  assert.equal(gl.image, 'node:22', 'Debian image: git for the fixture');
+  assert.ok(gl.before_script.includes('npm install -g @anthropic-ai/claude-code@latest'));
+  assert.match(gl.script[0], /agent-setup@0\.1 verify --yes --model haiku$/);
+  assert.deepEqual(gl.rules.map((r) => r.if), ['$CI_PIPELINE_SOURCE == "schedule"', '$CI_PIPELINE_SOURCE == "web"']);
+  for (const text of [gh, glText]) {
+    assert.match(text, /half a cent per run on haiku/, 'cost');
+    assert.match(text, /Nothing from your repository/, 'what is sent');
+    assert.match(text, /~\/\.cache\/agent-setup\/verify\/<time>\), not to\s+(# )?\/tmp/, 'where it runs');
+    assert.match(text, /ANTHROPIC_API_KEY/);
+  }
+  assert.ok(!existsSync(join(ROOT, '.github', 'workflows', 'agent-setup-verify.yml')), 'shipped as a snippet only: this repository has no key');
 });
 
 test('the snippets and the repository workflow run the checks the brief names', () => {

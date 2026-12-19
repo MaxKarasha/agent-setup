@@ -59,10 +59,17 @@ holds, and prints each probe with what the scanner expects, what was observed an
 our run took about 15 seconds and cost under a cent on `haiku` (measured, as reported by Claude Code); larger models
 cost more, and with `ANTHROPIC_API_KEY` exported Claude Code bills that key instead of your login. `--write` stores
 the observed facts and the version in `.agent-setup.json`, and from then on `scan` and `check` print one line when the
-installed Claude Code differs from it. It needs your Claude Code login, so it never runs in CI by itself. If a
-`CLAUDE.md`, `CLAUDE.local.md` or `.claude` other than `~/.claude` lies above the cache folder (a `~/CLAUDE.md`, for
-example), verify refuses to run, since that file would load into every probe; set `AGENT_SETUP_CACHE_DIR` to a folder
-with none above it.
+installed Claude Code differs from it. On your machine it uses your Claude Code login. If a `CLAUDE.md`,
+`CLAUDE.local.md` or `.claude` other than `~/.claude` lies above the cache folder (a `~/CLAUDE.md`, for example),
+verify refuses to run, since that file would load into every probe; set `AGENT_SETUP_CACHE_DIR` to a folder with none
+above it.
+
+Run it weekly in CI: the job fails when Claude Code starts loading differently, so you know before your checks mislead
+you. [ci/github-actions-verify.yml](ci/github-actions-verify.yml) and
+[ci/gitlab-ci-verify.yml](ci/gitlab-ci-verify.yml) install Claude Code from npm and run `npx agent-setup verify --yes
+--model haiku` with an `ANTHROPIC_API_KEY` secret, about half a cent a run on `haiku`. The sessions get the synthetic
+repository and the probe prompts, nothing from yours, and the fixture goes to the runner's `~/.cache`, not `/tmp`.
+Verify never asks for confirmation when `CI` is set, so it needs `--yes` there.
 
 ## The CI gate
 

@@ -9,7 +9,7 @@ import { ConfigError, DEFAULTS, loadConfig } from '../src/config.mjs';
 import { factsNotice, parseVersion, resolveClaude } from '../src/claude-version.mjs';
 import { factsSource, renderHtml } from '../src/html-report.mjs';
 import { scan } from '../src/scan.mjs';
-import { runVerify } from '../src/verify-cli.mjs';
+import { isCI, runVerify } from '../src/verify-cli.mjs';
 import { ancestorInstructions, compare, DENY_RULES, relToRepo, FIXTURE, insideTempDir, LOG_ENV, LOGGER_SOURCE, mergeConfig, PROBES, scratchDir, sessionArgs, SESSIONS, spawnProcess, VerifyError, writeFixture } from '../src/verify.mjs';
 import { makeRepo, ROOT, tempDir } from './helpers.mjs';
 
@@ -421,6 +421,26 @@ test('verify CLI: on a terminal it asks; "n" cancels (exit 2), "y" runs', async 
   assert.equal(yes.runner.calls.length, 4);
 });
 
+test('verify CLI: with CI set it never asks, even on a terminal: exit 2 without --yes, runs with --yes', async () => {
+  for (const ci of ['true', '1', 'yes']) {
+    let asked = false;
+    const cache = tempDir('agent-setup-verify-cache-');
+    const base = { runner: fakeClaude(), version: () => '2.1.353', isTTY: () => true, ask: async () => ((asked = true), 'y'), env: { AGENT_SETUP_CACHE_DIR: cache, CI: ci }, roots: [], ancestorCeiling: cache, now: () => NOW };
+    const o = capture();
+    assert.equal(await runVerify([], o.io, base), 2, ci);
+    assert.match(o.err, /CI is set, so verify does not ask: pass --yes/);
+    assert.equal(asked, false);
+    assert.equal(base.runner.calls.length, 0);
+    const y = capture();
+    assert.equal(await runVerify(['--yes'], y.io, { ...base, runner: fakeClaude() }), 0, y.err);
+  }
+  assert.equal(isCI({ CI: 'false' }), false);
+  assert.equal(isCI({ CI: '0' }), false);
+  assert.equal(isCI({ CI: '' }), false);
+  assert.equal(isCI({}), false);
+  assert.equal(isCI({ CI: 'true' }), true);
+});
+
 test('verify CLI: no claude on PATH → exit 2 with a clear message, nothing run', async () => {
   const r = await verify(['--yes'], { deps: { version: () => null } });
   assert.equal(r.code, 2);
@@ -434,7 +454,8 @@ test('verify CLI: usage errors exit 2; --help documents CI and the exit codes', 
   assert.equal((await verify(['--yes', '--root', 'missing-dir'])).code, 2);
   const h = await verify(['--help']);
   assert.equal(h.code, 0);
-  assert.match(h.out, /never runs in\s+CI by itself/);
+  assert.match(h.out, /never asks\s+when not in a terminal or when CI is set/);
+  assert.match(h.out, /ci\/github-actions-verify\.yml and ci\/gitlab-ci-verify\.yml/);
   assert.match(h.out, /Exit codes: 0 every probe matches, 1 a probe differs or is unclear, 2 usage, input or session error, or cancelled/);
   assert.match(h.out, /ANTHROPIC_API_KEY exported, Claude Code bills that key/);
   const res = spawnSync(process.execPath, [CLI, '--help'], { encoding: 'utf8' });

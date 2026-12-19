@@ -64,9 +64,10 @@ Usage:
       prints the ratio (model: $AGENT_SETUP_MODEL, default ${DEFAULT_MODEL}).
   agent-setup verify [--model haiku] [--yes] [--write] [--keep] [--root dir]
       Re-measure the loading facts the scanner relies on, on your installed Claude Code: a few headless "claude -p"
-      sessions on a synthetic repository in the user cache (a few cents on haiku, on your login; it asks first, needs --yes
-      outside a terminal, never runs in CI by itself). Prints probe, expected, observed, match; exit 0 all match, 1 a
-      difference, 2 an error or cancelled. --write stores the observed facts and the version in .agent-setup.json. See "verify --help".
+      sessions on a synthetic repository in the user cache (a few cents on haiku, on your login; it asks first, needs
+      --yes outside a terminal or in CI). For a scheduled CI job with an API key: ci/github-actions-verify.yml,
+      ci/gitlab-ci-verify.yml. Prints probe, expected, observed, match; exit 0 all match, 1 a difference, 2 an error
+      or cancelled. --write stores the observed facts and the version in .agent-setup.json. See "verify --help".
   agent-setup sessions [root] [--since YYYY-MM-DD] [--max ${DEFAULT_MAX_SESSIONS}] [--out file] [--home dir]
       What agents actually did in this repository: the Bash commands and the Edit/Write/MultiEdit changes recorded in your
       local Claude Code transcripts (~/.claude/projects). Prints JSON, or writes it to --out. Never prints prose or tool

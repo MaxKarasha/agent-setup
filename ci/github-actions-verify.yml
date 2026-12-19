@@ -1,0 +1,63 @@
+# agent-setup: re-measure the loading facts on a schedule, for GitHub Actions.
+#
+# What it does: once a week (and when you start it by hand), it installs the current Claude Code and runs
+# "agent-setup verify": four short headless "claude -p" sessions on a small synthetic repository that check how Claude
+# Code loads instructions (path rules on Grep and Read, ancestor rules and imports, root settings and deny rules in
+# subdirectory sessions). The job fails (exit 1) when an observation differs from the facts your scanner and CI gate
+# rely on, so you learn that Claude Code started loading differently before your checks mislead you. The log shows
+# the table: probe, fact, expected, observed, match. Exit 2 (also a failure) means a session could not run, for
+# example a missing or invalid API key.
+#
+# Cost: about half a cent per run on haiku (measured: $0.004 to $0.005 per run, as reported by Claude Code), billed
+# to the API key below.
+#
+# What is sent to the model: the probe prompts, the synthetic fixture verify writes (a few one-line files) and the
+# scratch folder's path. Nothing from your repository: the checkout is read only for the expected facts in
+# .agent-setup.json. The runner has no ~/.claude/CLAUDE.md, so no personal instructions either.
+#
+# Where it runs: verify writes its fixture to the runner's user cache (~/.cache/agent-setup/verify/<time>), not to
+# /tmp (Claude Code loaded no project instructions for sessions in a system temp dir), and deletes it afterwards.
+#
+# Install, once:
+#   1. In the repository's Settings > Secrets and variables > Actions, add the secret ANTHROPIC_API_KEY (a key from
+#      the Claude Console; a key with a low spending limit is enough).
+#   2. Copy this file to .github/workflows/agent-setup-verify.yml.
+#   3. Optional: after a run you agree with, record its result locally with "npx agent-setup verify --write" and
+#      commit .agent-setup.json; from then on "scan" and "check" print one line when the installed Claude Code
+#      differs from the version the facts were measured on.
+
+name: agent-setup verify
+
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Only .agent-setup.json is read from the checkout (the facts to expect); without it the defaults apply.
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      # The npm package installs the same native binary as the standalone installer
+      # (https://code.claude.com/docs/en/setup#install-with-npm); npm's global bin is on PATH after setup-node.
+      - name: Install Claude Code
+        run: |
+          npm install -g @anthropic-ai/claude-code@latest
+          claude --version
+
+      # --yes: a CI job cannot answer the confirmation, and verify never asks when CI is set.
+      - name: agent-setup verify
+        run: npx --yes agent-setup@0.1 verify --yes --model haiku
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DISABLE_AUTOUPDATER: "1"

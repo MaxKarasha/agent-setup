@@ -18,8 +18,9 @@ export const VERIFY_USAGE = `Usage: agent-setup verify [--model ${DEFAULT_MODEL}
   "claude -p" sessions on it with hooks that log what loads, and prints the table: probe, fact, expected by the
   scanner (.agent-setup.json facts or the defaults), observed, match.
   Needs the claude CLI on PATH, logged in: the sessions run on your account (a few cents on haiku, more on larger
-  models; with ANTHROPIC_API_KEY exported, Claude Code bills that key). It never runs in CI by itself; without --yes
-  it asks first, and refuses when not in a terminal.
+  models; with ANTHROPIC_API_KEY exported, Claude Code bills that key). Without --yes it asks first; it never asks
+  when not in a terminal or when CI is set, and then needs --yes. To run it in CI on a schedule with an API key, see
+  ci/github-actions-verify.yml and ci/gitlab-ci-verify.yml.
   --model m   model for the sessions (default: ${DEFAULT_MODEL})
   --yes       run without asking
   --write     store the observed facts and {claudeVersion, model, date} in ${CONFIG_FILE} of --root (other keys kept);
@@ -30,6 +31,9 @@ export const VERIFY_USAGE = `Usage: agent-setup verify [--model ${DEFAULT_MODEL}
 `;
 
 class UsageError extends Error {}
+
+/** True when the environment says it is a CI job (`CI` set to anything but empty, `0` or `false`): verify never asks there. */
+export const isCI = (env) => typeof env.CI === 'string' && !/^(|0|false)$/i.test(env.CI.trim());
 
 function parse(args) {
   try {
@@ -78,7 +82,7 @@ const DEFAULT_DEPS = {
 
 const plan = (dir, model, claudeVersion, env) => `agent-setup verify re-measures how Claude Code ${claudeVersion} loads instructions. It will:
   - write a small synthetic git repository (no file of yours) to ${safeText(dir, { oneLine: true })}
-  - run ${SESSIONS.length} headless sessions there: claude -p --model ${safeText(model, { oneLine: true })} --max-turns ${MAX_TURNS}, on your Claude Code login
+  - run ${SESSIONS.length} headless sessions there: claude -p --model ${safeText(model, { oneLine: true })} --max-turns ${MAX_TURNS}, ${env.ANTHROPIC_API_KEY ? 'with the API key in ANTHROPIC_API_KEY' : 'on your Claude Code login'}
   - cost: ${/haiku/i.test(model) ? 'a few cents on haiku' : 'more than the few cents of haiku, on a larger model'} (estimated)${env.ANTHROPIC_API_KEY ? '; ANTHROPIC_API_KEY is set, so Claude Code bills that key' : ''}
   - send to the model the probe prompts, the synthetic files and the folder path, plus your user-level instructions,
     as in any session: ${USER_LAYER}. Your user settings, with their hooks and plugins, are left out
@@ -123,6 +127,7 @@ export async function runVerify(args, out, deps = {}) {
 
     out.stderr(plan(dir, values.model, claudeVersion, d.env));
     if (!values.yes) {
+      if (isCI(d.env)) throw new VerifyError('CI is set, so verify does not ask: pass --yes to run the sessions; nothing was run');
       if (!d.isTTY()) throw new VerifyError('not a terminal, so verify cannot ask: pass --yes to run the sessions; nothing was run');
       const answer = await d.ask('Run the sessions? [y/N] ');
       if (!/^\s*y(es)?\s*$/i.test(answer ?? '')) {

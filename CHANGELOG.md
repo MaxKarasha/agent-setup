@@ -30,6 +30,8 @@ First release.
   `scan` and `check` then print one line when the installed version differs. New facts `sharedSettingsApplyBelowRoot`
   and `sharedDenyApplyBelowRoot` (both default false): when true, PB027 stops counting the root's hook events or deny
   rules.
+- `ci/github-actions-verify.yml` and `ci/gitlab-ci-verify.yml`: run `verify` weekly with an API key, so the job fails
+  when Claude Code starts loading differently. `verify` never asks for confirmation when `CI` is set.
 - `sessions`: Bash commands and edits from local Claude Code transcripts, secrets masked.
 - `backup` and `revert`, with SHA-256 manifests; revert refuses to overwrite hand edits unless forced.
 - Claude Code plugin with three skills, all `disable-model-invocation: true`: `/agent-setup:run`,
