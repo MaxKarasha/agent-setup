@@ -1,0 +1,2 @@
+{"type":"user","timestamp":"2026-03-03T08:00:00.000Z","message":{"role":"user","content":"USER-PROSE-MARKER run the tests"}}
+{"type":"assistant","timestamp":"2026-03-03T08:00:03.000Z","message":{"role":"assistant","content":[{"type":"text","text":"ASSISTANT-PROSE-MARKER Running the tests, nothing else."},{"type":"tool_use","id":"c1","name":"Bash","input":{"command":"npm test"}},{"type":"tool_use","id":"c2","name":"Grep","input":{"pattern":"TODO"}}]}}

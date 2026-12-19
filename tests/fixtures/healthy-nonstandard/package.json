@@ -1,0 +1,8 @@
+{
+  "name": "ledger-service",
+  "private": true,
+  "scripts": {
+    "test": "node --test",
+    "lint": "eslint ."
+  }
+}

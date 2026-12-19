@@ -115,7 +115,11 @@ Claude Code behaviour (verified in code.claude.com docs, 2026-12-19; Claude Code
 - Lazy: a subdirectory `CLAUDE.md` loads on the first Read/Write/Edit of a file in that subdirectory (imports with
   it); a `.claude/rules` file with `paths:` loads on Read/Write/Edit of a matching file. Glob/Grep are not documented
   triggers. Lazy material is compacted away and returns only on the next trigger; root `CLAUDE.md` is re-injected.
-- Lazy files over ~40,000 chars (200K window) are truncated: the agent receives only the start.
+- Lazy files over a size cap are truncated: the agent receives only the start. Docs: ~40,000 chars on a 200K window;
+  measured on Claude Code 2.1.353 with a 1M-window model: ~150,000 chars (`docs/research/2026-12-19-loading-facts.md`).
+- Measured: `.claude/rules` and `CLAUDE.md` of ancestor directories load when a session starts in a subdirectory, but
+  `@imports` inside ancestor files do not; project `.claude/settings.json` hooks are not inherited; Grep and Glob do
+  not trigger path-scoped rules.
 - Docs target: under 200 lines per `CLAUDE.md`. Block-level HTML comments are stripped before injection (free
   maintainer notes).
 - Skills: name + description of every model-invocable skill are in context every turn (budget 1% of window,
@@ -265,8 +269,10 @@ instruction volume, number of contributors (git). Class thresholds (builder may 
 |---|---|---|---|
 | S | < 300 files, one deployable | root `CLAUDE.md`, registry, hooks, review step | ≤ 2k |
 | M | < 3k files or 2–3 areas | + L1 per area, path rules, ADRs | ≤ 3.5k |
-| L | < 30k files or many workspaces | + L2 for complex modules, project skills | ≤ 5k |
-| XL | monorepo of many deployables or a hub of repos | + registry of projects (loaded on demand), SessionStart digest hook | ≤ 6k |
+| L | 3,000+ files or 4+ workspaces | + L2 for complex modules, project skills | ≤ 5k |
+| XL | 15+ workspaces, or `registries` declared (a hub of repos) | + registry of projects (loaded on demand), SessionStart digest hook | ≤ 6k |
+
+L and XL thresholds corrected to match the code (`src/profile.mjs`), 2026-12-19.
 
 Budgets count the repo's instructions at start (CLAUDE.md chain, unscoped rules, project skill descriptions, hook
 output), not the system prompt or personal config. Separately: no lazy file over 30k chars (margin under the 40k

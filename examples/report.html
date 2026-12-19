@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bloated-repo: agent instructions report</title>
+<style>
+:root{color-scheme:light;--ink:#16191d;--muted:#535a63;--line:#d8dce2;--panel:#f6f7f9;--accent:#1d4e89;
+--crit:#8f1d1d;--crit-bg:#fbe9e9;--high:#7a4100;--high-bg:#fdf0dc;--med:#5a4b00;--med-bg:#f8f2d4;--low:#334155;--low-bg:#eceff3}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:#fff;color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:980px;margin:0 auto;padding:40px 28px 56px}
+code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:.88em}
+code{background:var(--panel);border:1px solid #e6e9ed;border-radius:3px;padding:0 .25em;overflow-wrap:break-word}
+a{color:var(--accent)}
+h1{font-size:28px;line-height:1.2;margin:4px 0 6px;letter-spacing:-.01em;overflow-wrap:anywhere}
+h2{font-size:19px;margin:0 0 4px}
+h3{font-size:13px;margin:0 0 10px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}
+p{margin:0 0 8px}
+.eyebrow{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0}
+.meta{color:var(--muted);margin:0 0 4px}
+.note{font-size:13px;color:var(--muted);margin:0}
+header{border-bottom:2px solid var(--ink);padding-bottom:16px;margin-bottom:24px}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:36px}
+.tile{border:1px solid var(--line);border-radius:6px;padding:18px 20px;background:#fff;break-inside:avoid}
+.value{font-size:30px;font-weight:650;line-height:1.15;margin:0 0 6px;letter-spacing:-.01em}
+.unit{font-size:14px;font-weight:400;color:var(--muted);letter-spacing:0}
+.small{font-size:13px;color:var(--muted)}
+.aside{font-size:13px;border-left:3px solid var(--line);padding-left:10px;color:var(--muted);margin:10px 0}
+details{margin-top:10px;font-size:13px}
+summary{cursor:pointer;color:var(--accent)}
+details ul{margin:8px 0 0;padding-left:18px}
+details li{margin-bottom:4px}
+ul.plain{list-style:none;padding:0;margin:8px 0 0}
+ul.plain li{padding:5px 0;border-top:1px solid #eceef1;font-size:13.5px}
+ul.plain li:first-child{border-top:0}
+.tag{display:inline-block;font-size:11.5px;font-weight:600;padding:0 6px;border-radius:3px;margin-right:4px;white-space:nowrap}
+.sev-critical{color:var(--crit);background:var(--crit-bg)}.sev-high{color:var(--high);background:var(--high-bg)}
+.sev-medium{color:var(--med);background:var(--med-bg)}.sev-low{color:var(--low);background:var(--low-bg)}
+.lvl{display:grid;grid-template-columns:2.2em 1fr auto;gap:2px 8px;font-size:13.5px;padding:4px 0;border-top:1px solid #eceef1}
+.lvl:first-of-type{border-top:0}
+.lvl b{font-weight:650}
+.ok{color:#1d5b2e}.miss{color:var(--crit)}.na{color:var(--muted)}
+section{margin-bottom:36px}
+.sub{color:var(--muted);font-size:13.5px;margin-bottom:14px}
+ol.props{list-style:none;counter-reset:p;padding:0;margin:0}
+.prop{border:1px solid var(--line);border-radius:6px;padding:16px 20px;margin-bottom:12px;break-inside:avoid}
+.prop-head{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline;margin-bottom:10px}
+.prop-head .n{font-weight:650}
+.prop dl{display:grid;grid-template-columns:8.5em 1fr;gap:6px 14px;margin:0;font-size:14px}
+.prop dt{color:var(--muted)}
+.prop dd{margin:0;min-width:0}
+.ev{display:block;white-space:pre-wrap;padding:6px 8px}
+.bar{display:flex;height:14px;border-radius:3px;overflow:hidden;background:var(--panel);border:1px solid var(--line);margin:10px 0 8px}
+.bar .c{background:#2f5d8f}.bar .p{background:#c7d3e0}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{text-align:right;padding:6px 10px;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--muted);font-weight:600}
+footer{border-top:1px solid var(--line);padding-top:18px;font-size:14px}
+footer p{margin-bottom:8px}
+@media (max-width:720px){.tiles{grid-template-columns:1fr}.prop dl{grid-template-columns:1fr}.prop dt{margin-top:4px}main{padding:24px 16px}}
+@media print{body{font-size:10.5pt}main{max-width:none;padding:0}.tile,.prop{border-color:#999}a{color:inherit}summary{color:inherit}.bar .c{background:#2f5d8f!important}.bar .p{background:#c7d3e0!important}@page{margin:14mm}}
+@media print{details::details-content{content-visibility:visible;display:block}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<p class="eyebrow">Agent instructions report</p>
+<h1>bloated-repo</h1>
+<p class="meta">2026-12-19 · agent-setup 0.1.0 · class M · 52 files</p>
+<p class="note">How this repository's Claude Code instructions load into context. All numbers are estimated unless marked otherwise. Reads the repository without changing it; nothing leaves this machine.</p>
+</header>
+<div class="tiles">
+<article class="tile">
+<h3>Excess context</h3>
+<p class="value">$72.59 <span class="unit">per team-month (estimated)</span></p>
+<p>2,572 tokens per session started at the repository root (estimated): 2,572 in eager imports or decision history (the start itself fits the class M budget of 3,500).</p>
+<p class="small">Only sessions started at the repository root are priced here. Sessions started in <code>api/</code> (13,026 tokens against 3,500), <code>web/</code> (45,883 tokens against 3,500) load more at start; that excess is not included in the figure above (see the proposals).</p>
+<p class="aside">With prompt caching, always-on instructions are cheap per turn; the larger costs are rules lost to truncation, earlier compaction and rework.</p>
+<details><summary>Assumptions</summary><ul><li>Excess = the larger of (tokens over the class budget, tokens of eager imports and decision history at start) plus tokens behind pointers that fire for almost any work, counted once each. Only imports and pointers in files that a session started at the repository root loads at start count. Those pointer targets are priced as if every session read them.</li><li>2,572 tokens of instructions loaded at the start of every session (estimated from characters, not counted by the API).</li><li>40 turns per session, 6 sessions per developer per day, 21 working days per month, 10 developers.</li><li>Prompt caching: 3 cache writes per session (one at the start, then one after each of up to 2 cache expiries) and 37 cache reads; all other input is not priced here.</li><li>Prices for claude-opus-5-5: cache write 5, cache read 0.2 USD per MTok (5-minute cache, list prices).</li><li>The pricing documentation says newer tokenizers produce about 30% more tokens than older estimates; no correction is applied.</li><li>All amounts are estimated. Subscription plans bill by usage limits, not by these dollars.</li></ul><p class="small">Model <code>claude-opus-5-5</code>; prices of 2026-12-19 from <a href="https://platform.claude.com/docs/en/about-claude/pricing">https://platform.claude.com/docs/en/about-claude/pricing</a>. Override them in <code>.agent-setup.json</code> (<code>cost</code>).</p></details>
+</article>
+<article class="tile">
+<h3>Context share</h3>
+<p class="value">0.3% <span class="unit">of a 1,000,000-token window at start (estimated)</span></p>
+<p><b>4.6%</b> after first touch of <code>web/</code>, the largest area (+42,847 tokens delivered).</p>
+<p class="small">On a 200,000-token window: 1.4% at start, 7.1% after that touch (+11,418 tokens delivered; the size cap cuts the rest).</p>
+<p class="small">Committed instructions of a session started at the repository root: 2,760 tokens before the first prompt. The more of the window instructions take, the sooner auto-compaction arrives.</p>
+</article>
+<article class="tile">
+<h3>Rules the agent may never see</h3>
+<p class="value">2 <span class="unit">findings</span> <span class="unit">(1 only on smaller-window models)</span></p>
+<p>Cut off by the size cap (PB003), pointing to files teammates do not have (PB008), or stating versions the code no longer uses (PB014).</p><ul class="plain"><li><span class="tag sev-critical">PB003</span><code>web/CLAUDE.md</code> cut on 1M- and 200K-window models</li><li><span class="tag sev-medium">PB003</span><code>api/CLAUDE.md</code> cut only on 200K-window models; the configured 1M window gets the whole file</li></ul>
+</article>
+<article class="tile">
+<h3>Maturity</h3>
+<p class="value">Level 1 of 5 <span class="unit">Instructions exist</span></p>
+<div><div class="lvl"><b>L1</b><span>Instructions exist</span><span>1/1 <span class="ok">reached</span></span></div><div class="lvl"><b>L2</b><span>Start fits the budget, nothing truncated</span><span>0/2 <span class="miss">not reached</span></span></div><div class="lvl"><b>L3</b><span>Rules have one tier and enforcement, decisions are findable</span><span> <span class="na">no check applies</span></span></div><div class="lvl"><b>L4</b><span>Review and CI gate changes</span><span>0/3 <span class="miss">not reached</span></span></div><div class="lvl"><b>L5</b><span>Measured and learning</span><span>0/2 <span class="miss">not reached</span></span></div></div>
+<details><summary>Checks</summary><ul><li>L1<ul><li>Instruction files exist: <span class="ok">pass</span></li></ul></li><li>L2<ul><li>Every start directory fits its token budget: <span class="miss">fail</span></li><li>No instructions lost to truncation or unshared pointers (PB003, PB008): <span class="miss">fail</span></li></ul></li><li>L3<ul><li>Rule registry is consistent (no PB019): <span class="na">skipped</span></li><li>Decisions view exists when there are 3 or more ADRs: <span class="na">skipped</span></li><li>No confirmed rule a linter could enforce (PB101): <span class="na">skipped</span></li></ul></li><li>L4<ul><li>The agent-setup check is vendored or runs in CI: <span class="miss">fail</span></li><li>A review step checks changes against the rules: <span class="miss">fail</span></li><li>An edit-time hook (PreToolUse or PostToolUse) is in shared settings: <span class="miss">fail</span></li></ul></li><li>L5<ul><li>Load log .agent-setup/loads.jsonl has entries: <span class="miss">fail</span></li><li>A measure or retro trace exists: <span class="miss">fail</span></li></ul></li></ul><p class="small">A level is reached when 80% of its applicable checks pass and every lower level is reached. A skipped check has nothing to judge yet and counts neither way.</p></details>
+<p class="small">Informational: it shows where the team is; nothing here pushes it upward.</p>
+</article>
+</div>
+<section>
+<h2>Top five proposals</h2>
+<p class="sub">11 findings (1 critical, 4 high, 6 medium), ordered by severity, then confidence, then tokens. 6 more findings: run <code>/agent-setup:audit</code> to see and act on all of them. Nothing in the repository changes until someone picks an item.</p>
+<ol class="props"><li class="prop">
+<div class="prop-head"><span class="n">1.</span><span class="tag sev-critical">critical</span><code>PB003</code><span>truncation-loss</span><code>web/CLAUDE.md:3101</code></div>
+<dl>
+<dt>Conclusion</dt><dd>web/CLAUDE.md is 160,000 chars; on 1M-window models Claude Code delivers only lines 1-3,000, so 10,039 chars never reach the model, including 1 safety rule line. On 200K-window models the cut comes after line 800.</dd>
+<dt>Evidence</dt><dd><code class="ev">web/CLAUDE.md:3101: &quot;Never run git commit without asking first.&quot; (past the cut at line 3000; limit 150,000 chars)</code></dd>
+<dt>Proposal</dt><dd>Split the file below the cap (nested area files or topic documents behind routing rows); move safety rules to the top or into the root <code>CLAUDE.md</code>.</dd>
+<dt>Cost to apply</dt><dd>M, a few hours to a day of work (estimated)</dd>
+<dt>Effect</dt><dd>The text past the cut, rules included, reaches the model again.</dd>
+<dt>Confidence</dt><dd>high</dd>
+<dt>Do nothing when</dt><dd>Not while a safety rule sits past the cut; once it moves up, when the rest of the lost tail holds nothing anyone needs.</dd>
+</dl>
+</li><li class="prop">
+<div class="prop-head"><span class="n">2.</span><span class="tag sev-high">high</span><code>PB018</code><span>budget-exceeded</span><code>web/CLAUDE.md</code></div>
+<dl>
+<dt>Conclusion</dt><dd>A session started in web loads 45,883 estimated tokens of committed instructions before the first prompt; the class M budget is 3,500.</dd>
+<dt>Evidence</dt><dd><code class="ev">largest startup files (estimated tokens): web/CLAUDE.md 45,715; CLAUDE.md 119; .claude/rules/broken.md 34</code></dd>
+<dt>Proposal</dt><dd>Move task-only material out of the start path (the largest pieces: PB001 on this page).</dd>
+<dt>Cost to apply</dt><dd>M, a few hours to a day of work (estimated)</dd>
+<dt>Effect</dt><dd>Up to 42,383 tokens per session (estimated) leave the context.</dd>
+<dt>Confidence</dt><dd>high</dd>
+<dt>Do nothing when</dt><dd>The team pinned a larger budget in <code>.agent-setup.json</code> after measuring.</dd>
+</dl>
+</li><li class="prop">
+<div class="prop-head"><span class="n">3.</span><span class="tag sev-high">high</span><code>PB018</code><span>budget-exceeded</span><code>api/CLAUDE.md</code></div>
+<dl>
+<dt>Conclusion</dt><dd>A session started in api loads 13,026 estimated tokens of committed instructions before the first prompt; the class M budget is 3,500.</dd>
+<dt>Evidence</dt><dd><code class="ev">largest startup files (estimated tokens): api/CLAUDE.md 12,858; CLAUDE.md 119; .claude/rules/broken.md 34</code></dd>
+<dt>Proposal</dt><dd>Move task-only material out of the start path (the largest pieces: PB001 on this page).</dd>
+<dt>Cost to apply</dt><dd>M, a few hours to a day of work (estimated)</dd>
+<dt>Effect</dt><dd>Up to 9,526 tokens per session (estimated) leave the context.</dd>
+<dt>Confidence</dt><dd>high</dd>
+<dt>Do nothing when</dt><dd>The team pinned a larger budget in <code>.agent-setup.json</code> after measuring.</dd>
+</dl>
+</li><li class="prop">
+<div class="prop-head"><span class="n">4.</span><span class="tag sev-high">high</span><code>PB001</code><span>eager-import</span><code>CLAUDE.md:7</code></div>
+<dl>
+<dt>Conclusion</dt><dd>CLAUDE.md imports docs/registry.yaml (a data file) with @: its 2,572 estimated tokens load at every session start, and an import does not defer loading.</dd>
+<dt>Evidence</dt><dd><code class="ev">CLAUDE.md:7: @docs/registry.yaml → docs/registry.yaml, 9,000 chars, hop 1</code></dd>
+<dt>Proposal</dt><dd>Replace the <code>@import</code> with a routing row that says when to read the file; keep <code>@import</code> for text the start file would hold anyway.</dd>
+<dt>Cost to apply</dt><dd>S, under an hour of work (estimated)</dd>
+<dt>Effect</dt><dd>Up to 2,572 tokens per session (estimated) leave the context.</dd>
+<dt>Confidence</dt><dd>high</dd>
+<dt>Do nothing when</dt><dd>The imported file is short prose that every session needs (commands, guardrails): importing it only splits the start file.</dd>
+</dl>
+</li><li class="prop">
+<div class="prop-head"><span class="n">5.</span><span class="tag sev-high">high</span><code>PB010</code><span>broken-rule-frontmatter</span><code>.claude/rules/broken.md:2</code></div>
+<dl>
+<dt>Conclusion</dt><dd>.claude/rules/broken.md has frontmatter that does not parse, so its paths are ignored and the rule loads at every session start (34 estimated tokens).</dd>
+<dt>Evidence</dt><dd><code class="ev">.claude/rules/broken.md:2: paths: flow list is not closed with &quot;]&quot;</code></dd>
+<dt>Proposal</dt><dd>Fix the YAML (close the list, quote the globs).</dd>
+<dt>Cost to apply</dt><dd>S, under an hour of work (estimated)</dd>
+<dt>Effect</dt><dd>Up to 34 tokens per session (estimated) leave the context.</dd>
+<dt>Confidence</dt><dd>high</dd>
+<dt>Do nothing when</dt><dd>Never: a rule that was meant to be always-on should drop the frontmatter instead.</dd>
+</dl>
+</li></ol>
+</section>
+<section>
+<h2>Consistency</h2>
+<p class="sub">Share of the startup instructions of a root session that every teammate gets, against what lives in personal files (<code>CLAUDE.local.md</code>, untracked files, <code>~/.claude</code> of the machine that ran this report). Estimated.</p>
+<div class="bar" role="img" aria-label="100% committed, 0% personal"><span class="c" style="width:100%"></span><span class="p" style="width:0%"></span></div>
+<p><b>100% committed</b> (2,760 tokens, shared by the whole team) · <b>0% personal</b> (0 tokens, on this machine only).</p>
+</section>
+
+<footer>
+<p><b>Next step.</b> In Claude Code, run <code>/agent-setup:audit</code> (plugin: <code>/plugin marketplace add MaxKarasha/agent-setup</code>, then <code>/plugin install agent-setup@agent-setup</code>). It turns this evidence into conclusions and proposals and applies only the items you pick, with a backup first.</p>
+<p><b>Keep it.</b> <code>npx agent-setup check</code> in CI fails a merge request on new findings; record today's state once with <code>npx agent-setup check --update-baseline</code>.</p>
+<p class="small">agent-setup 0.1.0 · <a href="https://github.com/MaxKarasha/agent-setup">https://github.com/MaxKarasha/agent-setup</a> · prices: <a href="https://platform.claude.com/docs/en/about-claude/pricing">https://platform.claude.com/docs/en/about-claude/pricing</a></p>
+</footer>
+</main>
+</body>
+</html>

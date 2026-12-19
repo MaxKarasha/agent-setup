@@ -1,0 +1,8 @@
+{
+  "name": "adr-standard-fixture",
+  "private": true,
+  "scripts": {
+    "test": "node --test",
+    "lint:styles": "stylelint \"**/*.css\""
+  }
+}

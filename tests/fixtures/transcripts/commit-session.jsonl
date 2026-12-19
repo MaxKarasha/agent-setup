@@ -1,0 +1,5 @@
+{"type":"user","timestamp":"2026-03-01T10:00:00.000Z","message":{"role":"user","content":"USER-PROSE-MARKER please wrap this up and commit it"}}
+{"type":"assistant","timestamp":"2026-03-01T10:00:05.000Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"THINKING-MARKER the change is ready"},{"type":"text","text":"ASSISTANT-PROSE-MARKER Staging everything and committing now."},{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"git add -A","description":"Stage all changes"}}]}}
+not json at all: this line must be skipped silently
+{"type":"user","timestamp":"2026-03-01T10:00:06.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"RESULT-MARKER staged 3 files"}]}}
+{"type":"assistant","timestamp":"2026-03-01T10:00:10.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"git commit -m \"feat: add the widget\""}},{"type":"tool_use","id":"t3","name":"Read","input":{"file_path":"__ROOT__/README.md"}}]}}

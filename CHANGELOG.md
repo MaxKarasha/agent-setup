@@ -1,0 +1,55 @@
+# Changelog
+
+## 0.1.0 (2026-12-19)
+
+First release.
+
+- `npx agent-setup`: scans a repository and writes a one-page HTML report (excess context in dollars with its
+  assumptions, context share, rules the agent may never see, maturity level, top proposals) plus a terminal summary.
+  `scan --out` writes the full JSON result.
+- Load model per start directory, built on behaviour measured on Claude Code 2.1.353: path rules and nested
+  `CLAUDE.md` load on Read and Write but not on Grep or Glob; lazy files are cut at about 150,000 chars on 1M-window
+  models (40,000 on 200K windows, per the docs); root `@imports` and the shared root `.claude/settings.json` do not
+  reach sessions started in a subdirectory (measured for an
+  `InstructionsLoaded` hook and a `Read` deny rule). See `docs/research/2026-12-19-loading-facts.md`.
+- 28 deterministic findings (PB001–PB028) and 12 model-judged ones (PB101–PB112), each documented in
+  `skills/audit/references/smells.md` with the behaviour it relies on in `docs/semantics.md`.
+- Paths a repository excludes with `ignore` in `.agent-setup.json` are left out of the scan, and pointers into them
+  are not reported as broken or unshared.
+- `explain <dir|file>`: what loads for a session started in a directory, or what touching a file adds.
+- `check`: the CI gate, also shipped as the single-file `dist/agent-setup-check.mjs`. Baseline without line numbers,
+  per-finding `off`/`warn`/`enforce`, `--min-level`, text, GitHub, GitLab Code Quality and SARIF output. Snippets in
+  `ci/`.
+- `validate-report`: checks that every finding of an audit report has evidence, conclusion, proposal, effect, cost,
+  alternatives including doing nothing, and confidence, and that every scan finding is covered.
+- `measure start|stop|status`: logs real loads with an `InstructionsLoaded` hook in `.claude/settings.local.json`.
+- `calibrate`: compares the token estimate with the Anthropic API's count (sends text only when run with a key).
+- `verify`: re-measures the loading facts on the installed Claude Code with four headless `claude -p` sessions on a
+  synthetic repository in the user cache, and prints probe, expected, observed and match (exit 0 all match, 1 a
+  difference). `--write` stores the observed facts and `factsMeasured` (version, model, date) in `.agent-setup.json`;
+  `scan` and `check` then print one line when the installed version differs. New facts `sharedSettingsApplyBelowRoot`
+  and `sharedDenyApplyBelowRoot` (both default false): when true, PB027 stops counting the root's hook events or deny
+  rules.
+- `ci/github-actions-verify.yml` and `ci/gitlab-ci-verify.yml`: run `verify` weekly with an API key, so the job fails
+  when Claude Code starts loading differently. `verify` never asks for confirmation when `CI` is set.
+- `sessions`: Bash commands and edits from local Claude Code transcripts; known token formats and values of keys such
+  as password, secret, token, api_key, private_key are masked; other secrets may not be.
+- `backup` and `revert`, with SHA-256 manifests; revert refuses to overwrite hand edits unless forced.
+- No write goes through a symlink: `measure`, `verify --write`, `backup` and `revert` refuse a target that is one.
+  The scan does not read an instruction or settings file that a symlink sends outside the repository; it marks it
+  `skipped` (`outside-link`) and counts it in `profile.linksOutside`.
+- Claude Code plugin with three skills, all `disable-model-invocation: true`: `/agent-setup:run`,
+  `/agent-setup:audit`, `/agent-setup:measure`. The CLI lives in `cli/`, since claude.ai refuses plugins with files in
+  `bin/`.
+- `STANDARD.md` v0.1, eval cases in `evals/` with results, and a worked example in `examples/`.
+- Field study of 60 public repositories (`docs/research/2026-12-19-field-study.md`, `tools/field-study.mjs`) and the
+  scanner changes it caused: PB001 no longer reports `@AGENTS.md` imported by the `CLAUDE.md` next to it; PB028 says
+  when the file is only a bridge to `AGENTS.md` and is high then; PB007 skips prose that only names a file (679 findings
+  in 31 repositories became 32 in 9, with 8 real by hand check, and a constructed set of 28 broken pointers is all reported); PB027 counts deny rules and blocking hooks as
+  guardrails and reports other hooks as low.
+- `check` enforces PB003, PB008, PB010, PB015 and PB019 by default. PB007 (broken pointer) warns: its precision in
+  the field study was 25%, too low for a check that fails a merge request. Enforce it per repository with
+  `"checks": {"PB007": "enforce"}`.
+- This repository's own setup: `.claude/CLAUDE.md` (kept out of the plugin root, where the plugin validator flags a
+  `CLAUDE.md`), `.claude/settings.json` (fixture exclusions, an edit-time syntax
+  check), decisions in `docs/decisions/`; `tools/bump-version.mjs` and `tools/make-icon.mjs`.

@@ -1,3 +1,8 @@
 .private/
 .project-brain/
 .DS_Store
+.superpowers/
+tests/fixtures/bloated/web/huge.bin
+node_modules/
+evals/results/
+.agent-setup/

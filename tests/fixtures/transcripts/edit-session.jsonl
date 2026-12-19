@@ -1,0 +1,2 @@
+{"type":"user","timestamp":"2026-03-02T09:00:00.000Z","message":{"role":"user","content":"USER-PROSE-MARKER add a button to the page"}}
+{"type":"assistant","timestamp":"2026-03-02T09:00:04.000Z","message":{"role":"assistant","content":[{"type":"text","text":"ASSISTANT-PROSE-MARKER Adding the button with a raw tag."},{"type":"tool_use","id":"e1","name":"Edit","input":{"file_path":"__ROOT__/web/src/a.vue","old_string":"<template></template>","new_string":"<template>\n  <v-btn color=\"primary\">Save</v-btn>\n</template>"}}]}}

@@ -1,0 +1,19 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [{ "type": "command", "command": "node format.mjs" }]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [{ "type": "command", "command": "node print.mjs" }]
+      },
+      {
+        "hooks": [{ "type": "command", "command": "cat docs/STATUS.md" }]
+      }
+    ]
+  }
+}

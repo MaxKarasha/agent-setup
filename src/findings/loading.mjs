@@ -1,0 +1,326 @@
+// Findings about what loads and when: eager imports (PB001), bloat (PB002), truncation (PB003), late safety rules
+// (PB004), path-rule globs (PB006, PB009, PB010), broken imports (PB007) and the startup budget (PB018).
+// Runtime imports: node:* and sibling modules only.
+import { posix } from 'node:path';
+import { readText } from '../files.mjs';
+import { parseFrontmatter } from '../frontmatter.mjs';
+import { extractImports, stripHtmlCommentsMapped, truncation } from '../loadmodel.mjs';
+import { proseLinesOf } from '../pointers.mjs';
+import { isMixedConcern } from '../globs.mjs';
+import { charCount } from '../tokens.mjs';
+import { areaOf, dirOf, joinPath, showDir } from '../paths.mjs';
+import { ARCHIVE_DIR, PROSE_EXT, finding, fmt, lineAt, lineOf, plural, quote } from './common.mjs';
+
+const BIG_IMPORT_TOKENS = 1000;
+const LATE_SHARE = 0.7;
+/** PB004 looks only at lazy files at least this share of the configured window's truncation limit. */
+const NEAR_CAP_SHARE = 0.5;
+
+
+/** Line and written target of the `@import` in `importer` that resolves to `path`. */
+function importSite(root, importer, path) {
+  const disk = readText(root, importer);
+  if (disk === null) return { line: null, target: path };
+  const { text, lineMap } = stripHtmlCommentsMapped(disk);
+  for (const { target, line } of extractImports(text)) {
+    if (target.startsWith('~/') || target.startsWith('/')) continue;
+    if (posix.normalize(posix.join(dirOf(importer), target)) === path) return { line: lineMap[line - 1] ?? line, target };
+  }
+  return { line: null, target: path };
+}
+
+/** The configured window's label, as `lazyAreas` names it. */
+const configuredWindow = (config) => (config.contextWindow <= 200000 ? '200K' : '1M');
+
+/** Every cut of every lazily loaded file, path rules included: Map path → {chars, cuts: {window, limit, t}[]}. */
+function cutsByPath(core) {
+  const { config, loc, root } = core;
+  const out = new Map();
+  const add = (path, chars, window, limit, t) => {
+    if (!out.has(path)) out.set(path, { chars, cuts: [] });
+    const e = out.get(path);
+    if (!e.cuts.some((c) => c.window === window)) e.cuts.push({ window, limit, t });
+  };
+  const limitOf = (w) => (w === configuredWindow(config) ? config.truncationLimit : config.truncationLimit200k);
+  for (const d of core.startDirs) {
+    for (const a of d.lazy) {
+      for (const c of a.truncation) {
+        const f = a.files.find((x) => x.path === c.path);
+        add(c.path, f?.chars ?? 0, c.window, limitOf(c.window), c.t);
+      }
+    }
+    // Path rules are lazily loaded files too; `lazyAreas` does not cover them.
+    for (const r of d.pathRules) {
+      if (r.parseError || r.chars <= Math.min(config.truncationLimit, config.truncationLimit200k)) continue;
+      const disk = readText(root, r.path);
+      if (disk === null) continue;
+      const fm = parseFrontmatter(disk);
+      const offset = disk.split('\n').length - fm.body.split('\n').length;
+      const { text, lineMap } = stripHtmlCommentsMapped(fm.body);
+      const limits = [{ limit: config.truncationLimit, window: configuredWindow(config) }];
+      if (config.truncationLimit200k < config.truncationLimit) limits.push({ limit: config.truncationLimit200k, window: '200K' });
+      for (const { limit, window } of limits) {
+        const t = truncation(text, limit, loc.safety);
+        if (!t) continue;
+        t.cutLine = (lineMap[t.cutLine - 1] ?? t.cutLine) + offset;
+        for (const h of t.lostSafetyHits) h.line = (lineMap[h.line - 1] ?? h.line) + offset;
+        add(r.path, r.chars, window, limit, t);
+      }
+    }
+  }
+  return out;
+}
+
+/** Lost safety hits grouped by line: [{line, words}]. */
+function hitLines(hits) {
+  const m = new Map();
+  for (const h of hits) m.set(h.line, [...(m.get(h.line) ?? []), h.word]);
+  return [...m].map(([line, words]) => ({ line, words })).sort((a, b) => a.line - b.line);
+}
+
+function truncationFindings(core, cuts) {
+  const out = [];
+  const win = configuredWindow(core.config);
+  for (const [path, { chars, cuts: list }] of cuts) {
+    const disk = readText(core.root, path) ?? '';
+    const main = list.find((c) => c.window === win);
+    if (main) {
+      const lines = hitLines(main.t.lostSafetyHits);
+      const other = list.find((c) => c !== main);
+      const line = lines.length ? lines[0].line : main.t.cutLine + 1;
+      let message = `${path} is ${fmt(chars)} chars; on ${win}-window models Claude Code delivers only lines 1-${fmt(main.t.cutLine)}, so ${fmt(main.t.lostChars)} chars never reach the model`;
+      message += lines.length ? `, including ${plural(lines.length, 'safety rule line')}.` : '.';
+      if (other) message += ` On ${other.window}-window models the cut comes after line ${fmt(other.t.cutLine)}.`;
+      const evidence = lines.length
+        ? `${path}:${lines[0].line}: ${quote(lineAt(disk, lines[0].line))} (past the cut at line ${main.t.cutLine}; limit ${fmt(main.limit)} chars)`
+        : `${path}: ${fmt(chars)} chars delivered against a limit of ${fmt(main.limit)} (${win} window); cut after line ${main.t.cutLine}`;
+      out.push(finding('PB003', { file: path, line, key: 'truncation', message, evidence, severity: lines.length ? 'critical' : 'high' }));
+    } else {
+      const c = list[0];
+      const lines = hitLines(c.t.lostSafetyHits);
+      let message = `${path} is ${fmt(chars)} chars; on ${c.window}-window models Claude Code cuts it after line ${fmt(c.t.cutLine)} (limit ${fmt(c.limit)} chars) and ${fmt(c.t.lostChars)} chars are lost`;
+      message += lines.length ? `, including ${plural(lines.length, 'safety rule line')}.` : '.';
+      message += ` Models with the configured ${win} window get the whole file.`;
+      const evidence = lines.length
+        ? `${path}:${lines[0].line}: ${quote(lineAt(disk, lines[0].line))} (past the ${c.window} cut at line ${c.t.cutLine})`
+        : `${path}: ${fmt(chars)} chars against the ${c.window}-window limit of ${fmt(c.limit)}; cut after line ${c.t.cutLine}`;
+      out.push(finding('PB003', { file: path, line: c.t.cutLine + 1, key: 'truncation', message, evidence, severity: 'medium' }));
+    }
+  }
+  return out;
+}
+
+/**
+ * True when `importer` is a `CLAUDE.md` (or `.claude/CLAUDE.md`) and `path` is the `AGENTS.md` that sits with it: the
+ * documented bridge that keeps one instruction file for several tools (https://code.claude.com/docs/en/memory#agents-md).
+ * Importing the instruction file itself is not an eager import of extra content.
+ */
+export function isAgentsMdBridge(importer, path) {
+  if (posix.basename(importer) !== 'CLAUDE.md') return false;
+  return path === joinPath(areaOf(importer), 'AGENTS.md') || path === joinPath(dirOf(importer), 'AGENTS.md');
+}
+
+function importFindings(core) {
+  const out = [];
+  const recordPaths = new Set(core.adr.records.map((r) => r.path));
+  const embedded = new Set(core.adr.embedded.map((e) => e.path));
+  const seenMissing = new Set();
+  const seenEager = new Set();
+  for (const d of core.startDirs) {
+    for (const f of [...d.startup, ...d.lazy.flatMap((a) => a.files)]) {
+      const key = `${f.importedBy}>${f.path}`;
+      if (f.reason !== 'import' || f.personal || f.status !== 'missing' || seenMissing.has(key)) continue;
+      seenMissing.add(key);
+      const site = importSite(core.root, f.importedBy, f.path);
+      out.push(finding('PB007', {
+        key: `@${f.path}`,
+        file: f.importedBy,
+        line: site.line,
+        message: `${f.importedBy} imports @${site.target}, which does not exist in the repository.`,
+        evidence: `${f.importedBy}${site.line ? `:${site.line}` : ''}: @${site.target} → ${f.path} (not found)`,
+      }));
+    }
+    // Only startup imports are eager: a lazy file's imports load with it, on first touch.
+    for (const f of d.startup) {
+      const key = `${f.importedBy}>${f.path}`;
+      if (f.reason !== 'import' || f.personal || f.status !== 'ok' || seenEager.has(key)) continue;
+      if (isAgentsMdBridge(f.importedBy, f.path)) continue;
+      const data = !PROSE_EXT.test(f.path);
+      const history = recordPaths.has(f.path) || embedded.has(f.path) || ARCHIVE_DIR.test(f.path);
+      const big = f.tokens >= BIG_IMPORT_TOKENS;
+      if (!data && !history && !big) continue;
+      seenEager.add(key);
+      const site = importSite(core.root, f.importedBy, f.path);
+      const kind = history ? 'decision history or an archive' : data ? 'a data file' : 'a large document';
+      // `importedPath`: the file the import loads (the finding's `file` is the importer), for consumers that count it.
+      out.push({ ...finding('PB001', {
+        key: f.path,
+        file: f.importedBy,
+        line: site.line,
+        message: `${f.importedBy} imports ${f.path} (${kind}) with @: its ${fmt(f.tokens)} estimated tokens load at every session start, and an import does not defer loading.`,
+        evidence: `${f.importedBy}${site.line ? `:${site.line}` : ''}: @${site.target} → ${f.path}, ${fmt(f.chars)} chars, hop ${f.hop}`,
+        tokens: f.tokens,
+        severity: big ? 'high' : 'medium',
+      }), importedPath: f.path });
+    }
+  }
+  return out;
+}
+
+function bloatFindings(core, cuts) {
+  const out = [];
+  const { claudeMdLineWarn, lazyCharWarn } = core.config;
+  const startup = new Map();
+  const lazy = new Map();
+  for (const d of core.startDirs) {
+    for (const f of d.startup) if (f.status === 'ok' && !f.personal && PROSE_EXT.test(f.path)) startup.set(f.path, f);
+    for (const a of d.lazy) for (const f of a.files) if (f.status === 'ok' && !f.personal && f.reason !== 'skill-listing') lazy.set(f.path, f);
+  }
+  const done = new Set();
+  for (const [path, f] of [...startup, ...lazy]) {
+    if (done.has(path) || cuts.has(path)) continue;
+    done.add(path);
+    const isClaudeMd = path === 'CLAUDE.md' || path.endsWith('/CLAUDE.md');
+    if ((startup.has(path) || isClaudeMd) && f.lines > claudeMdLineWarn) {
+      out.push(finding('PB002', {
+        key: 'lines',
+        file: path,
+        line: null,
+        message: `${path} has ${fmt(f.lines)} lines (${fmt(f.tokens)} estimated tokens); the documented target is under ${claudeMdLineWarn} lines per CLAUDE.md file.`,
+        evidence: `${path}: ${fmt(f.lines)} lines, ${fmt(f.chars)} chars as delivered${startup.has(path) ? ', loaded at session start' : ', loaded on first touch of its area'}`,
+        tokens: f.tokens,
+      }));
+    } else if (!startup.has(path) && f.chars > lazyCharWarn) {
+      out.push(finding('PB002', {
+        key: 'lazy-size',
+        file: path,
+        line: null,
+        message: `${path} adds ${fmt(f.chars)} chars (${fmt(f.tokens)} estimated tokens) the first time the agent touches its area.`,
+        evidence: `${path}: ${fmt(f.chars)} chars as delivered, warning threshold ${fmt(lazyCharWarn)}`,
+        tokens: f.tokens,
+      }));
+    }
+  }
+  return out;
+}
+
+function lateSafetyFindings(core) {
+  const out = [];
+  // Only lazily loaded files (nested `CLAUDE.md`, their imports, path rules) between half of the configured cap and
+  // the cap itself: their tail is what the cap cuts first if they grow. A file already over the cap is PB003's. The
+  // size is that of the injected text (frontmatter and HTML comments stripped), as PB003 measures it. Startup files
+  // were delivered whole up to 45,000 chars (measured; larger untested), and position itself has no measured effect on
+  // adherence, so startup files are not checked.
+  const limit = core.config.truncationLimit;
+  const lazyFiles = core.startDirs.flatMap((d) => d.lazy.flatMap((a) => a.files.map((f) => f.path)));
+  const rules = new Set(core.startDirs.flatMap((d) => d.pathRules.filter((r) => !r.parseError).map((r) => r.path)));
+  const loaded = new Set([...lazyFiles, ...rules]);
+  for (const [path, { text }] of core.texts) {
+    if (!loaded.has(path)) continue;
+    const injected = stripHtmlCommentsMapped(rules.has(path) ? parseFrontmatter(text).body : text).text;
+    const chars = charCount(injected);
+    if (chars < limit * NEAR_CAP_SHARE || chars > limit) continue;
+    const total = text.replace(/\n$/, '').split('\n').length;
+    if (total <= core.config.claudeMdLineWarn) continue;
+    const from = Math.ceil(total * LATE_SHARE);
+    const late = [];
+    for (const { line, text: l } of proseLinesOf(new Map([[path, text]]))) {
+      if (line <= from) continue;
+      if (core.loc.safety.some((re) => re.test(l))) late.push({ line, text: l });
+    }
+    if (late.length === 0) continue;
+    out.push(finding('PB004', {
+      key: 'late-safety',
+      file: path,
+      line: late[0].line,
+      message: `${path} has ${plural(late.length, 'safety rule line')} in its last 30% (after line ${fmt(from)} of ${fmt(total)}), and at ${fmt(chars)} chars it is past half of the ${fmt(limit)}-char cap that would cut that tail first.`,
+      evidence: `${path}:${late[0].line}: ${quote(late[0].text)}`,
+      confidence: 'medium',
+    }));
+  }
+  return out;
+}
+
+function ruleFindings(core) {
+  const out = [];
+  const seen = new Set();
+  for (const d of core.startDirs) {
+    for (const r of d.pathRules) {
+      if (seen.has(r.path)) continue;
+      seen.add(r.path);
+      const disk = readText(core.root, r.path) ?? '';
+      if (r.parseError) {
+        const line = Number(/^line (\d+)/.exec(r.parseError)?.[1] ?? 1);
+        out.push(finding('PB010', {
+          key: 'frontmatter',
+          file: r.path,
+          line,
+          message: `${r.path} has frontmatter that does not parse, so its paths are ignored and the rule loads at every session start (${fmt(r.tokens)} estimated tokens).`,
+          evidence: `${r.path}:${line}: ${r.parseError.replace(/^line \d+: /, '')}`,
+          tokens: r.tokens,
+        }));
+        continue;
+      }
+      const pathsLine = lineOf(disk, /^paths\s*:/);
+      for (const glob of r.globs.filter(isMixedConcern)) {
+        out.push(finding('PB009', {
+          key: `glob:${glob}`,
+          file: r.path,
+          line: pathsLine,
+          message: `${r.path} loads on every ${glob} file; that file type mixes markup and logic, so the rule also loads for changes it is not about.`,
+          evidence: `${r.path}${pathsLine ? `:${pathsLine}` : ''}: paths ${glob}, ${fmt(r.matchCount)} tracked files match`,
+          confidence: 'medium',
+        }));
+      }
+      if (r.matchCount > 30 && (r.mixedConcern || r.matchShare >= 0.5)) {
+        const pct = Math.round(r.matchShare * 100);
+        out.push(finding('PB006', {
+          key: 'over-loading',
+          file: r.path,
+          line: pathsLine,
+          message: `${r.path} (${fmt(r.tokens)} estimated tokens) loads on ${fmt(r.matchCount)} tracked files, ${pct}% of the files under its directory${r.mixedConcern ? ', through a mixed-concern glob' : ''}.`,
+          evidence: `${r.path}: paths ${r.globs.join(', ')}; ${fmt(r.matchCount)} matches, share ${pct}%`,
+          tokens: r.tokens,
+          confidence: r.mixedConcern && r.tokens >= 500 ? 'medium' : 'low',
+        }));
+      }
+    }
+  }
+  return out;
+}
+
+function budgetFindings(core) {
+  const out = [];
+  for (const d of core.startDirs) {
+    const b = d.budget;
+    if (b.limit === null || b.tokens <= b.limit) continue;
+    const committed = d.startup.filter((f) => f.status === 'ok' && !f.personal && (!core.files.git || core.files.tracked.has(f.path)));
+    const own = joinPath(d.dir, 'CLAUDE.md');
+    const file = committed.some((f) => f.path === own) ? own : (committed[0]?.path ?? null);
+    const top = [...committed].sort((a, b2) => b2.tokens - a.tokens).slice(0, 3).map((f) => `${f.path} ${fmt(f.tokens)}`);
+    const clear = b.tokens > b.limit * 1.2;
+    out.push(finding('PB018', {
+      key: `start:${d.dir}`,
+      file,
+      line: null,
+      message: `A session started in ${showDir(d.dir)} loads ${fmt(b.tokens)} estimated tokens of committed instructions before the first prompt; the class ${b.class} budget is ${fmt(b.limit)}${clear ? '' : ' (over by less than the estimate\'s 20% error margin)'}.`,
+      evidence: `largest startup files (estimated tokens): ${top.join('; ')}`,
+      tokens: b.tokens - b.limit,
+      severity: clear ? 'high' : 'medium',
+      confidence: clear ? 'high' : 'medium',
+    }));
+  }
+  return out;
+}
+
+export function loadingFindings(core) {
+  const cuts = cutsByPath(core);
+  return [
+    ...importFindings(core),
+    ...bloatFindings(core, cuts),
+    ...truncationFindings(core, cuts),
+    ...lateSafetyFindings(core),
+    ...ruleFindings(core),
+    ...budgetFindings(core),
+  ];
+}

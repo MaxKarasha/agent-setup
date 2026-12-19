@@ -1,0 +1,49 @@
+# agent-setup: CI gate for GitLab CI.
+#
+# What it does: on every merge request and every push to the default branch, it reads the repository's Claude Code
+# instructions (CLAUDE.md files, .claude/rules, imports, pointers, settings) and fails the job when a NEW enforced
+# finding appears: an instruction file cut by the size cap (PB003), an unshared pointer (PB008), a rule
+# file whose frontmatter does not parse (PB010), a secret (PB015), a broken rules registry (PB019). No model is called,
+# no network, no secrets: it is plain Node reading files.
+#
+# Install, once:
+#   1. Copy dist/agent-setup-check.mjs from the agent-setup release you chose to tools/agent-setup-check.mjs in your
+#      repository (one file, no dependencies, Node 20 or newer). Commit it. To update, copy the next release over it.
+#   2. Add the job below to .gitlab-ci.yml (and "test" to its stages if it has none).
+#   3. Accept the findings you already have, so that only new ones fail the pipeline:
+#        node tools/agent-setup-check.mjs . --update-baseline
+#      Commit the .agent-setup-baseline.json it writes (fingerprints only: no paths, no messages).
+#      Fix a baselined finding later, then run with --prune to drop its entry; the baseline only gets shorter.
+#
+# Change what fails in .agent-setup.json: {"checks": {"PB003": "warn", "PB004": "enforce", "PB009": "off"}}.
+# Findings PB003, PB008, PB010, PB015 and PB019 fail by default; every other finding is a warning, including
+# PB007 (a broken pointer: about a quarter of what it reports on public repositories is real, so enforce it only if your
+# instruction files name paths with care) and PB018 (a start directory over its token budget): the budgets are
+# heuristics, so enforce it only after measuring.
+
+agent-setup:
+  stage: test
+  image: node:22-alpine
+
+  # The check asks git which files are tracked. The alpine image has no git, and git refuses a checkout that another
+  # user owns, so without these two lines the check would quietly count every file on disk, and its findings would
+  # differ from the ones you get on your machine.
+  before_script:
+    - apk add --no-cache git
+    - git config --global --add safe.directory "$CI_PROJECT_DIR"
+
+  # --format gitlab prints the findings in the log and writes agent-setup-codequality.json, which GitLab shows in the
+  # merge request's Code Quality widget. The job fails (exit 1) on a new enforced finding.
+  # Add `--min-level 3` to also fail when the repository's maturity level drops below 3 (0 to 5).
+  script:
+    - node tools/agent-setup-check.mjs . --format gitlab
+
+  artifacts:
+    # A failing job still has to publish the report.
+    when: always
+    reports:
+      codequality: agent-setup-codequality.json
+
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

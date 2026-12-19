@@ -1,0 +1,11 @@
+{
+  "ignore": ["tests/fixtures/", "examples/"],
+  "verdicts": [
+    {
+      "fingerprint": "5618c443a4d9",
+      "decision": "keep",
+      "reason": "PB023: the loading-facts note is named by the date of its measurement and is the current record, not a hand-off.",
+      "date": "2026-12-19"
+    }
+  ]
+}

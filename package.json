@@ -1,0 +1,39 @@
+{
+  "name": "agent-setup",
+  "version": "0.1.0",
+  "description": "Audit how a repository's Claude Code instructions load into context.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Maksym Karasha",
+  "homepage": "https://github.com/MaxKarasha/agent-setup",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MaxKarasha/agent-setup.git"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "agent-setup": "cli/agent-setup.mjs"
+  },
+  "files": [
+    "cli",
+    "src",
+    "schema",
+    "dist",
+    "ci",
+    "pricing.json",
+    "README.md",
+    "LICENSE",
+    "NOTICE.md",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "test": "node tools/run-tests.mjs",
+    "build": "node tools/build.mjs",
+    "validate": "node tools/validate-plugin.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

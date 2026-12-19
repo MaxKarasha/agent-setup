@@ -1,0 +1,52 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.os }}, node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, node: 20 }
+          - { os: ubuntu-latest, node: 22 }
+          - { os: macos-15, node: 22 }
+          - { os: windows-latest, node: 22 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Validate plugin
+        run: node tools/validate-plugin.mjs
+      - name: Smell catalog doc is current
+        run: node tools/gen-smells-doc.mjs --check
+      - name: Vendored check bundle is current
+        run: node tools/check-dist.mjs
+      - name: Versions agree
+        run: node tools/bump-version.mjs --check
+      - name: Plugin icon is current
+        run: node tools/make-icon.mjs --check
+      - name: agent-setup check on this repository
+        run: node dist/agent-setup-check.mjs . --format github
