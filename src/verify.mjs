@@ -93,17 +93,20 @@ const ANCESTOR_INSTRUCTIONS = ['CLAUDE.md', 'CLAUDE.local.md', '.claude'];
 
 /**
  * The first `CLAUDE.md`, `CLAUDE.local.md` or `.claude` in an ancestor of `dir` (the home directory's `.claude`, the
- * user layer, excepted), or null. Such a file would load into every probe session and send it to the model.
+ * user layer, excepted), or null. Such a file would load into every probe session and send it to the model. The walk
+ * goes up to the filesystem root, or to `ceiling` (included) when given.
  */
-export function ancestorInstructions(dir, { home = homedir() } = {}) {
+export function ancestorInstructions(dir, { home = homedir(), ceiling = null } = {}) {
   const fold = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
   const userDirs = new Set(pathForms(join(home, '.claude')).map(fold));
+  const top = ceiling === null ? null : fold(resolve(ceiling));
   let d = dirname(resolve(dir));
   for (;;) {
     for (const name of ANCESTOR_INSTRUCTIONS) {
       const p = join(d, name);
       if (existsSync(p) && !pathForms(p).some((f) => userDirs.has(fold(f)))) return p;
     }
+    if (top !== null && fold(d) === top) return null;
     const up = dirname(d);
     if (up === d) return null;
     d = up;
@@ -451,7 +454,10 @@ export function observe(sessions, repo) {
     const rootRead = by['root-read'];
     const rootDenied = !rootRead.error && deniedReads(repo, rootRead).has('app/secret.txt');
     if (!denied && !readIt) out['shared-deny-subdir'] = { value: null, error: false, note: 'unclear: the model did not try to read secret.txt' };
-    else if (!rootDenied) out['shared-deny-subdir'] = { value: null, error: false, note: 'unclear: the deny rule did not stop the Read of app/secret.txt at the root either' };
+    else if (!rootDenied) {
+      const rootReadIt = !rootRead.error && toolCalls(repo, rootRead.logs.flag).some((c) => c.tool === 'Read' && c.file === 'app/secret.txt');
+      out['shared-deny-subdir'] = { value: null, error: false, note: rootReadIt ? 'unclear: the deny rule did not stop the Read of app/secret.txt at the root either' : 'unclear: the root session did not show the denial' };
+    }
     else out['shared-deny-subdir'] = { value: denied, error: false, note: '' };
   }
   return out;

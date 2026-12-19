@@ -30,9 +30,11 @@ export function resolveClaude({ env = process.env, platform = process.platform }
     } catch {
       continue;
     }
-    const m = /"%~?dp0%?\\?([^"%]+\.(?:js|exe))"/i.exec(text);
-    if (!m) continue;
-    const target = join(dir, ...m[1].split(/[\\/]/));
+    // npm's cmd-shim first tests for "%dp0%\node.exe" (a Node next to the shim), then starts the script: take the script
+    const found = [...text.matchAll(/"%~?dp0%?\\?([^"%]+\.(?:js|exe))"/gi)].map((m) => m[1]).filter((t) => !/(^|[\\/])node\.exe$/i.test(t));
+    const rel = found.find((t) => /\.js$/i.test(t)) ?? found.at(-1);
+    if (!rel) continue;
+    const target = join(dir, ...rel.split(/[\\/]/));
     if (!existsSync(target)) continue;
     return target.toLowerCase().endsWith('.js') ? { command: process.execPath, args: [target] } : { command: target, args: [] };
   }

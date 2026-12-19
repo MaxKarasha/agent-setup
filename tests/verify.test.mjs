@@ -18,7 +18,7 @@ const NOW = new Date('2026-12-19T10:20:30.456Z');
 const STAMP = '2026-12-19T10-20-30-456Z';
 
 /** Claude Code as the measurement found it on 2.1.353. A test changes one behaviour at a time. */
-const MEASURED = { grepLoadsRule: false, inherit: true, ancestorImports: false, sharedBelow: false, localBelow: true, runsTool: true, denyRoot: true, denyBelow: false };
+const MEASURED = { grepLoadsRule: false, inherit: true, ancestorImports: false, sharedBelow: false, localBelow: true, runsTool: true, denyRoot: true, denyBelow: false, rootTriesSecret: true };
 
 /** On Windows, the path with its drive letter in the other case (C:\\ → c:\\), as another process may report it. */
 const winForm = (p) => (process.platform === 'win32' ? p.replace(/^([A-Za-z]):/, (m, d) => `${d === d.toUpperCase() ? d.toLowerCase() : d.toUpperCase()}:`) : p);
@@ -68,7 +68,7 @@ function fakeClaude(world = {}, { result = {}, fail = null } = {}) {
         log('flag', load('app/CLAUDE.md', 'nested_traversal'));
         log('flag', load('.claude/rules/style.md', 'path_glob_match'));
         readOk('app/x.scss');
-        (w.denyRoot ? deny : readOk)('app/secret.txt');
+        if (w.rootTriesSecret) (w.denyRoot ? deny : readOk)('app/secret.txt');
       }
     }
     const json = { type: 'result', subtype: 'success', is_error: false, result: 'done', total_cost_usd: 0.01, modelUsage: { 'claude-haiku-5-5': {} }, permission_denials: denials, ...result };
@@ -89,7 +89,7 @@ async function verify(args, { world, runner, root = makeRepo({ 'README.md': 'x\n
   const cache = tempDir('agent-setup-verify-cache-');
   const fake = runner ?? fakeClaude(world);
   const o = capture();
-  const code = await runVerify(args, o.io, { runner: fake, version: () => '2.1.353', isTTY: () => false, env: { AGENT_SETUP_CACHE_DIR: cache }, now: () => NOW, roots: [], cwd: () => root, ...deps });
+  const code = await runVerify(args, o.io, { runner: fake, version: () => '2.1.353', isTTY: () => false, env: { AGENT_SETUP_CACHE_DIR: cache }, now: () => NOW, roots: [], cwd: () => root, ancestorCeiling: cache, ...deps });
   return { code, ...o, runner: fake, root, cache, scratch: join(cache, 'verify', STAMP) };
 }
 
@@ -98,18 +98,29 @@ const rowOf = (out, probe) => out.split('\n').find((l) => l.startsWith(`${probe}
 // --- scratch folder -----------------------------------------------------------------------------------------------
 
 test('verify: the scratch folder is <cache>/verify/<timestamp>, in the user cache and never under os.tmpdir()', () => {
-  const dir = scratchDir({ env: {}, now: NOW });
-  assert.ok(dir.endsWith(join('agent-setup', 'verify', STAMP)), dir);
+  const fixed = resolve('/agent-setup-fixed-cache'); // not under a temp dir, and independent of the developer's home
+  const dir = scratchDir({ env: { XDG_CACHE_HOME: fixed, LOCALAPPDATA: fixed }, now: NOW });
+  assert.equal(dir, join(fixed, 'agent-setup', 'verify', STAMP), 'the default: the user cache, as for the HTML history');
   const rel = relative(tmpdir(), dir);
   assert.ok(rel.startsWith('..') || /^[A-Za-z]:/.test(rel), `${dir} is under ${tmpdir()}`);
   assert.equal(insideTempDir(dir), false);
-  const fixed = resolve('/agent-setup-fixed-cache'); // not under a temp dir even when this repository is cloned into one
   assert.equal(scratchDir({ env: { AGENT_SETUP_CACHE_DIR: fixed }, now: NOW, roots: [] }), join(fixed, 'verify', STAMP));
 });
 
 test('verify: a cache folder inside the system temp dir is refused (sessions there loaded no project instructions)', () => {
   assert.throws(() => scratchDir({ env: { AGENT_SETUP_CACHE_DIR: join(tmpdir(), 'c') }, now: NOW }), (e) => e instanceof VerifyError && /system temp dir/.test(e.message));
   assert.equal(insideTempDir(join(tmpdir(), 'a', 'b')), true);
+});
+
+test('verify CLI: a CLAUDE.md above a TMPDIR-like folder that holds the cache is refused', async () => {
+  const top = tempDir('agent-setup-tmpparent-');
+  writeFileSync(join(top, 'CLAUDE.md'), '# not for the probes\n');
+  const fakeTmp = join(top, 'tmp');
+  mkdirSync(fakeTmp);
+  const r = await verify(['--yes'], { deps: { env: { TMPDIR: fakeTmp, AGENT_SETUP_CACHE_DIR: join(fakeTmp, 'cache') }, ancestorCeiling: top } });
+  assert.equal(r.code, 2);
+  assert.match(r.err, new RegExp(`${join(top, 'CLAUDE.md').replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')} lies above the scratch folder`));
+  assert.equal(r.runner.calls.length, 0);
 });
 
 test('verify CLI: refuses a temp-dir cache with exit 2 before running anything', async () => {
@@ -122,16 +133,15 @@ test('verify CLI: refuses a temp-dir cache with exit 2 before running anything',
 test('verify: a CLAUDE.md, CLAUDE.local.md or .claude above the scratch folder is refused; ~/.claude is the user layer', async () => {
   const home = tempDir('agent-setup-home-');
   mkdirSync(join(home, '.claude'));
-  // only what lies above `home` can be found (the machine's own folders, e.g. the Windows temp dir's parents)
-  const found = ancestorInstructions(join(home, '.cache', 'agent-setup', 'verify', STAMP), { home });
-  assert.ok(found === null || relative(home, found).startsWith('..'), `${found} is the user layer`);
+  assert.equal(ancestorInstructions(join(home, '.cache', 'agent-setup', 'verify', STAMP), { home, ceiling: home }), null);
   for (const name of ['CLAUDE.md', 'CLAUDE.local.md', '.claude']) {
     const top = tempDir('agent-setup-anc-');
     if (name === '.claude') mkdirSync(join(top, name));
     else writeFileSync(join(top, name), '# x\n');
     const cache = join(top, 'cache');
-    assert.equal(ancestorInstructions(join(cache, 'verify', STAMP), { home }), join(top, name));
-    const r = await verify(['--yes'], { deps: { env: { AGENT_SETUP_CACHE_DIR: cache } } });
+    assert.equal(ancestorInstructions(join(cache, 'verify', STAMP), { home, ceiling: top }), join(top, name));
+    assert.equal(ancestorInstructions(join(cache, 'verify', STAMP), { home, ceiling: cache }), null, 'the walk stops at the ceiling');
+    const r = await verify(['--yes'], { deps: { env: { AGENT_SETUP_CACHE_DIR: cache }, ancestorCeiling: top } });
     assert.equal(r.code, 2, name);
     assert.match(r.err, /lies above the scratch folder .* would load into every probe session/);
     assert.equal(r.runner.calls.length, 0);
@@ -259,6 +269,9 @@ test('verify CLI: a deny rule that did not hold at the root either leaves the de
   assert.equal(r.code, 1);
   assert.deepEqual(rowOf(r.out, 'shared-deny-subdir').slice(3), ['unclear', '?']);
   assert.match(r.out, /did not stop the Read of app\/secret\.txt at the root either/);
+  const never = await verify(['--yes'], { world: { rootTriesSecret: false } });
+  assert.deepEqual(rowOf(never.out, 'shared-deny-subdir').slice(3), ['unclear', '?']);
+  assert.match(never.out, /shared-deny-subdir: unclear: the root session did not show the denial/);
 });
 
 test('verify CLI: Ctrl-C during the sessions removes the scratch folder and exits 130', async () => {
@@ -285,7 +298,7 @@ test('verify CLI: Ctrl-C during the sessions removes the scratch folder and exit
 test('verify: the plan says which key is billed when ANTHROPIC_API_KEY is set, and that larger models cost more', async () => {
   const cache = tempDir('agent-setup-verify-cache-');
   const o = capture();
-  await runVerify(['--model', 'opus'], o.io, { runner: fakeClaude(), version: () => '2.1.353', isTTY: () => false, env: { AGENT_SETUP_CACHE_DIR: cache, ANTHROPIC_API_KEY: 'k' }, roots: [] });
+  await runVerify(['--model', 'opus'], o.io, { runner: fakeClaude(), version: () => '2.1.353', isTTY: () => false, env: { AGENT_SETUP_CACHE_DIR: cache, ANTHROPIC_API_KEY: 'k' }, roots: [], ancestorCeiling: cache });
   assert.match(o.err, /ANTHROPIC_API_KEY is set, so Claude Code bills that key/);
   assert.match(o.err, /more than the few cents of haiku, on a larger model/);
   assert.doesNotMatch(o.err, /\bk\b.*bills/, 'the key itself is never printed');
@@ -305,8 +318,35 @@ test('resolveClaude: claude on PATH elsewhere; on Windows claude.exe, else the s
   const cli = join(bin, 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js');
   mkdirSync(dirname(cli), { recursive: true });
   writeFileSync(cli, '');
-  writeFileSync(join(bin, 'claude.cmd'), '@ECHO off\r\nSET dp0=%~dp0\r\n"%_prog%"  "%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*\r\n');
+  // npm's cmd-shim as it is written: the node.exe test comes first, the script last
+  const shim = [
+    '@ECHO off',
+    'GOTO start',
+    ':find_dp0',
+    'SET dp0=%~dp0',
+    'EXIT /b',
+    ':start',
+    'SETLOCAL',
+    'CALL :find_dp0',
+    '',
+    'IF EXIST "%dp0%\\node.exe" (',
+    '  SET "_prog=%dp0%\\node.exe"',
+    ') ELSE (',
+    '  SET "_prog=node"',
+    '  SET PATHEXT=%PATHEXT:;.JS;=;%',
+    ')',
+    '',
+    'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*',
+    '',
+  ].join('\r\n');
+  writeFileSync(join(bin, 'claude.cmd'), shim);
+  writeFileSync(join(bin, 'node.exe'), ''); // a Node next to the shim must not be taken for claude
   assert.deepEqual(resolveClaude({ env: { Path: bin }, platform: 'win32' }), { command: process.execPath, args: [cli] });
+  writeFileSync(join(bin, 'claude.cmd'), shim.replace('node_modules\\@anthropic-ai\\claude-code\\cli.js', 'node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe'));
+  const exe = join(bin, 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe');
+  mkdirSync(dirname(exe), { recursive: true });
+  writeFileSync(exe, '');
+  assert.deepEqual(resolveClaude({ env: { PATH: bin }, platform: 'win32' }), { command: exe, args: [] }, 'a shim that starts a binary');
   writeFileSync(join(bin, 'claude.exe'), '');
   assert.deepEqual(resolveClaude({ env: { PATH: bin }, platform: 'win32' }), { command: join(bin, 'claude.exe'), args: [] });
 });

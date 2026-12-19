@@ -13,9 +13,9 @@ documentation.
 - A lazily loaded file over the size cap reaches the model only up to the cap. The documented rule is 40,000
   characters on 200K-window models and 150,000 on recent 1M-window models
   ([docs](https://code.claude.com/docs/en/memory#claude-ignores-the-end-of-my-subdirectory-claude-md)); in our
-  sessions on `haiku`, a lazily loaded file was cut at about 150,000 characters, at a line boundary. Nothing in the file shows where the cut falls. PB003 reports the file, the line of
-  the cut, the window sizes it applies to, and the lines past the cut that look like safety rules ("never", "do not",
-  `git push`, production, secrets).
+  sessions on `haiku`, a lazily loaded file was cut at about 150,000 characters, at a line boundary. Nothing in the
+  file shows where the cut falls. PB003 reports the file, the line of the cut, the window sizes it applies to, and the
+  lines past the cut that look like safety rules ("never", "do not", `git push`, production, secrets).
 - `@imports` inside the root `CLAUDE.md` did not load for sessions started in a subdirectory below that file, as
   measured (5 runs). Whoever starts Claude Code in `services/billing/` does not get what the root imports. PB028
   reports each importing file and start directory.
@@ -39,13 +39,16 @@ behaviour each relies on.
 ## Facts go stale? Re-measure them
 
 These facts come from one Claude Code version, and the scanner relies on them. `npx agent-setup verify` re-measures
-them on the version you have installed: it writes a small synthetic repository to your user cache (not the system
-temp dir), runs four headless `claude -p` sessions on `haiku` with hooks that log what loads and whether a root deny
-rule holds, and prints each probe with what the scanner expects, what was observed and whether they match. It asks
-first; our run took about 15 seconds and cost under a cent on `haiku` (measured, as reported by Claude Code); larger
-models cost more, and with `ANTHROPIC_API_KEY` exported Claude Code bills that key instead of your login. `--write` stores the observed facts and the version in
-`.agent-setup.json`, and from then on `scan` and `check` print one line when the installed Claude Code differs from
-it. It needs your Claude Code login, so it never runs in CI by itself.
+them on the version you have installed: it writes a small synthetic repository to your user cache (not the system temp
+dir), runs four headless `claude -p` sessions on `haiku` with hooks that log what loads and whether a root deny rule
+holds, and prints each probe with what the scanner expects, what was observed and whether they match. It asks first;
+our run took about 15 seconds and cost under a cent on `haiku` (measured, as reported by Claude Code); larger models
+cost more, and with `ANTHROPIC_API_KEY` exported Claude Code bills that key instead of your login. `--write` stores
+the observed facts and the version in `.agent-setup.json`, and from then on `scan` and `check` print one line when the
+installed Claude Code differs from it. It needs your Claude Code login, so it never runs in CI by itself. If a
+`CLAUDE.md`, `CLAUDE.local.md` or `.claude` other than `~/.claude` lies above the cache folder (a `~/CLAUDE.md`, for
+example), verify refuses to run, since that file would load into every probe; set `AGENT_SETUP_CACHE_DIR` to a folder
+with none above it.
 
 ## The CI gate
 
@@ -177,16 +180,18 @@ The CLI sends nothing anywhere, with two exceptions you have to invoke. `agent-s
 `.claude/rules`), with secrets redacted, to the Anthropic API's token-counting endpoint. `agent-setup verify` runs
 headless Claude Code sessions that send the model its synthetic repository, its probe prompts, the scratch folder's
 path and your user-level instructions (`~/.claude/CLAUDE.md`, `~/.claude/rules`), which load in any session; nothing
-from your repository. Your user settings, with their hooks and plugins, are left out with
-`--setting-sources project,local`, and verify refuses a scratch folder with a `CLAUDE.md` or `.claude` above it.
-The CLI runs no repository code unless you pass `scan --run-hooks`, which executes the repository's SessionStart hooks to measure their output.
+from your repository. Your user settings, with their hooks and plugins, are left out with `--setting-sources
+project,local`, and verify refuses a scratch folder with a `CLAUDE.md` or `.claude` above it. The CLI runs no
+repository code unless you pass `scan --run-hooks`, which executes the repository's SessionStart hooks to measure
+their output.
 
 By default the scan also reads your personal layer: `~/.claude/CLAUDE.md`, the rules in `~/.claude/rules` that have no
-`paths`, the files that repository instruction files import with `@~/…`, and this project's auto-memory `MEMORY.md`. Only their names, sizes and token counts enter the result, to
-separate shared instructions from personal ones; `--home <dir>` reads another directory instead, for example an empty
-one. The HTML report also writes one history file (per run: the date, startup tokens per start directory, finding
-counts by severity and the maturity level) to your user cache: `$AGENT_SETUP_CACHE_DIR`, else
-`$XDG_CACHE_HOME/agent-setup` or `~/.cache/agent-setup`, or `%LOCALAPPDATA%\agent-setup` on Windows.
+`paths`, the files that repository instruction files import with `@~/…`, and this project's auto-memory `MEMORY.md`.
+Only their names, sizes and token counts enter the result, to separate shared instructions from personal ones; `--home
+<dir>` reads another directory instead, for example an empty one. The HTML report also writes one history file (per
+run: the date, startup tokens per start directory, finding counts by severity and the maturity level) to your user
+cache: `$AGENT_SETUP_CACHE_DIR`, else `$XDG_CACHE_HOME/agent-setup` or `~/.cache/agent-setup`, or
+`%LOCALAPPDATA%\agent-setup` on Windows.
 
 The audit skill runs inside your Claude Code session, so the files it reads go to the model as any file you open there
 does. It asks first. Consent (b) lets it read your local session history (`~/.claude/projects`) for rules agents
@@ -202,8 +207,8 @@ It does not lint configuration schemas across agents ([agnix](https://github.com
 tool-call time ([ratchet](https://github.com/itsthecsguy/ratchet)), or sync one rule set to several agents
 ([ruler](https://github.com/intellectronica/ruler), [rulesync](https://github.com/dyoshikawa/rulesync)); files
 generated by Ruler or rulesync are recognised, and content findings are not raised on them. It makes no claim that a
-shorter file is followed better: a [study of 1,650 Claude Code sessions](https://arxiv.org/abs/2605.10039) found no detectable effect of file size on
-following a simple rule, so its case for splitting files is cost and relevance.
+shorter file is followed better: a [study of 1,650 Claude Code sessions](https://arxiv.org/abs/2605.10039) found no
+detectable effect of file size on following a simple rule, so its case for splitting files is cost and relevance.
 
 ## Optional: the Agent Setup Standard
 

@@ -71,6 +71,7 @@ const DEFAULT_DEPS = {
   cwd: () => process.cwd(),
   git: undefined,
   home: homedir(),
+  ancestorCeiling: null, // tests only: where the check for instruction files above the scratch folder stops
   signals: process,
   exit: (code) => process.exit(code),
 };
@@ -115,7 +116,7 @@ export async function runVerify(args, out, deps = {}) {
     const claudeVersion = d.version({ env: d.env });
     if (claudeVersion === null) throw new VerifyError('the claude CLI was not found on PATH ("claude --version" failed). Install Claude Code and log in, then run agent-setup verify again; nothing was run');
     const dir = scratchDir({ env: d.env, now: d.now(), roots: d.roots ?? tempRoots(d.env) });
-    const above = ancestorInstructions(dir, { home: d.home });
+    const above = ancestorInstructions(dir, { home: d.home, ceiling: d.ancestorCeiling });
     if (above !== null) {
       throw new VerifyError(`${safeText(above, { oneLine: true })} lies above the scratch folder ${safeText(dir, { oneLine: true })}: it would load into every probe session and be sent to the model. Set AGENT_SETUP_CACHE_DIR to a folder with no CLAUDE.md, CLAUDE.local.md or .claude above it; nothing was run`);
     }
