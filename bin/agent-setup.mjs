@@ -72,7 +72,8 @@ Usage:
       After the apply: record the hashes of the files as they are now, so a revert can tell a hand edit from the apply.
   agent-setup revert <id> [--root dir] [--force]
       Restore the files of backup <id>; a file created by the apply is deleted. A file changed by hand since the apply is
-      skipped and reported (exit 1); --force restores everything, also when the apply was not recorded.
+      skipped and reported (exit 1); --force restores everything, also when the apply was not recorded, and reverts
+      an id that was already reverted.
   agent-setup version
       Print the version.
 
@@ -374,9 +375,9 @@ function cmdBackup(args, out) {
     return 0;
   }
   if (positionals.length === 0) throw new UsageError('backup takes at least one <file>');
-  const { id } = backup(root, positionals);
+  const { id, entries } = backup(root, positionals);
   out.stdout(`${id}\n`);
-  out.stderr(`agent-setup: backed up ${positionals.length} ${positionals.length === 1 ? 'file' : 'files'} to ${BACKUP_DIR}/${id}/. Add .agent-setup/ to .gitignore (this tool does not edit it).\n`);
+  out.stderr(`agent-setup: backed up ${entries.length} ${entries.length === 1 ? 'file' : 'files'} to ${BACKUP_DIR}/${id}/. Add .agent-setup/ to .gitignore (this tool does not edit it).\n`);
   return 0;
 }
 
@@ -385,7 +386,11 @@ function cmdRevert(args, out) {
   if (positionals.length !== 1) throw new UsageError('revert takes exactly one <id>');
   const root = resolve(values.root ?? '.');
   requireDir(root, 'root');
-  const { restored, skipped } = revert(root, positionals[0], { force: values.force });
+  const { restored, skipped, alreadyReverted } = revert(root, positionals[0], { force: values.force });
+  if (alreadyReverted) {
+    out.stdout(`agent-setup: backup ${stripControls(positionals[0])} is already reverted; nothing to do (--force restores it again).\n`);
+    return 0;
+  }
   const lines = [...restored.map((p) => `restored ${p}`), ...skipped.map((s) => `skipped ${s.path}: ${s.reason}`)];
   // paths come from the repository: a file name must not drive the terminal
   out.stdout(`${lines.map((l) => stripControls(l)).join('\n')}\n`);

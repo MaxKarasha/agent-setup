@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { backup, BackupError, recordApplied, revert } from '../src/backup.mjs';
 import { main } from '../bin/agent-setup.mjs';
-import { tempDir } from './helpers.mjs';
+import { MeasureError, startMeasure, stopMeasure } from '../src/measure.mjs';
+import { ROOT, tempDir } from './helpers.mjs';
 
 const repo = (files = { 'CLAUDE.md': 'original\n', 'docs/guide.md': 'guide\n' }) => {
   const root = tempDir('agent-setup-bk-');
@@ -158,7 +159,7 @@ test('paths: absolute, .., .agent-setup/, .git/, empty and a directory are rejec
 });
 
 test('a symlink that resolves outside the root is rejected; one that stays inside is followed', () => {
-  const root = repo({ 'CLAUDE.md': 'inside\n' });
+  const root = repo({ 'CLAUDE.md': 'inside\n', '.git/config': 'c\n' });
   const outside = tempDir('agent-setup-out-');
   writeFileSync(join(outside, 'secret.md'), 'secret\n');
   mkdirSync(join(outside, 'dir'));
@@ -174,7 +175,7 @@ test('a symlink that resolves outside the root is rejected; one that stays insid
   }
   assert.throws(() => backup(root, ['link.md']), /outside the root/);
   assert.throws(() => backup(root, ['linkdir/new.md']), /outside the root/);
-  assert.throws(() => backup(root, ['gitlink/config']), BackupError);
+  assert.throws(() => backup(root, ['gitlink/config']), /resolves into \.git/);
   assert.throws(() => backup(root, ['dangling.md']), /dangling/);
   assert.equal(backup(root, ['alias.md']).entries[0].existed, true);
 });
@@ -256,4 +257,121 @@ test('CLI: usage errors', () => {
   assert.equal(run(['backup', 'CLAUDE.md', '--root', join(root, 'nope')]).code, 2);
   assert.match(run(['help']).out, /agent-setup backup /);
   assert.match(run(['help']).out, /agent-setup revert /);
+});
+
+test('revert reads everything before it writes; a file that cannot be read is skipped, the others are restored', () => {
+  const root = repo({ 'a.md': 'a\n', 'b.md': 'b\n', 'c.md': 'c\n' });
+  const b = backup(root, ['a.md', 'b.md', 'c.md']);
+  for (const f of ['a.md', 'b.md', 'c.md']) writeFileSync(join(root, f), 'applied\n');
+  recordApplied(root, b.id);
+  unlinkSync(join(root, 'b.md'));
+  mkdirSync(join(root, 'b.md')); // now a directory: reading it fails
+  const r = revert(root, b.id, { force: true });
+  assert.deepEqual(r.restored, ['a.md', 'c.md']);
+  assert.deepEqual(r.skipped, [{ path: 'b.md', reason: 'not a regular file' }]);
+  assert.equal(read(root, 'a.md'), 'a\n');
+  assert.equal(read(root, 'c.md'), 'c\n');
+});
+
+test('a write that fails is reported in skipped, not thrown', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () => {
+  const root = repo({ 'ro/a.md': 'a\n', 'b.md': 'b\n' });
+  const b = backup(root, ['ro/a.md', 'b.md']);
+  writeFileSync(join(root, 'ro/a.md'), 'applied\n');
+  writeFileSync(join(root, 'b.md'), 'applied\n');
+  recordApplied(root, b.id);
+  chmodSync(join(root, 'ro/a.md'), 0o444);
+  try {
+    const r = revert(root, b.id);
+    assert.deepEqual(r.restored, ['b.md']);
+    assert.equal(r.skipped.length, 1);
+    assert.equal(r.skipped[0].path, 'ro/a.md');
+    assert.match(r.skipped[0].reason, /cannot be restored \(EACCES\)/);
+    assert.equal(b.id.length > 0 && readFileSync(join(root, b.dir, 'manifest.json'), 'utf8').includes('revertedAt'), false, 'a revert that skipped something is not marked done');
+  } finally {
+    chmodSync(join(root, 'ro/a.md'), 0o644);
+  }
+});
+
+test('a .agent-setup or backups directory that is a symlink is refused, and nothing is written outside the root', () => {
+  const outside = tempDir('agent-setup-out-');
+  const root = repo();
+  try {
+    symlinkSync(outside, join(root, '.agent-setup'));
+  } catch (e) {
+    if (e.code === 'EPERM') return;
+    throw e;
+  }
+  assert.throws(() => backup(root, ['CLAUDE.md']), /\.agent-setup is a symlink/);
+  assert.throws(() => recordApplied(root, '20261219T101112345Z'), /symlink/);
+  assert.throws(() => revert(root, '20261219T101112345Z'), /symlink/);
+  assert.deepEqual(readdirSync(outside), []);
+
+  const root2 = repo();
+  mkdirSync(join(root2, '.agent-setup'));
+  symlinkSync(outside, join(root2, '.agent-setup', 'backups'));
+  assert.throws(() => backup(root2, ['CLAUDE.md']), /backups is a symlink/);
+  assert.deepEqual(readdirSync(outside), []);
+
+  const root3 = repo({ 'CLAUDE.md': 'x\n', '.agent-setup': 'a file\n' });
+  assert.throws(() => backup(root3, ['CLAUDE.md']), /not a directory/);
+});
+
+test('measure start and stop refuse a .agent-setup symlink and write nothing through it', () => {
+  const outside = tempDir('agent-setup-out-');
+  const root = repo();
+  try {
+    symlinkSync(outside, join(root, '.agent-setup'));
+  } catch (e) {
+    if (e.code === 'EPERM') return;
+    throw e;
+  }
+  assert.throws(() => startMeasure(root, { pluginRoot: ROOT }), (e) => e instanceof MeasureError && /symlink/.test(e.message));
+  assert.throws(() => stopMeasure(root), MeasureError);
+  assert.deepEqual(readdirSync(outside), []);
+  assert.equal(existsSync(join(root, '.claude')), false);
+  const r = run(['measure', 'start', root]);
+  assert.equal(r.code, 2);
+});
+
+test('recordApplied and revert refuse a manifest with a null or malformed entry (BackupError, not TypeError)', () => {
+  for (const bad of [null, 5, 'x', [], { existed: true }, { path: 7 }]) {
+    const root = repo();
+    const b = backup(root, ['CLAUDE.md']);
+    const file = join(root, b.dir, 'manifest.json');
+    const m = JSON.parse(readFileSync(file, 'utf8'));
+    m.entries.push(bad);
+    writeFileSync(file, JSON.stringify(m));
+    assert.throws(() => recordApplied(root, b.id), BackupError, JSON.stringify(bad));
+    assert.throws(() => revert(root, b.id, { force: true }), BackupError, JSON.stringify(bad));
+  }
+});
+
+test('a second revert of the same id reports "already reverted" (exit 0) unless --force; a new recordApplied re-arms it', () => {
+  const root = repo();
+  const id = run(['backup', 'CLAUDE.md', '--root', root]).out.trim();
+  writeFileSync(join(root, 'CLAUDE.md'), 'applied\n');
+  run(['backup', '--applied', id, '--root', root]);
+  assert.equal(run(['revert', id, '--root', root]).code, 0);
+  assert.match(JSON.parse(read(root, `.agent-setup/backups/${id}/manifest.json`)).revertedAt, /^\d{4}-\d{2}-\d{2}T/);
+  writeFileSync(join(root, 'CLAUDE.md'), 'edited after revert\n');
+  const again = run(['revert', id, '--root', root]);
+  assert.equal(again.code, 0);
+  assert.match(again.out, /already reverted/);
+  assert.equal(read(root, 'CLAUDE.md'), 'edited after revert\n');
+  assert.equal(revert(root, id).alreadyReverted, true);
+  const forced = run(['revert', id, '--root', root, '--force']);
+  assert.equal(forced.code, 0);
+  assert.match(forced.out, /restored CLAUDE\.md/);
+  assert.equal(read(root, 'CLAUDE.md'), 'original\n');
+  // a new apply on the same backup
+  writeFileSync(join(root, 'CLAUDE.md'), 'applied again\n');
+  recordApplied(root, id);
+  assert.equal(JSON.parse(read(root, `.agent-setup/backups/${id}/manifest.json`)).revertedAt, undefined);
+  assert.deepEqual(revert(root, id).restored, ['CLAUDE.md']);
+});
+
+test('CLI: the backup message counts de-duplicated files', () => {
+  const root = repo();
+  const r = run(['backup', 'CLAUDE.md', './CLAUDE.md', 'CLAUDE.md', '--root', root]);
+  assert.match(r.err, /backed up 1 file to/);
 });

@@ -94,6 +94,29 @@ function realRoot(root) {
   }
 }
 
+/**
+ * Refuses (BackupError) when `<root>/.agent-setup`, or with `backups` also `.agent-setup/backups`, exists as anything but a
+ * real directory inside the root: a symlink there would send the writes of a backup, a revert or `measure` elsewhere.
+ * A directory that does not exist yet is fine.
+ */
+export function guardWorkDir(root, { backups = false } = {}) {
+  const rootReal = realRoot(root);
+  for (const rel of backups ? ['.agent-setup', BACKUP_DIR] : ['.agent-setup']) {
+    const abs = join(rootReal, ...rel.split('/'));
+    let st;
+    try {
+      st = lstatSync(abs);
+    } catch (e) {
+      if (e.code === 'ENOENT') return;
+      throw e;
+    }
+    if (st.isSymbolicLink()) throw new BackupError(`${rel} is a symlink; remove it or replace it with a directory, then run the command again`);
+    if (!st.isDirectory()) throw new BackupError(`${rel} is not a directory`);
+    const inside = relative(rootReal, realpathSync(abs));
+    if (inside === '' || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) throw new BackupError(`${rel} resolves outside the root`);
+  }
+}
+
 function checkId(id) {
   if (typeof id !== 'string' || !ID_PATTERN.test(id)) throw new BackupError(`"${display(id)}" is not a backup id (expected YYYYMMDDTHHMMSSmmmZ)`);
 }
@@ -109,7 +132,8 @@ function readManifest(rootReal, id) {
     if (e.code === 'ENOENT') throw new BackupError(`no backup ${id} in ${BACKUP_DIR}/`);
     throw new BackupError(`the manifest of backup ${id} is unreadable`);
   }
-  if (!manifest || manifest.id !== id || !Array.isArray(manifest.entries)) throw new BackupError(`the manifest of backup ${id} is damaged`);
+  const isEntry = (e) => e !== null && typeof e === 'object' && !Array.isArray(e) && typeof e.path === 'string';
+  if (!manifest || manifest.id !== id || !Array.isArray(manifest.entries) || !manifest.entries.every(isEntry)) throw new BackupError(`the manifest of backup ${id} is damaged`);
   return manifest;
 }
 
@@ -139,6 +163,7 @@ function createBackupDir(rootReal) {
  */
 export function backup(root, files) {
   const rootReal = realRoot(root);
+  guardWorkDir(rootReal, { backups: true });
   if (!Array.isArray(files) || files.length === 0) throw new BackupError('nothing to back up: name at least one file');
   // every path is checked before anything is written
   const checked = [];
@@ -168,6 +193,7 @@ export function backup(root, files) {
 /** Stores the hash of every backed-up file as it is now (after the apply); null for a file that does not exist. */
 export function recordApplied(root, id) {
   const rootReal = realRoot(root);
+  guardWorkDir(rootReal, { backups: true });
   const manifest = readManifest(rootReal, id);
   const applied = manifest.entries.map((entry) => {
     const { path, abs } = checkPath(rootReal, entry.path);
@@ -175,6 +201,7 @@ export function recordApplied(root, id) {
     return { path, sha256: bytes === null ? null : sha256(bytes) };
   });
   manifest.applied = applied;
+  delete manifest.revertedAt; // a new apply on this backup: it can be reverted again
   writeManifest(rootReal, id, manifest);
   return applied;
 }
@@ -182,52 +209,73 @@ export function recordApplied(root, id) {
 /**
  * Restores the originals of backup `id`. A file whose current hash differs from the one recorded after the apply is skipped
  * ("changed since apply") unless `force`. Without `recordApplied` it throws unless `force`.
- * Returns `{restored: string[], skipped: {path, reason}[]}`.
+ * Every read and check happens before the first write; a file that cannot be read or written is reported in `skipped`
+ * with the reason and the others are still restored. A revert that skipped nothing marks the manifest `revertedAt`; reverting
+ * the same id again then does nothing (`alreadyReverted: true`) unless `force`.
+ * Returns `{restored: string[], skipped: {path, reason}[], alreadyReverted?: true}`.
  */
 export function revert(root, id, { force = false } = {}) {
   const rootReal = realRoot(root);
+  guardWorkDir(rootReal, { backups: true });
   const manifest = readManifest(rootReal, id);
+  if (manifest.revertedAt !== undefined && !force) return { restored: [], skipped: [], alreadyReverted: true };
   if (!Array.isArray(manifest.applied) && !force) throw new BackupError('apply not recorded; use --force');
   const dir = backupDir(rootReal, id);
-  // the manifest lives in the repository: its paths are checked like the user's, all before any file is written
-  const plan = manifest.entries.map((entry) => {
-    if (!entry || typeof entry !== 'object') throw new BackupError(`the manifest of backup ${id} is damaged`);
-    return { ...checkPath(rootReal, entry.path), existed: entry.existed === true, sha256: entry.sha256 };
-  });
-  const restored = [];
-  const skipped = [];
-  for (const item of plan) {
-    const current = readIfExists(item.abs, item.path);
-    const currentHash = current === null ? null : sha256(current);
+  // the manifest lives in the repository: its paths are checked like the user's, before any file is touched
+  const plan = manifest.entries.map((entry) => ({ ...checkPath(rootReal, entry.path), existed: entry.existed === true, sha256: entry.sha256 }));
+
+  // phase 1: reads and decisions only
+  const decided = plan.map((item) => {
+    const skip = (reason) => ({ item, reason });
+    let current;
+    try {
+      current = readIfExists(item.abs, item.path);
+    } catch (e) {
+      return skip(e instanceof BackupError ? 'not a regular file' : `cannot be read (${e.code ?? 'error'})`);
+    }
     if (!force) {
       const record = (manifest.applied ?? []).find((a) => a && a.path === item.path);
-      if (!record) {
-        skipped.push({ path: item.path, reason: 'apply not recorded for this file' });
-        continue;
-      }
-      if (currentHash !== record.sha256) {
-        skipped.push({ path: item.path, reason: 'changed since apply' });
-        continue;
-      }
+      if (!record) return skip('apply not recorded for this file');
+      if ((current === null ? null : sha256(current)) !== record.sha256) return skip('changed since apply');
     }
-    if (!item.existed) {
-      if (current !== null) unlinkSync(item.abs);
-      restored.push(item.path);
-      continue;
-    }
-    let original;
+    if (!item.existed) return { item, remove: current !== null };
+    let original = null;
     try {
       original = readFileSync(join(dir, 'files', ...item.path.split('/')));
     } catch {
-      original = null;
+      // reported below
     }
-    if (original === null || sha256(original) !== item.sha256) {
-      skipped.push({ path: item.path, reason: 'backup copy is missing or damaged' });
+    if (original === null || sha256(original) !== item.sha256) return skip('backup copy is missing or damaged');
+    return { item, original };
+  });
+
+  // phase 2: writes
+  const restored = [];
+  const skipped = [];
+  for (const d of decided) {
+    if (d.reason) {
+      skipped.push({ path: d.item.path, reason: d.reason });
       continue;
     }
-    mkdirSync(dirname(item.abs), { recursive: true });
-    writeFileSync(item.abs, original);
-    restored.push(item.path);
+    try {
+      if (d.original) {
+        mkdirSync(dirname(d.item.abs), { recursive: true });
+        writeFileSync(d.item.abs, d.original);
+      } else if (d.remove) {
+        unlinkSync(d.item.abs);
+      }
+      restored.push(d.item.path);
+    } catch (e) {
+      skipped.push({ path: d.item.path, reason: `cannot be restored (${e.code ?? 'error'})` });
+    }
+  }
+  if (skipped.length === 0) {
+    manifest.revertedAt = new Date().toISOString();
+    try {
+      writeManifest(rootReal, id, manifest);
+    } catch {
+      // the files are restored; without the mark a repeated revert only reports them as changed since the apply
+    }
   }
   return { restored, skipped };
 }

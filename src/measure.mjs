@@ -6,6 +6,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { BackupError, guardWorkDir } from './backup.mjs';
 import { readText } from './files.mjs';
 import { safeText } from './safe-text.mjs';
 import { charCount, estimateTokens } from './tokens.mjs';
@@ -22,6 +23,16 @@ const EVENT = 'InstructionsLoaded';
 
 /** The user's input cannot be used (settings that are not JSON, a damaged state file). The CLI exits with 2. */
 export class MeasureError extends Error {}
+
+/** Refuses to write through a `.agent-setup` that is a symlink or not a directory inside the root. */
+function guardWork(root) {
+  try {
+    guardWorkDir(root);
+  } catch (e) {
+    if (e instanceof BackupError) throw new MeasureError(`${e.message}; nothing was changed`);
+    throw e;
+  }
+}
 
 /** `node "<root>/.agent-setup/measure-log.mjs"`: the hook runs the copy `start` makes in the repository. */
 export function hookCommand(root) {
@@ -84,6 +95,7 @@ function indexOfEntry(settings, entry) {
  */
 export function startMeasure(root, { pluginRoot }) {
   root = resolve(root);
+  guardWork(root);
   const settingsPath = join(root, SETTINGS_FILE);
   const command = hookCommand(root);
   const entry = { hooks: [{ type: 'command', command }] };
@@ -142,6 +154,7 @@ export function measureStatus(root) {
 /** Removes exactly the entry `start` added (and the containers and the hook copy it created), then summarizes the log. */
 export function stopMeasure(root) {
   root = resolve(root);
+  guardWork(root);
   const state = readState(root);
   if (state) {
     const settingsPath = join(root, SETTINGS_FILE);
