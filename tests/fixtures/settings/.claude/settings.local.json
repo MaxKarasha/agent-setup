@@ -1,0 +1,34 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm test:*)",
+      "Bash(npm run build:*)",
+      "Bash(npm run lint:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git push:*)",
+      "Bash(ls:*)",
+      "Bash(cat:*)",
+      "Bash(node tools/check.mjs:*)",
+      "Read(docs/**)",
+      "Read(src/**)",
+      "Edit(docs/**)",
+      "Write(docs/**)",
+      "Edit(src/**)",
+      "Bash(curl -H \"X-Figma-Token: figd_ABCDEFGHIJKLMNOPQRSTUV\" https://api.figma.com)",
+      "WebFetch(domain:example.com)",
+      "Bash(mkdir:*)",
+      "Bash(grep:*)",
+      "Bash(find:*)",
+      "Bash(wc:*)",
+      "Bash(head:*)",
+      "Bash(tail:*)",
+      "Bash(echo:*)",
+      "Bash(pwd)"
+    ],
+    "ask": [
+      "Bash(git push:*)"
+    ]
+  }
+}

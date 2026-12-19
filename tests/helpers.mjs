@@ -12,7 +12,7 @@ process.once('exit', () => {
 });
 
 /** Temp dir that is removed when the test process exits. */
-function tempDir(prefix) {
+export function tempDir(prefix) {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   made.push(dir);
   return dir;

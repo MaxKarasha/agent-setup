@@ -1,0 +1,305 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { listFiles } from '../src/files.mjs';
+import { loadConfig } from '../src/config.mjs';
+import { locales } from '../src/locales/index.mjs';
+import { lazyAreas } from '../src/loadmodel.mjs';
+import { listSkills } from '../src/skills.mjs';
+import {
+  findSecrets,
+  hooksOf,
+  personalLayer,
+  readSettings,
+  runSessionStartHooks,
+  settingsGotchas,
+  unboundedOutputHooks,
+} from '../src/settings.mjs';
+import { makeRepo, materialize, tempDir } from './helpers.mjs';
+
+/** Write `files` ({relPath: text}) under `dir`. */
+function put(dir, files) {
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(join(dir, rel, '..'), { recursive: true });
+    writeFileSync(join(dir, rel), text);
+  }
+}
+
+/** Auto-memory folder name of `root`: every non-alphanumeric character becomes `-`. */
+const slugOf = (root) => root.replace(/[^A-Za-z0-9]/g, '-');
+
+// --- skills -----------------------------------------------------------------
+
+test('listSkills: model-invocable skill is costed, user-invoked skill is free', () => {
+  const root = materialize('settings');
+  const skills = listSkills(root, '');
+  assert.deepEqual(skills.map((s) => s.name), ['a', 'b']);
+  const [a, b] = skills;
+  assert.equal(a.path, '.claude/skills/a/SKILL.md');
+  assert.equal(a.modelInvocable, true);
+  assert.equal(a.descChars, 500);
+  assert.ok(a.tokens > 0);
+  assert.equal(a.parseError, null);
+  assert.equal(b.modelInvocable, false);
+  assert.equal(b.tokens, 0);
+  assert.equal(b.descChars, 'Run the demo release checklist.'.length);
+});
+
+test('listSkills: when_to_use counts, a missing description falls back to the first paragraph, a broken one is flagged', () => {
+  const root = makeRepo({
+    '.claude/skills/w/SKILL.md': '---\nname: w\ndescription: Short.\nwhen_to_use: Use it when asked.\n---\nBody.\n',
+    '.claude/skills/nodesc/SKILL.md': '---\nname: nodesc\n---\nFirst paragraph here.\n\nSecond paragraph.\n',
+    '.claude/skills/broken/SKILL.md': '---\ndescription: [oops\n---\nBody.\n',
+    '.claude/skills/empty/notes.md': 'not a skill\n',
+  });
+  const by = Object.fromEntries(listSkills(root, '').map((s) => [s.name, s]));
+  assert.equal(by.w.descChars, 'Short.'.length + 'Use it when asked.'.length);
+  assert.equal(by.nodesc.descChars, 'First paragraph here.'.length);
+  assert.equal(by.broken.modelInvocable, true);
+  assert.match(by.broken.parseError, /./);
+  assert.equal(by.empty, undefined);
+  assert.deepEqual(listSkills(root, 'no/such/dir'), []);
+});
+
+test('listSkills plugs into lazyAreas as ctx.listSkills', () => {
+  const root = makeRepo({
+    'pkg/.claude/skills/s/SKILL.md': '---\nname: s\ndescription: Does a thing.\n---\nBody.\n',
+    'pkg/.claude/skills/u/SKILL.md': '---\nname: u\ndescription: Hidden.\ndisable-model-invocation: true\n---\nBody.\n',
+  });
+  const config = loadConfig(root);
+  const ctx = { config, files: listFiles(root), loc: locales(config.locales), home: tempDir('agent-setup-home-'), listSkills };
+  const [area] = lazyAreas(root, '', ctx);
+  assert.equal(area.dir, 'pkg');
+  assert.deepEqual(area.files.map((f) => [f.path, f.reason]), [['pkg/.claude/skills/s/SKILL.md', 'skill-listing']]);
+  assert.ok(area.tokens > 0);
+});
+
+// --- settings files ---------------------------------------------------------
+
+test('readSettings: shared and local files, local file kept out of git', () => {
+  const root = materialize('settings');
+  const s = readSettings(root, '');
+  assert.equal(s.sharedPath, '.claude/settings.json');
+  assert.equal(s.localPath, '.claude/settings.local.json');
+  assert.ok(s.shared.hooks);
+  assert.equal(s.local.permissions.allow.length, 25);
+  assert.equal(s.localTracked, false);
+  assert.equal(s.sharedError, null);
+});
+
+test('readSettings: tracked local file, invalid JSON, nothing inherited from the parent', () => {
+  const root = makeRepo({
+    '.claude/settings.json': '{ "hooks": ',
+    '.claude/settings.local.json': '{ "permissions": { "allow": [] } }',
+    'sub/x.txt': 'x',
+  });
+  // a global gitignore may hide settings.local.json from `git add -A`; track it explicitly
+  execFileSync('git', ['add', '-f', '.claude/settings.local.json'], { cwd: root, stdio: 'ignore' });
+  const s = readSettings(root, '');
+  assert.equal(s.shared, null);
+  assert.match(s.sharedError, /./);
+  assert.equal(s.localTracked, true);
+  const sub = readSettings(root, 'sub');
+  assert.equal(sub.shared, null);
+  assert.equal(sub.local, null);
+  assert.equal(sub.localTracked, false);
+  assert.equal(sub.sharedPath, 'sub/.claude/settings.json');
+});
+
+// --- secrets ----------------------------------------------------------------
+
+test('findSecrets: the fixture holds one figma token, masked and never echoed', () => {
+  const root = materialize('settings');
+  const { local } = readSettings(root, '');
+  const found = findSecrets(local, 'settings.local.json');
+  assert.equal(found.length, 1);
+  assert.equal(found[0].kind, 'figma');
+  assert.equal(found[0].masked, 'figd…');
+  assert.match(found[0].where, /^settings\.local\.json\.permissions\.allow\[\d+\]$/);
+  assert.ok(!JSON.stringify(found).includes('ABCDEFGHIJ'));
+});
+
+test('findSecrets: every kind, built at run time from obviously fake pieces', () => {
+  const samples = {
+    figma: `figd_${'F'.repeat(24)}`,
+    github: `ghp_${'G'.repeat(30)}`,
+    'github-pat': `github_pat_${'P'.repeat(40)}`,
+    sk: `sk-${'k'.repeat(24)}`,
+    slack: `xoxb-${'1'.repeat(12)}`,
+    aws: `AKIA${'A'.repeat(16)}`,
+    'private-key': '-----BEGIN RSA PRIVATE KEY-----',
+  };
+  for (const [kind, token] of Object.entries(samples)) {
+    const found = findSecrets(`export TOKEN=${token} # note`, 'x');
+    assert.deepEqual(found.map((f) => f.kind), [kind], kind);
+    assert.ok(!found[0].masked.includes(token.slice(5)), kind);
+  }
+});
+
+test('findSecrets: ordinary text and short values are not secrets', () => {
+  assert.deepEqual(findSecrets('ask-the-user-before-deleting-anything-in-production', 'x'), []);
+  assert.deepEqual(findSecrets('sk-short', 'x'), []);
+  assert.deepEqual(findSecrets(['figd_short', { a: 1, b: null }], 'x'), []);
+  assert.deepEqual(findSecrets({ a: [`xoxp-${'2'.repeat(10)}`] }, 'cfg').map((f) => f.where), ['cfg.a[0]']);
+});
+
+// --- permission gotchas -----------------------------------------------------
+
+test('settingsGotchas: allow shadowed by ask, and Write next to Edit, in the fixture', () => {
+  const root = materialize('settings');
+  const gotchas = settingsGotchas(readSettings(root, '').local);
+  const shadow = gotchas.find((g) => g.kind === 'allow-shadowed-by-ask');
+  assert.equal(shadow.rule, 'Bash(git push:*)');
+  assert.match(shadow.detail, /git push/);
+  const edit = gotchas.find((g) => g.kind === 'edit-covers-write');
+  assert.equal(edit.rule, 'Write(docs/**)');
+  assert.equal(gotchas.length, 2);
+});
+
+test('settingsGotchas: deny beats allow, a narrower ask does not shadow a broader allow', () => {
+  const g = settingsGotchas({
+    permissions: {
+      allow: ['Bash(rm -rf build)', 'Bash(git:*)', 'Read(docs/api/x.md)', 'Edit(src/a.ts)'],
+      ask: ['Bash(git push:*)'],
+      deny: ['Bash(rm:*)', 'Read(docs/**)', 'Write(src/**)'],
+    },
+  });
+  assert.deepEqual(
+    g.map((x) => [x.kind, x.rule]),
+    [
+      ['allow-shadowed-by-deny', 'Bash(rm -rf build)'],
+      ['allow-shadowed-by-deny', 'Read(docs/api/x.md)'],
+      ['allow-shadowed-by-deny', 'Edit(src/a.ts)'],
+    ],
+  );
+  assert.deepEqual(settingsGotchas({}), []);
+  assert.deepEqual(settingsGotchas(null), []);
+});
+
+// --- hooks ------------------------------------------------------------------
+
+test('hooksOf and unboundedOutputHooks read the fixture hooks', () => {
+  const root = materialize('settings');
+  const hooks = hooksOf(readSettings(root, '').shared);
+  assert.equal(hooks.length, 3);
+  assert.deepEqual(hooks.map((h) => [h.event, h.matcher, h.command]), [
+    ['PostToolUse', 'Edit|Write', 'node format.mjs'],
+    ['SessionStart', 'startup', 'node print.mjs'],
+    ['SessionStart', '', 'cat docs/STATUS.md'],
+  ]);
+  const flagged = unboundedOutputHooks(hooks);
+  assert.deepEqual(flagged.map((f) => f.command), ['cat docs/STATUS.md']);
+  assert.match(flagged[0].reason, /SessionStart/);
+  assert.deepEqual(hooksOf({}), []);
+  assert.deepEqual(hooksOf({ hooks: { Stop: 'nope' } }), []);
+});
+
+test('unboundedOutputHooks: bounded cat, heredocs and other events are fine', () => {
+  const ev = (event, command) => ({ event, matcher: '', command });
+  const ok = [
+    ev('SessionStart', 'cat docs/STATUS.md | head -n 20'),
+    ev('SessionStart', 'head -c 2000 docs/STATUS.md'),
+    ev('SessionStart', 'cat docs/STATUS.md | tail -n 5'),
+    ev('SessionStart', 'cat <<EOF\nhello\nEOF'),
+    ev('SessionStart', 'echo done'),
+    ev('PostToolUse', 'cat out.log'),
+  ];
+  assert.deepEqual(unboundedOutputHooks(ok), []);
+  const bad = [ev('UserPromptSubmit', 'cat notes.md'), ev('SessionStart', 'echo start; cat -n docs/STATUS.md')];
+  assert.equal(unboundedOutputHooks(bad).length, 2);
+});
+
+// --- running SessionStart hooks ---------------------------------------------
+
+test('runSessionStartHooks: measures the output of the fixture hooks', () => {
+  const root = materialize('settings');
+  const runs = runSessionStartHooks(root, '');
+  assert.equal(runs.length, 2);
+  const print = runs.find((r) => r.command === 'node print.mjs');
+  assert.ok(print.outChars >= 3000);
+  assert.ok(print.outTokens > 0);
+  assert.equal(print.exitCode, 0);
+  assert.equal(print.timedOut, false);
+});
+
+test('runSessionStartHooks: failures, timeouts, non-startup matchers and escapes never throw', () => {
+  const hook = (command, matcher) => ({ ...(matcher === undefined ? {} : { matcher }), hooks: [{ type: 'command', command }] });
+  const root = makeRepo({
+    '.claude/settings.json': JSON.stringify({
+      hooks: {
+        SessionStart: [
+          hook('node -e "process.exit(3)"'),
+          hook('node -e "setTimeout(() => {}, 60000)"', 'startup|resume'),
+          hook('node -e "console.log(1)"', 'resume'),
+        ],
+        Stop: [hook('node -e "console.log(2)"')],
+      },
+    }),
+  });
+  const runs = runSessionStartHooks(root, '', { timeoutMs: 400 });
+  assert.deepEqual(runs.map((r) => r.command), ['node -e "process.exit(3)"', 'node -e "setTimeout(() => {}, 60000)"']);
+  assert.equal(runs[0].exitCode, 3);
+  assert.equal(runs[0].outChars, 0);
+  assert.equal(runs[1].exitCode, null);
+  assert.equal(runs[1].timedOut, true);
+  assert.deepEqual(runSessionStartHooks(root, '../elsewhere'), []);
+  assert.deepEqual(runSessionStartHooks(root, 'missing/dir'), []);
+});
+
+// --- personal layer ---------------------------------------------------------
+
+test('personalLayer: ~/.claude/CLAUDE.md and auto memory capped at 200 lines', () => {
+  const root = materialize('settings');
+  const home = tempDir('agent-setup-home-');
+  put(home, {
+    '.claude/CLAUDE.md': `${'x'.repeat(2999)}\n`,
+    [`.claude/projects/${slugOf(root)}/memory/MEMORY.md`]: Array.from({ length: 300 }, (_, i) => `- memory line ${i + 1}`).join('\n') + '\n',
+  });
+  const files = personalLayer(root, { home });
+  assert.equal(files.length, 2);
+  const [claude, memory] = files;
+  assert.equal(claude.path, '~/.claude/CLAUDE.md');
+  assert.equal(claude.chars, 3000);
+  assert.equal(memory.lines, 200);
+  assert.ok(memory.diskChars > memory.chars);
+  assert.match(memory.path, /^~\/\.claude\/projects\/.+\/memory\/MEMORY\.md$/);
+  for (const f of files) {
+    assert.equal(f.personal, true);
+    assert.equal(f.reason, 'personal');
+    assert.ok(f.tokens > 0);
+  }
+});
+
+test('personalLayer: user rules without paths load, rules with paths and other projects do not', () => {
+  const root = makeRepo({ 'a.txt': 'a' });
+  const home = tempDir('agent-setup-home-');
+  put(home, {
+    '.claude/rules/always.md': '# Always\n\nBe brief.\n',
+    '.claude/rules/nested/more.md': '# More\n',
+    '.claude/rules/scoped.md': '---\npaths: ["**/*.ts"]\n---\n# TS only\n',
+    '.claude/projects/-some-other-project/memory/MEMORY.md': '- not ours\n',
+  });
+  const files = personalLayer(root, { home });
+  assert.deepEqual(files.map((f) => f.path), ['~/.claude/rules/always.md', '~/.claude/rules/nested/more.md']);
+  assert.equal(files[0].chars, '# Always\n\nBe brief.\n'.length);
+});
+
+test('personalLayer: memory is also cut at 25 KB, found with or without the leading dash, empty home gives nothing', () => {
+  const root = makeRepo({ 'a.txt': 'a' });
+  const bytes = tempDir('agent-setup-home-');
+  put(bytes, { [`.claude/projects/${slugOf(root).replace(/^-/, '')}/memory/MEMORY.md`]: `${'y'.repeat(499)}\n`.repeat(100) });
+  const [memory] = personalLayer(root, { home: bytes });
+  assert.ok(memory.lines < 100);
+  assert.ok(memory.chars <= 25 * 1024);
+  assert.equal(memory.diskChars, 50000);
+  assert.deepEqual(personalLayer(root, { home: tempDir('agent-setup-home-') }), []);
+});
+
+test('personalLayer: strict slug (/, . and spaces become -) of a root that does not exist', { skip: process.platform === 'win32' }, () => {
+  const root = '/work/My Proj.v2';
+  const home = tempDir('agent-setup-home-');
+  put(home, { '.claude/projects/-work-My-Proj-v2/memory/MEMORY.md': '- found\n' });
+  assert.deepEqual(personalLayer(root, { home }).map((f) => f.lines), [1]);
+});

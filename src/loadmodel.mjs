@@ -148,7 +148,7 @@ function readAbs(abs) {
  * A LoadedFile. `chars`, `tokens` and `lines` describe `text`, the part the model receives (frontmatter and
  * block HTML comments removed); `diskChars` is the size of the file as stored (`disk`, default `text`).
  */
-function loaded(path, { reason, status = 'ok', personal = false, text = '', disk = text, importedBy, hop, skipReason }) {
+export function loaded(path, { reason, status = 'ok', personal = false, text = '', disk = text, importedBy, hop, skipReason }) {
   const f = {
     path,
     reason,
@@ -290,7 +290,7 @@ function ruleGlobs(data) {
  * Rules of `<dir>/.claude/rules/**.md`. `body` is what the model receives (frontmatter stripped);
  * a rule whose frontmatter does not parse delivers the whole file, and has `globs: null`: it loads at session start.
  */
-function readRules(root, dir) {
+export function readRules(root, dir) {
   const rels = [];
   walkRules(join(root, at(dir, RULES_DIR)), at(dir, RULES_DIR), 0, rels);
   const rules = [];
