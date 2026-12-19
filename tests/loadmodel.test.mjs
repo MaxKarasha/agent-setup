@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { listFiles } from '../src/files.mjs';
 import { loadConfig } from '../src/config.mjs';
 import { locales } from '../src/locales/index.mjs';
-import { extractImports, lazyAreas, pathRules, startupSet, truncation } from '../src/loadmodel.mjs';
+import { extractImports, lazyAreas, pathRules, startupSet, stripHtmlComments, truncation } from '../src/loadmodel.mjs';
 import { makeRepo, materializeBloated } from './helpers.mjs';
 
 const tmpHome = () => mkdtempSync(join(tmpdir(), 'agent-setup-home-'));
@@ -488,4 +488,93 @@ test('lazyAreas: skills of an area come from ctx.listSkills (optional, model-inv
   assert.equal(byPath(app.files, 'app/.claude/skills/quiet/SKILL.md'), undefined);
   assert.equal(app.tokens, byPath(app.files, 'app/CLAUDE.md').tokens + 30);
   assert.deepEqual(areas[1].files.map((f) => f.reason), ['skill-listing']);
+});
+
+// --- Cyrillic word boundaries (R15a) ------------------------------------------------
+
+test('uk safety: "прод" is the production environment as a whole word, "продукт" is not', () => {
+  const prod = locales(['uk']).safety.find((r) => r.test('на проді'));
+  assert.ok(prod, 'a pattern must match "на проді"');
+  for (const yes of ['не деплой на проді', 'не чіпай прод', 'з прода', 'тільки на проду.', 'прод-середовище', 'Продакшн закритий', 'у продакшені']) {
+    assert.ok(locales(['uk']).safety.some((r) => r.test(yes)), yes);
+  }
+  for (const no of ['продукт готовий', 'продуктивність', 'продавець', 'виробництво', 'репрод']) {
+    assert.ok(!prod.test(no), no);
+  }
+  assert.ok(!locales(['uk']).safety.some((r) => r.test('продукт готовий')));
+});
+
+// --- .claude/CLAUDE.md, block HTML comments, nested CLAUDE.local.md (R15b, R15c, ruling 4) ---
+
+test('startupSet: .claude/CLAUDE.md loads like CLAUDE.md, ancestors included, with its imports', () => {
+  const root = makeRepo({ 'CLAUDE.md': '# Root\n', '.claude/CLAUDE.md': '@../notes.md\n', 'notes.md': 'n\n', 'web/.claude/CLAUDE.md': '# Web\n' });
+  const set = startupSet(root, 'web', ctxFor(root));
+  assert.equal(byPath(set, '.claude/CLAUDE.md').reason, 'ancestor');
+  assert.equal(byPath(set, 'web/.claude/CLAUDE.md').reason, 'ancestor');
+  assert.equal(byPath(set, 'notes.md'), undefined); // ancestor imports do not load
+  assert.equal(byPath(startupSet(root, '', ctxFor(root)), 'notes.md').importedBy, '.claude/CLAUDE.md');
+});
+
+test('lazyAreas: an area can be introduced by .claude/CLAUDE.md; nested CLAUDE.local.md joins as personal', () => {
+  const root = makeRepo({
+    'app/.claude/CLAUDE.md': '# App rules\n',
+    'lib/CLAUDE.md': '# Lib\n',
+    'lib/CLAUDE.local.md': 'my notes\n@mine.md\n',
+    'lib/mine.md': 'm\n',
+    '.gitignore': 'lib/CLAUDE.local.md\n',
+  });
+  const areas = lazyAreas(root, '', ctxFor(root));
+  assert.deepEqual(areas.map((a) => a.dir), ['app', 'lib']);
+  assert.deepEqual(areas[0].files.map((f) => f.path), ['app/.claude/CLAUDE.md']);
+  const local = byPath(areas[1].files, 'lib/CLAUDE.local.md');
+  assert.equal(local.personal, true);
+  assert.equal(local.status, 'personal');
+  assert.equal(byPath(areas[1].files, 'lib/mine.md').importedBy, 'lib/CLAUDE.local.md');
+});
+
+test('stripHtmlComments: removes block comments, keeps fenced ones, inline ones and unclosed ones', () => {
+  const text = [
+    'keep 1',
+    '<!-- one line -->',
+    '<!--',
+    'multi',
+    'line -->',
+    '  <!-- indented -->',
+    'text <!-- inline --> more',
+    '<!-- trailing --> text',
+    '```',
+    '<!-- in fence -->',
+    '```',
+    '<!-- never closed',
+    'tail',
+  ].join('\n');
+  assert.equal(
+    stripHtmlComments(text),
+    ['keep 1', 'text <!-- inline --> more', '<!-- trailing --> text', '```', '<!-- in fence -->', '```', '<!-- never closed', 'tail'].join('\n'),
+  );
+});
+
+test('a 2,000-char block HTML comment costs nothing; one inside a fence still counts; diskChars keeps the file size', () => {
+  const comment = `<!--\n${'maintainer note '.repeat(133)}\n-->\n`;
+  const fenced = `\`\`\`\n${comment}\`\`\`\n`;
+  const root = makeRepo({ 'CLAUDE.md': `# T\n\n${comment}Rule.\n`, 'web/CLAUDE.md': `# T\n\n${fenced}Rule.\n` });
+  const ctx = ctxFor(root);
+  assert.ok(comment.length > 1990);
+  const plain = byPath(startupSet(root, '', ctx), 'CLAUDE.md');
+  assert.equal(plain.chars, '# T\n\nRule.\n'.length);
+  assert.equal(plain.diskChars, plain.chars + comment.length);
+  assert.ok(plain.tokens <= 4);
+  const [area] = lazyAreas(root, '', ctx);
+  const f = area.files[0];
+  assert.equal(f.chars, f.diskChars);
+  assert.ok(f.chars > 2000 && f.tokens > 500);
+});
+
+test('diskChars: frontmatter is stripped from a rule but its disk size is kept; unloaded entries have 0', () => {
+  const root = makeRepo({ 'CLAUDE.md': '@gone.md\n', '.claude/rules/r.md': '---\ndescription: x\n---\nBody\n' });
+  const set = startupSet(root, '', ctxFor(root));
+  const rule = byPath(set, '.claude/rules/r.md');
+  assert.equal(rule.chars, 5);
+  assert.equal(rule.diskChars, '---\ndescription: x\n---\nBody\n'.length);
+  assert.equal(byPath(set, 'gone.md').diskChars, 0);
 });

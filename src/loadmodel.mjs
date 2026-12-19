@@ -1,6 +1,7 @@
 // Load model: what Claude Code puts into context at session start (`startupSet`), what it adds on
 // the first touch of a file (`pathRules`, `lazyAreas`), and what a size cap cuts off (`truncation`).
 // The facts behind it are measured in docs/research/2026-12-19-loading-facts.md and held in `config.facts`.
+// Not modelled (unverified): `.claude/rules` files inside subdirectories that might load lazily with the area.
 // Runtime imports: node:* and sibling modules only.
 import { readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -77,6 +78,47 @@ function lineCount(text) {
   return text === '' ? 0 : text.replace(/\n$/, '').split('\n').length;
 }
 
+/**
+ * Claude Code removes block-level HTML comments (a `<!-- ... -->` that starts and ends its own lines, outside
+ * fenced code) before it injects an instruction file. A comment that never closes is kept.
+ */
+export function stripHtmlComments(text) {
+  const lines = text.split('\n');
+  const out = [];
+  let fence = null;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const f = FENCE.exec(line);
+    if (fence) {
+      if (f && f[1][0] === fence.char && f[1].length >= fence.len && f[2].trim() === '') fence = null;
+      out.push(line);
+      continue;
+    }
+    if (f && !(f[1][0] === '`' && f[2].includes('`'))) {
+      fence = { char: f[1][0], len: f[1].length };
+      out.push(line);
+      continue;
+    }
+    if (/^ {0,3}<!--/.test(line)) {
+      let end = -1;
+      for (let j = i; j < lines.length; j++) {
+        const from = j === i ? line.indexOf('<!--') + 4 : 0;
+        const k = lines[j].indexOf('-->', from);
+        if (k !== -1) {
+          if (lines[j].slice(k + 3).trim() === '') end = j;
+          break;
+        }
+      }
+      if (end !== -1) {
+        i = end;
+        continue;
+      }
+    }
+    out.push(line);
+  }
+  return out.join('\n');
+}
+
 /** {state: 'ok', text} | {state: 'missing'} (absent, not a file, unreadable) | {state: 'skipped'} (over 4 MiB). */
 function readAbs(abs) {
   let st;
@@ -91,9 +133,21 @@ function readAbs(abs) {
   return text === null ? { state: 'missing' } : { state: 'ok', text };
 }
 
-/** A LoadedFile. `chars`, `tokens` and `lines` describe `text`, the part the model receives. */
-function loaded(path, { reason, status = 'ok', personal = false, text = '', importedBy, hop, skipReason }) {
-  const f = { path, reason, chars: charCount(text), tokens: estimateTokens(text), lines: lineCount(text), personal, status };
+/**
+ * A LoadedFile. `chars`, `tokens` and `lines` describe `text`, the part the model receives (frontmatter and
+ * block HTML comments removed); `diskChars` is the size of the file as stored (`disk`, default `text`).
+ */
+function loaded(path, { reason, status = 'ok', personal = false, text = '', disk = text, importedBy, hop, skipReason }) {
+  const f = {
+    path,
+    reason,
+    chars: charCount(text),
+    diskChars: charCount(disk),
+    tokens: estimateTokens(text),
+    lines: lineCount(text),
+    personal,
+    status,
+  };
   if (importedBy !== undefined) f.importedBy = importedBy;
   if (hop !== undefined) f.hop = hop;
   if (skipReason !== undefined) f.skipReason = skipReason;
@@ -135,7 +189,10 @@ function expandImports(root, parents, seen, ctx, out, texts) {
       if (r.kind !== 'repo') {
         const personal = r.kind === 'personal';
         if (res.state === 'skipped') out.push(tooLarge(r.path, { ...meta, personal }));
-        else out.push(loaded(r.path, { ...meta, personal, status: r.kind, text: res.state === 'ok' ? res.text : '' }));
+        else {
+          const text = res.state === 'ok' ? stripHtmlComments(res.text) : '';
+          out.push(loaded(r.path, { ...meta, personal, status: r.kind, text, disk: res.state === 'ok' ? res.text : '' }));
+        }
       } else if (res.state === 'missing') {
         out.push(loaded(r.path, { ...meta, status: 'missing' }));
       } else if (hop > MAX_HOPS) {
@@ -143,9 +200,10 @@ function expandImports(root, parents, seen, ctx, out, texts) {
       } else if (res.state === 'skipped') {
         out.push(tooLarge(r.path, meta));
       } else {
-        out.push(loaded(r.path, { ...meta, text: res.text }));
-        texts?.set(r.path, res.text);
-        queue.push({ path: r.path, text: res.text, hop });
+        const text = stripHtmlComments(res.text);
+        out.push(loaded(r.path, { ...meta, text, disk: res.text }));
+        texts?.set(r.path, text);
+        queue.push({ path: r.path, text, hop });
       }
     }
   }
@@ -228,7 +286,7 @@ function readRules(root, dir) {
     }
     const fm = parseFrontmatter(res.text);
     const globs = fm.error ? null : ruleGlobs(fm.data);
-    rules.push({ rel, text: res.text, body: fm.error ? res.text : fm.body, error: fm.error, globs });
+    rules.push({ rel, text: res.text, body: stripHtmlComments(fm.error ? res.text : fm.body), error: fm.error, globs });
   }
   return rules;
 }
@@ -236,6 +294,33 @@ function readRules(root, dir) {
 /** Directories whose `.claude/rules` apply to a session started in `dir`. */
 function ruleDirs(dir, ctx) {
   return ctx.config.facts.inheritDotClaudeFromAncestors ? chainOf(dir) : [dir];
+}
+
+// --- memory files ---------------------------------------------------------------
+
+// Project memory of a directory: `CLAUDE.md` or its documented twin `.claude/CLAUDE.md`, plus the personal `CLAUDE.local.md`.
+const MEMORY_FILES = [
+  ['CLAUDE.md', 'ancestor', false],
+  ['.claude/CLAUDE.md', 'ancestor', false],
+  ['CLAUDE.local.md', 'personal', true],
+];
+
+/** Load the memory files of directory `d` into `out`; texts of loaded files go to `texts` and, if `follow`, to `parents`. */
+function loadMemoryFiles(root, d, { out, seen, parents, texts, follow }) {
+  for (const [name, reason, personal] of MEMORY_FILES) {
+    const rel = at(d, name);
+    const res = readAbs(join(root, rel));
+    if (res.state === 'missing') continue;
+    seen.add(rel);
+    if (res.state === 'skipped') {
+      out.push(tooLarge(rel, { reason, personal }));
+      continue;
+    }
+    const text = stripHtmlComments(res.text);
+    out.push(loaded(rel, { reason, personal, status: personal ? 'personal' : 'ok', text, disk: res.text }));
+    texts?.set(rel, text);
+    if (follow) parents.push({ path: rel, text });
+  }
 }
 
 // --- startup -------------------------------------------------------------------
@@ -254,23 +339,7 @@ export function startupSet(root, startDir, ctx) {
   const seen = new Set();
   const parents = [];
 
-  for (const d of chainOf(dir)) {
-    for (const [name, reason, personal] of [
-      ['CLAUDE.md', 'ancestor', false],
-      ['CLAUDE.local.md', 'personal', true],
-    ]) {
-      const rel = at(d, name);
-      const res = readAbs(join(root, rel));
-      if (res.state === 'missing') continue;
-      seen.add(rel);
-      if (res.state === 'skipped') {
-        out.push(tooLarge(rel, { reason, personal }));
-        continue;
-      }
-      out.push(loaded(rel, { reason, personal, status: personal ? 'personal' : 'ok', text: res.text }));
-      if (importsLoad(d)) parents.push({ path: rel, text: res.text });
-    }
-  }
+  for (const d of chainOf(dir)) loadMemoryFiles(root, d, { out, seen, parents, texts: null, follow: importsLoad(d) });
 
   for (const d of ruleDirs(dir, ctx)) {
     for (const rule of readRules(root, d)) {
@@ -279,7 +348,7 @@ export function startupSet(root, startDir, ctx) {
         out.push(tooLarge(rule.rel, { reason: 'rule' }));
       } else if (rule.globs === null) {
         seen.add(rule.rel);
-        out.push(loaded(rule.rel, { reason: 'rule', text: rule.body }));
+        out.push(loaded(rule.rel, { reason: 'rule', text: rule.body, disk: rule.text }));
         if (importsLoad(d)) parents.push({ path: rule.rel, text: rule.body });
       }
     }
@@ -391,7 +460,7 @@ export function truncation(text, limit, safety = []) {
 // --- lazy areas ----------------------------------------------------------------
 
 /**
- * Directories below `startDir` whose `CLAUDE.md` (with its imports, and the model-invocable skills of
+ * Directories below `startDir` whose `CLAUDE.md`, `.claude/CLAUDE.md` and `CLAUDE.local.md` (with their imports, and the model-invocable skills of
  * `ctx.listSkills`) join the context when the agent first reads, writes or edits a file there. Files already
  * loaded at startup are not counted again. `files[].chars` is the size on disk; `chars` and `tokens` of the area
  * sum the files. `truncation` lists every cut, against `config.truncationLimit` (window `1M`, or `200K` when
@@ -405,7 +474,11 @@ export function lazyAreas(root, startDir, ctx) {
 
   const dirs = new Set();
   for (const f of ctx.files.all) {
-    if (basename(f) === 'CLAUDE.md' && below(dirOf(f))) dirs.add(dirOf(f));
+    if (basename(f) === 'CLAUDE.md') {
+      const d = dirOf(f);
+      const area = d === '.claude' ? '' : d.endsWith('/.claude') ? d.slice(0, -'/.claude'.length) : d;
+      if (below(area)) dirs.add(area);
+    }
     if (ctx.listSkills) {
       const m = /^(.+?)\/\.claude\/skills\//.exec(f);
       if (m && below(m[1])) dirs.add(m[1]);
@@ -422,17 +495,7 @@ export function lazyAreas(root, startDir, ctx) {
     const texts = new Map();
     const seen = new Set(atStartup);
     const parents = [];
-    const rel = at(d, 'CLAUDE.md');
-    const res = readAbs(join(root, rel));
-    if (res.state === 'ok') {
-      seen.add(rel);
-      files.push(loaded(rel, { reason: 'ancestor', text: res.text }));
-      texts.set(rel, res.text);
-      parents.push({ path: rel, text: res.text });
-    } else if (res.state === 'skipped') {
-      seen.add(rel);
-      files.push(tooLarge(rel, { reason: 'ancestor' }));
-    }
+    loadMemoryFiles(root, d, { out: files, seen, parents, texts, follow: true });
     expandImports(root, parents, seen, ctx, files, texts);
 
     for (const s of ctx.listSkills ? ctx.listSkills(root, d) : []) {
