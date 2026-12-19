@@ -11,8 +11,8 @@ teams toward this project's layout instead of toward fewer problems.
 
 ## Decision
 
-`check` enforces by default only findings that describe a loss or a break: PB003, PB007, PB008, PB010, PB015 and
-PB019. Everything else, PB018 (start directory over its budget) included, is a warning until a team sets it to
+`check` enforces by default only findings that describe a loss or a break: PB003, PB008, PB010, PB015 and
+PB019. (PB007 was on this list until the field study measured its precision at 28%; it warns.) Everything else, PB018 (start directory over its budget) included, is a warning until a team sets it to
 `enforce` in `.agent-setup.json`. No finding exists only because a repository lacks this standard's layout, and every
 audit proposal lists "do nothing" with its reason.
 

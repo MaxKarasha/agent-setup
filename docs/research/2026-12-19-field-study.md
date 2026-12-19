@@ -209,7 +209,7 @@ Notes on the tables:
 
 ## PB007 precision
 
-PB007 is on the default CI gate (`DEFAULT_ENFORCE`), so a false positive fails a merge request. The first run reported 679 findings in 31 repositories, and a first read of the evidence lines suggested most were prose. To measure it, three samples of 20 findings were classified by reading the instruction file and the repository's file list (no checkout needed: `git ls-tree` on a tree-only clone). "Real" means a pointer to a file or directory that the repository does not have and that the line presents as part of it.
+PB007 was on the default CI gate (`DEFAULT_ENFORCE`) when the study began, so a false positive failed a merge request. The first run reported 679 findings in 31 repositories, and a first read of the evidence lines suggested most were prose. To measure it, three samples of 20 findings were classified by reading the instruction file and the repository's file list (no checkout needed: `git ls-tree` on a tree-only clone). "Real" means a pointer to a file or directory that the repository does not have and that the line presents as part of it.
 
 | Sample | Drawn from | Real |
 |---|---|---:|
@@ -237,6 +237,16 @@ False-positive patterns in sample 1 (19 of 20 not real), and the change that ans
 Further patterns found in samples 2 and 3 and handled: code symbols (`file.rs::fn()`), paths with `$VAR` or `~`, machine-local files (`*.local.*`), placeholder names (`useX`, `YYYY-MM-DD`, `use[Name].ts`, `a/.../b.java`), output directories such as `target`, "create X", "if it exists", "the old X", `../` paths that leave the repository, directories that a tool creates at run time in the user's project, and instruction files under `vendor/`.
 
 What still passes, in the final 25 (18 of them): files of another repository that the line does not mark as one (a private sibling, 4 findings), personalization files that a user creates (one repository lists 8 of them), run-time files inside a dot directory that the repository itself has (2), a directory "built at package time" (2), a placeholder `SWIP-N` (1), and an optional file whose "if it exists" is not next to the name (1). Recall is not measured: the rules can hide a real broken pointer that sits in a line with the wrong word ("old", "generated"). They do not apply to markdown links, except the "generated" rule.
+
+## Which checks fail the build by default
+
+A check that fails a merge request must be right nearly every time, so the default list follows measured precision (ruling of 2026-12-19: about 80% or better to be enforced by default).
+
+- PB007 (broken pointer): 7 of 25 real (28%, 95% interval 14 to 48%), after rules that had already removed 96% of the first run's findings. It left the default list and now warns. A team that wants it as a gate sets `"checks": {"PB007": "enforce"}`.
+- PB008 (unshared pointer): 0 findings in all 60 repositories, in all three scans. This is not evidence of precision. A fresh shallow clone has no untracked and no gitignored files, so a static scan of a published tree cannot produce PB008; its precision cannot be measured with this method. It stays on the default list: it fires only for a pointer to a file that exists locally and is untracked (or ignored), and it cannot fire in a clean CI checkout unless an earlier step creates the file. Its precision is untested and should be measured on working copies, not on clones.
+- PB003, PB010, PB015 and PB019 were not measured here either (PB003: 1 finding in 60, PB010, PB015: none, PB019: none). They stay: each is decided by a parse, a size or a pattern, not by a reading of prose.
+
+Default enforce list after the change: PB003, PB008, PB010, PB015, PB019.
 
 ## Hand check of subdirectory findings
 

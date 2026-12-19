@@ -31,8 +31,8 @@ Usage:
       --out file         where --format gitlab and --format sarif write their report
                          (defaults: agent-setup-codequality.json, agent-setup.sarif, in the current directory)
 
-Findings PB003, PB007, PB008, PB010, PB015 and PB019 fail the check; the others, PB018 (over budget) included, are
-warnings. Change that per finding with "checks": {"PB003": "off" | "warn" | "enforce"} in ${CONFIG_FILE}.
+Findings PB003, PB008, PB010, PB015 and PB019 fail the check; the others, PB007 (broken pointer) and PB018 (over
+budget) included, are warnings. Change that per finding with "checks": {"PB003": "off" | "warn" | "enforce"} in ${CONFIG_FILE}.
 The check writes nothing except the baseline (with --update-baseline or --prune) and the report file of --format gitlab or sarif.
 Exit codes: 0 passed, 1 failed, 2 usage or configuration error.
 `;

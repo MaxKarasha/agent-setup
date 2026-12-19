@@ -41,6 +41,9 @@ First release.
   when the file is only a bridge to `AGENTS.md` and is high then; PB007 skips prose that only names a file (679 findings
   in 31 repositories became 25 in 8, with 7 real by hand check); PB027 counts deny rules and blocking hooks as
   guardrails and reports other hooks as low.
+- `check` enforces PB003, PB008, PB010, PB015 and PB019 by default. PB007 (broken pointer) warns: its precision in
+  the field study was 28%, too low for a check that fails a merge request. Enforce it per repository with
+  `"checks": {"PB007": "enforce"}`.
 - This repository's own setup: `.claude/CLAUDE.md` (kept out of the plugin root, where the plugin validator flags a
   `CLAUDE.md`), `.claude/settings.json` (fixture exclusions, an edit-time syntax
   check), decisions in `docs/decisions/`; `tools/bump-version.mjs` and `tools/make-icon.mjs`.

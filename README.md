@@ -75,8 +75,9 @@ node tools/agent-setup-check.mjs . --format github      # in CI: fail on new fin
 ```
 
 It runs no model and makes no network call. By default it fails on the findings that describe a loss or a break:
-PB003 (cut by the size cap), PB007 and PB008 (broken or unshared pointers), PB010 (unparsable rule frontmatter), PB015
-(a secret in agent configuration) and PB019 (broken rules registry). Everything else warns, including PB027 and
+PB003 (cut by the size cap), PB008 (unshared pointer), PB010 (unparsable rule frontmatter), PB015 (a secret in agent
+configuration) and PB019 (broken rules registry). Everything else warns, including PB007 (broken pointer: in a study of
+60 public repositories only 7 of its 25 findings were real, so it is not enforced until you choose to) and PB027 and
 PB028, because they matter only if people start sessions in subdirectories. If they do, enforce them:
 
 ```json

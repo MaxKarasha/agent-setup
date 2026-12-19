@@ -100,11 +100,11 @@ ids, scan fields (`scan.json`) or session evidence.
 
 ## CI check
 
-- Signal: any enforced finding (PB003, PB007, PB008, PB010, PB015, PB019) worth keeping fixed, and a
+- Signal: any enforced finding (PB003, PB008, PB010, PB015, PB019) worth keeping fixed, and a
   GitHub or GitLab remote.
 - Pattern: vendored `tools/agent-setup-check.mjs`, the matching snippet from `ci/`, and a baseline of today's
   findings (`references/apply.md`, "CI check").
-- Cost: S. Effect: a new truncation, broken pointer or secret fails the merge request; existing ones are
+- Cost: S. Effect: a new truncation, unshared pointer or secret fails the merge request; existing ones are
   baselined.
 - When not: the team will not act on a red pipeline; say so and leave CI alone.
 

@@ -4,12 +4,14 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CATALOG } from '../src/catalog.mjs';
-import { BASELINE_FILE, check, DEFAULT_ENFORCE, gate } from '../src/check.mjs';
+import { BASELINE_FILE, check, DEFAULT_ENFORCE, gate, modeOf } from '../src/check.mjs';
 import { formatGithub, formatGitlab, formatSarif, formatText } from '../src/formats.mjs';
 import { ESBUILD_SKIP, makeRepo, materialize, materializeBloated, ROOT, tempDir } from './helpers.mjs';
 
 const HOME = tempDir('agent-setup-home-'); // empty: the real ~/.claude never leaks into a test
 const run = (root, opts = {}) => check(root, { home: HOME, ...opts });
+/** PB007 warns by default; these tests need it to fail the gate. */
+const enforcePb007 = (root, extra = {}) => writeFileSync(join(root, '.agent-setup.json'), JSON.stringify({ checks: { PB007: 'enforce' }, ...extra }));
 const ids = (list) => [...new Set(list.map((f) => f.id))].sort();
 const PACKAGE = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
 const DIST = join(ROOT, 'dist', 'agent-setup-check.mjs');
@@ -38,7 +40,9 @@ const outcome = (over = {}) => ({ errors: [], warnings: [], baselined: 0, pruned
 // --- check ------------------------------------------------------------------------------------------
 
 test('the default enforce list is the one the standard names', () => {
-  assert.deepEqual(DEFAULT_ENFORCE, ['PB003', 'PB007', 'PB008', 'PB010', 'PB015', 'PB019']);
+  assert.deepEqual(DEFAULT_ENFORCE, ['PB003', 'PB008', 'PB010', 'PB015', 'PB019']);
+  assert.equal(modeOf({}, 'PB007'), 'warn', 'a broken pointer warns: 28% precision in the field study');
+  assert.equal(modeOf({ PB007: 'enforce' }, 'PB007'), 'enforce');
 });
 
 test('a start directory over its budget warns by default: budgets are heuristics', () => {
@@ -99,6 +103,7 @@ test('a finding that moves to another line stays baselined', () => {
 
 test('after the baseline, a new broken pointer fails and only that one is reported', () => {
   const root = materializeBloated();
+  enforcePb007(root);
   run(root, { updateBaseline: true });
   writeFileSync(join(root, 'CLAUDE.md'), `${read(root, 'CLAUDE.md')}\nSee [the new guide](docs/brand-new-guide.md) before changing the API.\n`);
   const r = run(root);
@@ -124,6 +129,7 @@ test('--prune drops the fingerprints whose findings are gone, and only those', (
 
 test('--prune never adds the findings that are new', () => {
   const root = materializeBloated();
+  enforcePb007(root);
   run(root, { updateBaseline: true });
   const before = read(root, BASELINE_FILE);
   writeFileSync(join(root, 'CLAUDE.md'), `${read(root, 'CLAUDE.md')}\nSee [the new guide](docs/brand-new-guide.md).\n`);
@@ -183,9 +189,10 @@ test('a warn-only configuration passes', () => {
 test('a keep verdict removes the finding before gating', () => {
   const root = materializeBloated();
   writeFileSync(join(root, 'CLAUDE.md'), `${read(root, 'CLAUDE.md')}\nSee [the new guide](docs/brand-new-guide.md).\n`);
+  enforcePb007(root);
   const pb007 = run(root).errors.filter((f) => f.id === 'PB007');
   assert.equal(pb007.length, 1);
-  writeFileSync(join(root, '.agent-setup.json'), JSON.stringify({ verdicts: pb007.map((f) => ({ fingerprint: f.fingerprint, decision: 'keep' })) }));
+  writeFileSync(join(root, '.agent-setup.json'), JSON.stringify({ checks: { PB007: 'enforce' }, verdicts: pb007.map((f) => ({ fingerprint: f.fingerprint, decision: 'keep' })) }));
   const r = run(root);
   assert.ok(![...r.errors, ...r.warnings].some((f) => f.id === 'PB007'));
 });

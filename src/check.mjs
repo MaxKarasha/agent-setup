@@ -2,8 +2,10 @@
 // ones recorded in the baseline, and fails when an enforced finding is new or the maturity level is below `minLevel`.
 //
 // Modes per finding id: `config.checks[id]`, else `enforce` for the ids in DEFAULT_ENFORCE (they lose instructions or
-// leak secrets) and `warn` for the rest; `off` drops the id. PB018 (over budget) warns by default: the budgets are
-// heuristics and the estimate's error is not measured. Verdicts of kind `keep` in `.agent-setup.json` are dropped by
+// leak secrets, and have been checked for precision) and `warn` for the rest; `off` drops the id. PB018 (over budget)
+// warns by default: the budgets are heuristics and the estimate's error is not measured. PB007 (broken pointer) warns
+// too: a field study of 60 public repositories found 7 real findings in 25 (28%), too many false positives for a check
+// that fails a merge request (docs/research/2026-12-19-field-study.md). Verdicts of kind `keep` in `.agent-setup.json` are dropped by
 // the scan itself, before this gate sees the findings.
 //
 // The baseline `.agent-setup-baseline.json` is `{version: 1, generatedBy, fingerprints: string[]}`: fingerprints only,
@@ -20,7 +22,7 @@ import { scan, VERSION } from './scan.mjs';
 export const BASELINE_FILE = '.agent-setup-baseline.json';
 export const BASELINE_VERSION = 1;
 /** Findings that fail the build unless the configuration or the baseline says otherwise. */
-export const DEFAULT_ENFORCE = ['PB003', 'PB007', 'PB008', 'PB010', 'PB015', 'PB019'];
+export const DEFAULT_ENFORCE = ['PB003', 'PB008', 'PB010', 'PB015', 'PB019'];
 export const MAX_LEVEL = 5;
 
 /** A problem with the options or with a file the user keeps (the baseline): the caller's mistake, not a failed check. */
