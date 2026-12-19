@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { backup, BackupError, recordApplied, revert } from '../src/backup.mjs';
 import { main } from '../cli/agent-setup.mjs';
@@ -374,4 +374,65 @@ test('CLI: the backup message counts de-duplicated files', () => {
   const root = repo();
   const r = run(['backup', 'CLAUDE.md', './CLAUDE.md', 'CLAUDE.md', '--root', root]);
   assert.match(r.err, /backed up 1 file to/);
+});
+
+test('a backup folder or manifest that is a symlink is refused, and its target is not rewritten', () => {
+  const outside = tempDir('agent-setup-out-');
+  const root = repo();
+  const b = backup(root, ['CLAUDE.md']);
+  const manifest = readFileSync(join(root, b.dir, 'manifest.json'), 'utf8');
+  writeFileSync(join(outside, 'manifest.json'), manifest);
+  const idDir = join(root, b.dir);
+  const moved = `${idDir}-real`;
+  renameSync(idDir, moved);
+  try {
+    symlinkSync(outside, idDir);
+  } catch (e) {
+    if (e.code === 'EPERM') return;
+    throw e;
+  }
+  assert.throws(() => recordApplied(root, b.id), (e) => e instanceof BackupError && /symlink/.test(e.message));
+  assert.throws(() => revert(root, b.id, { force: true }), (e) => e instanceof BackupError && /symlink/.test(e.message));
+  assert.equal(readFileSync(join(outside, 'manifest.json'), 'utf8'), manifest);
+
+  unlinkSync(idDir);
+  renameSync(moved, idDir);
+  unlinkSync(join(idDir, 'manifest.json'));
+  symlinkSync(join(outside, 'manifest.json'), join(idDir, 'manifest.json'));
+  assert.throws(() => recordApplied(root, b.id), (e) => e instanceof BackupError && /symlink/.test(e.message));
+  assert.equal(readFileSync(join(outside, 'manifest.json'), 'utf8'), manifest);
+});
+
+test('a backup copy that is a symlink is not restored', () => {
+  const outside = tempDir('agent-setup-out-');
+  const root = repo();
+  const b = backup(root, ['CLAUDE.md']);
+  writeFileSync(join(root, 'CLAUDE.md'), 'applied\n');
+  recordApplied(root, b.id);
+  writeFileSync(join(outside, 'secret.md'), 'original\n'); // same bytes as the original: the hash alone would pass
+  unlinkSync(join(root, b.dir, 'files', 'CLAUDE.md'));
+  try {
+    symlinkSync(join(outside, 'secret.md'), join(root, b.dir, 'files', 'CLAUDE.md'));
+  } catch (e) {
+    if (e.code === 'EPERM') return;
+    throw e;
+  }
+  const r = revert(root, b.id);
+  assert.deepEqual(r.skipped, [{ path: 'CLAUDE.md', reason: 'backup copy is missing or damaged' }]);
+  assert.equal(read(root, 'CLAUDE.md'), 'applied\n');
+});
+
+test('.git is forbidden at any depth, also through a symlink', () => {
+  const root = repo({ 'CLAUDE.md': 'x\n', 'sub/.git/config': 'c\n', 'sub/.GIT/hooks/pre-commit': 'h\n' });
+  for (const bad of ['sub/.git/config', 'sub/.GIT/hooks/pre-commit', 'a/b/.git/new']) {
+    assert.throws(() => backup(root, [bad]), (e) => e instanceof BackupError && /\.git/i.test(e.message), bad);
+  }
+  try {
+    symlinkSync(join(root, 'sub', '.git'), join(root, 'gitdir'));
+  } catch (e) {
+    if (e.code === 'EPERM') return;
+    throw e;
+  }
+  assert.throws(() => backup(root, ['gitdir/config']), /\.git/);
+  assert.equal(existsSync(join(root, '.agent-setup')), false);
 });

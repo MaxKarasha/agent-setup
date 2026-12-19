@@ -9,8 +9,9 @@ import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 
 export const BACKUP_DIR = '.agent-setup/backups';
 const ID_PATTERN = /^[0-9]{8}T[0-9]{9}Z(-[0-9]+)?$/;
-// Directories no backup, apply or revert may touch.
-const FORBIDDEN_TOP = new Set(['.agent-setup', '.git']);
+// Directories no backup, apply or revert may touch: `.agent-setup` at the root, `.git` at any depth (a submodule's too).
+const FORBIDDEN_TOP = '.agent-setup';
+const FORBIDDEN_ANY = '.git';
 
 /** The input cannot be used: a bad path or id, a missing backup, an apply that was not recorded. */
 export class BackupError extends Error {}
@@ -45,15 +46,21 @@ function segmentsOf(rel) {
   return segments;
 }
 
-const isForbidden = (segment) => FORBIDDEN_TOP.has(segment.toLowerCase());
+/** The forbidden directory among `segments`: `.agent-setup` as the first segment or `.git` as any segment; null when there is none. */
+function forbiddenIn(segments) {
+  if (segments[0].toLowerCase() === FORBIDDEN_TOP) return segments[0];
+  return segments.find((s) => s.toLowerCase() === FORBIDDEN_ANY) ?? null;
+}
 
 /**
  * Checks `rel` and returns `{path, abs}`: `path` is the POSIX relative path, `abs` the file under the real root.
- * Rejects absolute paths, `..`, anything under `.agent-setup/` or `.git/`, and a path that resolves through a symlink outside the root.
+ * Rejects absolute paths, `..`, anything under `.agent-setup/` or under a `.git/` at any depth, and a path that resolves
+ * through a symlink outside the root.
  */
 function checkPath(rootReal, rel) {
   const segments = segmentsOf(rel);
-  if (isForbidden(segments[0])) throw new BackupError(`${display(rel)}: ${segments[0]}/ is not part of what an apply may change`);
+  const named = forbiddenIn(segments);
+  if (named) throw new BackupError(`${display(rel)}: ${display(named)}/ is not part of what an apply may change`);
   let real = rootReal;
   for (let i = 0; i < segments.length; i++) {
     const next = join(real, segments[i]);
@@ -82,7 +89,8 @@ function checkPath(rootReal, rel) {
   if (inside === '' || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
     throw new BackupError(`${display(rel)}: the path resolves outside the root`);
   }
-  if (isForbidden(inside.split(sep)[0])) throw new BackupError(`${display(rel)}: the path resolves into ${inside.split(sep)[0]}/`);
+  const into = forbiddenIn(inside.split(sep));
+  if (into) throw new BackupError(`${display(rel)}: the path resolves into ${display(into)}/`);
   return { path: segments.join('/'), abs: join(rootReal, ...segments) };
 }
 
@@ -123,8 +131,17 @@ function checkId(id) {
 
 const backupDir = (rootReal, id) => join(rootReal, ...BACKUP_DIR.split('/'), id);
 
+/** Refuses (BackupError) a backup folder or manifest that is a symlink: the manifest is rewritten in place. */
+function guardBackup(rootReal, id) {
+  const dir = backupDir(rootReal, id);
+  for (const [path, what] of [[dir, `${BACKUP_DIR}/${id}`], [join(dir, 'manifest.json'), `${BACKUP_DIR}/${id}/manifest.json`]]) {
+    if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw new BackupError(`${what} is a symlink; remove it, nothing was changed`);
+  }
+}
+
 function readManifest(rootReal, id) {
   checkId(id);
+  guardBackup(rootReal, id);
   let manifest;
   try {
     manifest = JSON.parse(readFileSync(join(backupDir(rootReal, id), 'manifest.json'), 'utf8'));
@@ -241,7 +258,8 @@ export function revert(root, id, { force = false } = {}) {
     if (!item.existed) return { item, remove: current !== null };
     let original = null;
     try {
-      original = readFileSync(join(dir, 'files', ...item.path.split('/')));
+      const copy = join(dir, 'files', ...item.path.split('/'));
+      if (lstatSync(copy).isFile()) original = readFileSync(copy); // a symlinked copy is not read
     } catch {
       // reported below
     }
