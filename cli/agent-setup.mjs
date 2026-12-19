@@ -85,6 +85,9 @@ Usage:
       Restore the files of backup <id>; a file created by the apply is deleted. A file changed by hand since the apply is
       skipped and reported (exit 1); --force restores everything, also when the apply was not recorded, and reverts
       an id that was already reverted.
+  agent-setup paths
+      Print, as JSON, where this installed copy keeps the files a team copies into its repository: the single-file CI
+      check (dist/agent-setup-check.mjs), the CI snippets in ci/ and the JSON schemas. Writes nothing.
   agent-setup version
       Print the version.
 
@@ -471,6 +474,8 @@ function dispatch(argv, out) {
       return cmdBackup(args, out);
     case 'revert':
       return cmdRevert(args, out);
+    case 'paths':
+      return cmdPaths(out);
     case 'version':
     case '--version':
     case '-v':
@@ -484,6 +489,27 @@ function dispatch(argv, out) {
     default:
       throw new UsageError(`unknown command "${command}"`);
   }
+}
+
+/** Absolute paths of the shipped files a skill copies into a repository; they live in the package, not the plugin. */
+export function packagePaths() {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  return {
+    root,
+    check: resolve(root, 'dist', 'agent-setup-check.mjs'),
+    ci: {
+      github: resolve(root, 'ci', 'github-actions.yml'),
+      gitlab: resolve(root, 'ci', 'gitlab-ci.yml'),
+      githubVerify: resolve(root, 'ci', 'github-actions-verify.yml'),
+      gitlabVerify: resolve(root, 'ci', 'gitlab-ci-verify.yml'),
+    },
+    schema: { scan: resolve(root, 'schema', 'scan.schema.json'), report: resolve(root, 'schema', 'report.schema.json') },
+  };
+}
+
+function cmdPaths(out) {
+  out.stdout(`${JSON.stringify(packagePaths(), null, 2)}\n`);
+  return 0;
 }
 
 /** The message and exit code of an error that ended a command. */

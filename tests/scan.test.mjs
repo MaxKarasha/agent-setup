@@ -571,6 +571,22 @@ test('gen-smells-doc --check exits 0', () => {
 
 // --- CLI ------------------------------------------------------------------------
 
+test('CLI: paths lists the shipped files a skill copies, every one exists and is in the npm package', () => {
+  const r = cli(['paths'], { cwd: tempDir('agent-setup-paths-') });
+  assert.equal(r.status, 0, r.stderr);
+  const p = JSON.parse(r.stdout);
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  assert.equal(realpathSync(p.root), realpathSync(ROOT));
+  const files = [p.check, ...Object.values(p.ci), ...Object.values(p.schema)];
+  assert.equal(files.length, 7);
+  for (const f of files) {
+    assert.ok(readFileSync(f, 'utf8').length > 0, f);
+    const top = f.slice(p.root.length + 1).split(/[\\/]/)[0];
+    assert.ok(pkg.files.includes(top), `${top} is shipped in package.json files`);
+  }
+  assert.match(readFileSync(p.check, 'utf8'), /^#!|agent-setup/);
+});
+
 test('CLI: version, scan --out, explain, usage errors', () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
   assert.equal(cli(['version']).stdout.trim(), pkg.version);

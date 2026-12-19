@@ -600,14 +600,17 @@ test('the scheduled verify snippets: weekly and by hand, Claude Code from npm, v
   assert.equal(g.jobs.verify['runs-on'], 'ubuntu-latest');
   assert.match(steps.find((s) => s.name === 'Install Claude Code').run, /^npm install -g @anthropic-ai\/claude-code@latest$/m);
   const run = steps.find((s) => s.name === 'agent-setup verify');
-  assert.match(run.run, /agent-setup@0\.1 verify --yes --model haiku$/);
+  // The snippet pins the package's minor line, so a patch release reaches CI without an edit.
+  const [major, minor] = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version.split('.');
+  const pinned = new RegExp(`@maxkarasha/agent-setup@${major}\\.${minor} verify --yes --model haiku$`);
+  assert.match(run.run, pinned);
   assert.equal(run.env.ANTHROPIC_API_KEY, '${{ secrets.ANTHROPIC_API_KEY }}');
   assert.equal(run.env.DISABLE_AUTOUPDATER, '1');
   const glText = readFileSync(join(ROOT, 'ci', 'gitlab-ci-verify.yml'), 'utf8');
   const gl = parseYamlSubset(glText)['agent-setup-verify'];
   assert.equal(gl.image, 'node:22', 'Debian image: git for the fixture');
   assert.ok(gl.before_script.includes('npm install -g @anthropic-ai/claude-code@latest'));
-  assert.match(gl.script[0], /agent-setup@0\.1 verify --yes --model haiku$/);
+  assert.match(gl.script[0], pinned);
   assert.deepEqual(gl.rules.map((r) => r.if), ['$CI_PIPELINE_SOURCE == "schedule"', '$CI_PIPELINE_SOURCE == "web"']);
   for (const text of [gh, glText]) {
     assert.match(text, /half a cent per run on haiku/, 'cost');

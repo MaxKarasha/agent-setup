@@ -1,6 +1,6 @@
 # agent-setup
 
-Contributor notes for this repository: a Node CLI (`cli/agent-setup.mjs`), a Claude Code plugin (`skills/`) and a
+Contributor notes for this repository: a Node CLI (`cli/agent-setup.mjs`), a Claude Code plugin (`plugin/`) and a
 standard (`STANDARD.md`) for how a repository's Claude Code instructions load into context. English only.
 
 ## Commands
@@ -20,8 +20,10 @@ standard (`STANDARD.md`) for how a repository's Claude Code instructions load in
   directory, `src/findings/` holds the deterministic checks (PB0xx), `src/catalog.mjs` their metadata,
   `src/html-report.mjs` the page, `src/check-cli.mjs` the CI gate that `dist/` bundles. Runtime code imports `node:*`
   modules only.
-- `skills/`: the plugin's skills (`run`, `audit`, `measure`); `skills/audit/references/` holds the smell catalog,
-  judgement guide and report template the audit reads.
+- `plugin/`: the Claude Code plugin, Markdown, JSON and the icon only (the Claude Directory takes no code from an
+  organization that is not Verified). `plugin/skills/` (`run`, `audit`, `measure`) run the CLI as
+  `npx --yes @maxkarasha/agent-setup@<this version>`; `plugin/skills/audit/references/` holds the smell catalog,
+  judgement guide and report template the audit reads. `.claude-plugin/marketplace.json` at the root points to it.
 - `schema/`: JSON schemas of the scan result and the audit report.
 - `tests/`: unit tests; `tests/fixtures/` holds synthetic repositories, several of them broken on purpose, so the
   repository's own check ignores them (`.agent-setup.json`) and Claude Code sessions skip their `CLAUDE.md` files
@@ -49,5 +51,6 @@ standard (`STANDARD.md`) for how a repository's Claude Code instructions load in
 - Fixtures are synthetic: no names, paths, code or numbers from a real repository.
 - `scan`, `explain`, `check` and `sessions` never write into the scanned repository except files the user names.
 - Skills keep `disable-model-invocation: true`; no `agents/` directory; the only binary file is
-  `.claude-plugin/icon.png`, drawn by `tools/make-icon.mjs`.
+  `plugin/.claude-plugin/icon.png`, drawn by `tools/make-icon.mjs`. Nothing in `plugin/` runs or names a file of the
+  plugin: the skills reach the CLI only through the pinned npm release, which `tools/bump-version.mjs` keeps in step.
 - Before a pull request, run the checks in `CONTRIBUTING.md` and review the diff with `/code-review`.

@@ -75,10 +75,9 @@ runs in CI or `package.json`; ask before adding a dependency such as `jq`.
 Ask first: this adds files that run in the team's pipeline.
 1. `.agent-setup.json`: add `"standardVersion": "0.1"` (and `class` if the user overrides the detected one),
    keeping every existing key; create the file with only those keys if absent.
-2. Copy `dist/agent-setup-check.mjs` from the plugin root (the folder that holds the CLI's `cli/`) to
-   `tools/agent-setup-check.mjs`, unchanged.
-3. Host from `git remote -v`: GitHub → the plugin's `ci/github-actions.yml` to `.github/workflows/agent-setup.yml`;
-   GitLab → the job from the plugin's `ci/gitlab-ci.yml` appended to `.gitlab-ci.yml`. Other hosts: show both and let
+2. Run `agent-setup paths` and copy the file it names as `check` to `tools/agent-setup-check.mjs`, unchanged.
+3. Host from `git remote -v`: GitHub → the file named `ci.github` to `.github/workflows/agent-setup.yml`;
+   GitLab → the job from the file named `ci.gitlab` appended to `.gitlab-ci.yml`. Other hosts: show both and let
    the user place one.
 4. With the user's consent, `node tools/agent-setup-check.mjs . --update-baseline`: it accepts today's findings as
    legacy so only new ones fail. Name the findings it baselines.

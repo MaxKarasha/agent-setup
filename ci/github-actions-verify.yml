@@ -57,7 +57,7 @@ jobs:
 
       # --yes: a CI job cannot answer the confirmation, and verify never asks when CI is set.
       - name: agent-setup verify
-        run: npx --yes @maxkarasha/agent-setup@0.1 verify --yes --model haiku
+        run: npx --yes @maxkarasha/agent-setup@0.2 verify --yes --model haiku
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           DISABLE_AUTOUPDATER: "1"

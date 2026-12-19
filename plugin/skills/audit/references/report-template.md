@@ -2,7 +2,7 @@
 
 Read it in step 6. One report, two files: `.agent-setup/report.json` (checked by `validate-report`) and
 `.agent-setup/report-YYYY-MM-DD.md` (for people), both from the same findings. The full JSON schema is
-`schema/report.schema.json` in the plugin; the validator's messages say exactly what to fix.
+the file `agent-setup paths` names as `schema.report`; the validator's messages say exactly what to fix.
 
 ## `report.json`
 

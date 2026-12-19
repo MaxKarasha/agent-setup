@@ -1,4 +1,4 @@
-// agent-setup-check v0.1.0. Generated; do not edit. https://github.com/MaxKarasha/agent-setup
+// agent-setup-check v0.2.0. Generated; do not edit. https://github.com/MaxKarasha/agent-setup
 var __defProp = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
@@ -1865,7 +1865,7 @@ import { homedir as homedir3 } from "node:os";
 import { basename as basename7 } from "node:path";
 
 // src/package.mjs
-var PACKAGE = { "name": "@maxkarasha/agent-setup", "cli": "agent-setup", "version": "0.1.0", "homepage": "https://github.com/MaxKarasha/agent-setup" };
+var PACKAGE = { "name": "@maxkarasha/agent-setup", "cli": "agent-setup", "version": "0.2.0", "homepage": "https://github.com/MaxKarasha/agent-setup" };
 
 // src/locales/en.mjs
 var en_exports = {};

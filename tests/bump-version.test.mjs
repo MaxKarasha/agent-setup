@@ -8,7 +8,7 @@ import { ESBUILD_SKIP, ROOT, tempDir } from './helpers.mjs';
 /** Temp copy of what a version bump touches and needs, safe to mutate. node_modules is linked for esbuild unless `deps` is false. */
 function releaseCopy({ deps = true } = {}) {
   const dir = tempDir('agent-setup-bump-');
-  for (const name of ['.claude-plugin', 'tools', 'src', 'dist', 'package.json', 'package-lock.json']) {
+  for (const name of ['.claude-plugin', 'plugin', 'tools', 'src', 'dist', 'package.json', 'package-lock.json']) {
     cpSync(join(ROOT, name), join(dir, name), { recursive: true });
   }
   if (deps) symlinkSync(join(ROOT, 'node_modules'), join(dir, 'node_modules'), 'junction');
@@ -28,7 +28,13 @@ test('bump sets the version in the three manifests and rebuilds the dist bundle'
   assert.equal(json(dir, 'package.json').version, '0.1.1');
   assert.equal(json(dir, 'package-lock.json').version, '0.1.1');
   assert.equal(json(dir, 'package-lock.json').packages[''].version, '0.1.1');
-  assert.equal(json(dir, '.claude-plugin/plugin.json').version, '0.1.1');
+  assert.equal(json(dir, 'plugin/.claude-plugin/plugin.json').version, '0.1.1');
+  const pkgName = json(dir, 'package.json').name;
+  for (const skill of ['run', 'audit', 'measure']) {
+    const text = readFileSync(join(dir, 'plugin', 'skills', skill, 'SKILL.md'), 'utf8');
+    assert.ok(text.includes(`${pkgName}@0.1.1`), `${skill} pins the new version`);
+    assert.ok(!/@maxkarasha\/agent-setup@0\.(?!1\.1)\d+\.\d+/.test(text), `${skill} keeps no old pin`);
+  }
   assert.equal(json(dir, '.claude-plugin/marketplace.json').plugins[0].version, '0.1.1');
   const banner = readFileSync(join(dir, 'dist', 'agent-setup-check.mjs'), 'utf8').split('\n')[0];
   assert.match(banner, /^\/\/ agent-setup-check v0\.1\.1\. /);
@@ -37,8 +43,8 @@ test('bump sets the version in the three manifests and rebuilds the dist bundle'
 
 test('--check exits 1 when the manifests disagree', () => {
   const dir = releaseCopy();
-  const file = join(dir, '.claude-plugin', 'plugin.json');
-  writeFileSync(file, JSON.stringify({ ...json(dir, '.claude-plugin/plugin.json'), version: '0.0.9' }, null, 2));
+  const file = join(dir, 'plugin', '.claude-plugin', 'plugin.json');
+  writeFileSync(file, JSON.stringify({ ...json(dir, 'plugin/.claude-plugin/plugin.json'), version: '0.0.9' }, null, 2));
   const res = bump(dir, '--check');
   assert.equal(res.status, 1);
   assert.match(res.stderr, /plugin\.json=0\.0\.9/);
@@ -74,4 +80,14 @@ test('--check exits 1 when the lockfile root package disagrees with the lockfile
 test('--check needs no devDependencies (a fresh clone before npm ci)', () => {
   const res = bump(releaseCopy({ deps: false }), '--check');
   assert.equal(res.status, 0, res.stderr);
+});
+
+test('--check exits 1 when a skill pins another npm version', () => {
+  const dir = releaseCopy({ deps: false });
+  const file = join(dir, 'plugin', 'skills', 'run', 'SKILL.md');
+  const name = json(dir, 'package.json').name;
+  writeFileSync(file, readFileSync(file, 'utf8').replace(new RegExp(`${name.replace('/', '\\/')}@[0-9.]+`), `${name}@0.0.9`));
+  const res = bump(dir, '--check');
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /skills=/);
 });
