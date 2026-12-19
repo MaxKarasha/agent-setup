@@ -126,7 +126,8 @@ reads or writes, which the match count approximates.
 the repository) or an `@import` in an instruction file that resolves to nothing under the root. A target is tried
 relative to the citing file, then to the root, and names compare case-exactly (a case-insensitive disk would hide a
 break that a Linux clone shows). Confidence low for a bare file name, for a target under a build directory and for a
-gitignored target. Claude Code's personal files (`CLAUDE.local.md`, `.claude/settings.local.json`) are not reported.
+gitignored target. Claude Code's personal files (`CLAUDE.local.md`, `.claude/settings.local.json`) are not reported, nor
+are targets inside paths the repository excludes with `ignore` in `.agent-setup.json`.
 
 **Basis (vendor documentation):** the built-in `/doctor prompt-audit` looks for "instructions written for older models,
 references to files or commands that don't exist, and files that contradict each other."
@@ -140,6 +141,8 @@ under build output (`dist`, `build`, `out`, `.next`, `coverage`, `node_modules`)
 files (`CLAUDE.local.md`, `.claude/settings.local.json`, at any depth) are not checked either: guidance names them
 precisely because they are not shared. Confidence: high for an untracked target that is not ignored (most likely never
 committed); low for a gitignored target (kept local on purpose, perhaps created by a setup step) and for a bare file name.
+Targets inside paths excluded with `ignore` in `.agent-setup.json` are not checked: the scan leaves those paths out, so it
+cannot tell whether git tracks them.
 
 **Basis (project heuristic):** "pointer resolution against `git ls-files` (missing targets, gitignored targets =
 \"not shared\")" (design spec §6.2). The fact behind it is git's, not Claude Code's: a file git does not track is not

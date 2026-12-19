@@ -14,6 +14,8 @@ First release.
   `InstructionsLoaded` hook and a `Read` deny rule). See `docs/research/2026-12-19-loading-facts.md`.
 - 28 deterministic findings (PB001–PB028) and 12 model-judged ones (PB101–PB112), each documented in
   `skills/audit/references/smells.md` with the behaviour it relies on in `docs/semantics.md`.
+- Paths a repository excludes with `ignore` in `.agent-setup.json` are left out of the scan, and pointers into them
+  are not reported as broken or unshared.
 - `explain <dir|file>`: what loads for a session started in a directory, or what touching a file adds.
 - `check`: the CI gate, also shipped as the single-file `dist/agent-setup-check.mjs`. Baseline without line numbers,
   per-finding `off`/`warn`/`enforce`, `--min-level`, text, GitHub, GitLab Code Quality and SARIF output. Snippets in
@@ -25,7 +27,8 @@ First release.
 - `sessions`: Bash commands and edits from local Claude Code transcripts, secrets masked.
 - `backup` and `revert`, with SHA-256 manifests; revert refuses to overwrite hand edits unless forced.
 - Claude Code plugin with three skills, all `disable-model-invocation: true`: `/agent-setup:run`,
-  `/agent-setup:audit`, `/agent-setup:measure`.
+  `/agent-setup:audit`, `/agent-setup:measure`. The CLI lives in `cli/`, since claude.ai refuses plugins with files in
+  `bin/`.
 - `STANDARD.md` v0.1, eval cases in `evals/` with results, and a worked example in `examples/`.
 - This repository's own setup: `.claude/CLAUDE.md` (kept out of the plugin root, where the plugin validator flags a
   `CLAUDE.md`), `.claude/settings.json` (fixture exclusions, an edit-time syntax

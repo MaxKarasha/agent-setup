@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { listFiles } from '../src/files.mjs';
 import { locales } from '../src/locales/index.mjs';
 import { extractPointers, isArchivePointer, isOverBroad, placeholders, resolvePointer, resolvePointerPath } from '../src/pointers.mjs';
-import { materialize, materializeNoGit, makeRepo, ROOT } from './helpers.mjs';
+import { materialize, materializeNoGit, makeRepo, ROOT, tempDir } from './helpers.mjs';
 
 const FIXTURE = join(ROOT, 'tests', 'fixtures', 'pointers');
 const raw = readFileSync(join(FIXTURE, 'CLAUDE.md'), 'utf8');
@@ -234,4 +234,21 @@ test('placeholders: TODO, <fill …>, skips fenced blocks, comments and inline c
     placeholders(text, loc).map((p) => p.line),
     [1, 2],
   );
+});
+
+// --- pointers into paths the repository ignores in .agent-setup.json -------
+
+test('a pointer into a path excluded by .agent-setup.json ignore is neither PB008 nor PB007', async () => {
+  const { scan } = await import('../src/scan.mjs');
+  const root = makeRepo({
+    '.agent-setup.json': JSON.stringify({ ignore: ['tests/fixtures/', '**/*.snap.md'] }),
+    'CLAUDE.md': '# Notes\n\nThe repositories under `tests/fixtures/` are broken on purpose.\nSee `tests/fixtures/gone.md`, `ui/a.snap.md` and `docs/missing.md`.\n',
+    'tests/fixtures/sample/CLAUDE.md': '# Sample\n',
+    'tests/unit.test.mjs': '// test\n',
+    'ui/a.snap.md': 'x\n',
+    'ui/index.md': '# UI\n',
+  });
+  const r = scan(root, { home: tempDir('agent-setup-home-') });
+  const pointerIds = r.findings.filter((f) => f.id === 'PB007' || f.id === 'PB008').map((f) => `${f.id} ${f.message}`);
+  assert.deepEqual(pointerIds, ['PB007 CLAUDE.md points to docs/missing.md, which does not exist in the repository.']);
 });

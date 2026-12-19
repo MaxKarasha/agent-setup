@@ -4,6 +4,7 @@
 // Runtime imports: node:* and sibling modules only.
 import { isIgnored } from '../files.mjs';
 import { isInactiveStatus } from '../adr.mjs';
+import { ignoreMatcher } from '../globs.mjs';
 import { placeholders } from '../pointers.mjs';
 import { finding, fmt, quote, underBuildDir } from './common.mjs';
 
@@ -34,11 +35,15 @@ function adrIndex(adr) {
 export function pointerFindings(core) {
   const out = [];
   const adr = adrIndex(core.adr);
+  // The repository excluded these paths from the scan itself (`.agent-setup.json` `ignore`), so the scan cannot tell
+  // whether a target there is tracked or exists: no broken or unshared pointer is reported for them.
+  const ignoredByConfig = ignoreMatcher(core.config?.ignore);
   for (const p of core.pointers) {
     const at = `${p.file}:${p.line}`;
     const evidence = `${at}: ${quote(p.lineText)}`;
 
     if (PERSONAL_FILE.test(p.path ?? p.target)) continue;
+    if ((p.status === 'missing' || p.status === 'unshared') && p.path !== null && ignoredByConfig(p.path)) continue;
 
     if (p.status === 'missing') {
       const low = isBare(p.target) || underBuildDir(p.path) || (core.files.git && p.path && isIgnored(core.root, p.path));

@@ -1,6 +1,6 @@
 # agent-setup
 
-Contributor notes for this repository: a Node CLI (`bin/agent-setup.mjs`), a Claude Code plugin (`skills/`) and a
+Contributor notes for this repository: a Node CLI (`cli/agent-setup.mjs`), a Claude Code plugin (`skills/`) and a
 standard (`STANDARD.md`) for how a repository's Claude Code instructions load into context. English only.
 
 ## Commands
@@ -15,7 +15,7 @@ standard (`STANDARD.md`) for how a repository's Claude Code instructions load in
 
 ## Map
 
-- `bin/agent-setup.mjs`: CLI entry and argument parsing; `bin/measure-log.mjs` is the hook script `measure` installs.
+- `cli/agent-setup.mjs`: CLI entry and argument parsing; `cli/measure-log.mjs` is the hook script `measure` installs.
 - `src/`: the scanner. `src/scan.mjs` builds the result, `src/loadmodel.mjs` decides what loads per start
   directory, `src/findings/` holds the deterministic checks (PB0xx), `src/catalog.mjs` their metadata,
   `src/html-report.mjs` the page, `src/check-cli.mjs` the CI gate that `dist/` bundles. Runtime code imports `node:*`
@@ -23,7 +23,7 @@ standard (`STANDARD.md`) for how a repository's Claude Code instructions load in
 - `skills/`: the plugin's skills (`run`, `audit`, `measure`); `skills/audit/references/` holds the smell catalog,
   judgement guide and report template the audit reads.
 - `schema/`: JSON schemas of the scan result and the audit report.
-- `tests/`: unit tests; the fixtures under it are synthetic repositories, several of them broken on purpose, so the
+- `tests/`: unit tests; `tests/fixtures/` holds synthetic repositories, several of them broken on purpose, so the
   repository's own check ignores them (`.agent-setup.json`) and Claude Code sessions skip their `CLAUDE.md` files
   (`claudeMdExcludes` in `.claude/settings.json`).
 - `tools/`: build, release and validation scripts; `tools/hooks/` holds this repository's own Claude Code hooks.

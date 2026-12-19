@@ -6,7 +6,7 @@ import { basename } from 'node:path';
 import { listFiles, readText } from './files.mjs';
 import { loadConfig } from './config.mjs';
 import { PACKAGE } from './package.mjs';
-import { globToRegExp } from './globs.mjs';
+import { ignoreMatcher } from './globs.mjs';
 import { locales } from './locales/index.mjs';
 import { lazyAreas, pathRules, startupSet } from './loadmodel.mjs';
 import { listSkills } from './skills.mjs';
@@ -56,8 +56,8 @@ export const REPORT_FILE = 'agent-setup-report.html';
 export function inventory(root, config, exclude = []) {
   const files = listFiles(root);
   const own = new Set([REPORT_FILE, ...exclude]);
-  const patterns = (config.ignore ?? []).map((g) => (g.endsWith('/') ? { prefix: g } : { re: globToRegExp(g) }));
-  const keep = (rel) => !own.has(rel) && !patterns.some((p) => (p.prefix ? rel.startsWith(p.prefix) : p.re.test(rel)));
+  const ignored = ignoreMatcher(config.ignore);
+  const keep = (rel) => !own.has(rel) && !ignored(rel);
   return { git: files.git, tracked: new Set([...files.tracked].filter(keep)), all: new Set([...files.all].filter(keep)) };
 }
 

@@ -65,3 +65,15 @@ export function isMixedConcern(glob) {
   const m = /^\*\.([A-Za-z0-9]+)$/.exec(last);
   return m !== null && MIXED_EXTENSIONS.has(m[1].toLowerCase());
 }
+
+/**
+ * Matcher for `.agent-setup.json` `ignore`: a pattern ending in '/' is a directory prefix (the directory itself
+ * matches too), any other pattern is a glob over the repository-relative path.
+ */
+export function ignoreMatcher(patterns) {
+  const compiled = (patterns ?? []).map((g) => (g.endsWith('/') ? { prefix: normalize(g) } : { re: globToRegExp(g) }));
+  return (rel) => {
+    const path = normalize(rel);
+    return compiled.some((p) => (p.prefix ? `${path}/`.startsWith(p.prefix) : p.re.test(path)));
+  };
+}
