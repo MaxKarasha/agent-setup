@@ -1,0 +1,3 @@
+* text=auto eol=lf
+tests/fixtures/crlf-bom/** -text
+tests/fixtures/pointers/** -text
