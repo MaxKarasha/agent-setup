@@ -77,6 +77,11 @@ team's repository.** What no tool found does, and this one must do well:
 - an executive view of budget, risk and consistency, with measured before/after numbers (the market is full of
   unmeasured "80% fewer tokens" claims; measured numbers are the edge).
 
+Interoperability: when `.ruler/` or `.rulesync/` exists, their sources are the source of truth and generated files
+are not flagged; `AGENTS.md` is understood (Claude Code reads it only where no `CLAUDE.md` exists at or above);
+the settings gotchas (deny > ask > allow, `Edit(path)` also covers Write) are part of the settings checks. Successive
+reports keep their metrics so the summary can show a trend.
+
 Not built, pointed to instead: schema linting breadth (agnix), a hook enforcement engine (ratchet, or plain hooks),
 multi-tool rule sync (ruler, rulesync: their source directories are treated as the source of truth), test or security
 readiness scoring.
@@ -123,6 +128,13 @@ Maintainer constraints
   session the user wants to run it in. Its one valuable part (a CI gate) is covered by A's LLM-free check.
 
 ## 5. The Project Brain Standard
+
+**Propose, don't impose.** The standard is a catalogue of patterns, not a checklist every repo must satisfy. Each
+pattern is written as a card: *problem signal → pattern → adoption cost → expected effect → when not to use it*. The
+audit proposes a pattern only when its signal is present in this repository (no ADRs → no decisions-view proposal;
+a class S service → no L1/L2 map). Every recommendation has the same anatomy: *evidence (file:line, numbers) →
+conclusion → proposal → expected effect (labelled estimated/calibrated/measured) → cost → alternatives considered,
+including "do nothing", and why → confidence*.
 
 ### 5.1 Principle: tiers and triggers
 
@@ -294,7 +306,9 @@ invocable. All skills `disable-model-invocation: true`: zero idle cost.
 | code + instructions | `audit` | measures, finds, reports, applies picked fixes |
 | any | `map` | drafts/refreshes the hierarchical map |
 | any | `review` | diff-scoped rule review (5.9) |
+| any | `snapshot` (v0.2) | each developer, by consent, exports a redacted summary of their personal layer (sizes of personal `CLAUDE.md` and memory, counts of local rules, hooks and allow entries, enabled plugins; no content); the tech lead drops snapshots into `.project-brain/team/` and the audit reports how far setups diverge and what should move from personal to shared |
 | any | `retro` | adapted from `retro` in mattpocock/skills (MIT): proposes environment changes after a session, places each on the right tier (T5) |
+| any | `explain <dir or file>` | prints what loads from that start directory (or when that file is touched), in order, with the reason, size and source of each entry; the basis for discussing conclusions instead of trusting a report |
 | any | `measure start/stop` | temporarily adds an `InstructionsLoaded` logger to `.claude/settings.local.json`, logs to `.project-brain/loads.jsonl`; `stop` removes it and summarises what loaded, why, and how often |
 
 Before writing a report or any prose, every mode asks the output language once per run. Files generated into the
@@ -337,12 +351,34 @@ estimate.
 Every deterministic check cites the vendor documentation sentence it relies on in `docs/semantics.md` (one entry per
 check ID), so a finding can be traced to the platform behaviour that makes it a problem. Severity thresholds keep a 20% margin over the estimate's error.
 
-### 6.3 Model judgement and scale
+### 6.3 Evidence from real work
+
+Conclusions rest on what agents actually did in this repository, gathered locally and only with consent:
+- **Session history** (`~/.claude/projects/<project>/*.jsonl`): for each rule, find sessions where the agent acted
+  against it and classify the cause: *absence* (the rule was not loaded → make it reachable), *dilution* (loaded among
+  too much else → slim the surroundings), *defiance* (loaded and ignored → propose a hook, permission or linter). A
+  hook is proposed only where violations actually happened. Raw transcripts never leave the machine; the report quotes
+  only the minimal evidence line.
+- **Load frequency** from `measure`: for each section of a large always-on file, how often its topic was relevant
+  versus loaded, sorted into four buckets: *extract* (rarely relevant), *extractable but always loaded today*,
+  *delete rather than move*, *keep*.
+- **Baseline**: the user may paste `/context` and `/usage` output before and after the fix plan; the report shows the
+  measured before/after table next to the estimates.
+
+### 6.3a Model judgement and scale
 
 The skill feeds scanner JSON to the model, which classifies content semantically: which sections only some tasks
 need, decision vs history, mechanical vs judgement rules, duplication, no-ops, rules without reasons, conflicts.
 S/M: one pass. L/XL: one subagent per area with that area's scanner slice, findings merged and de-duplicated by the
 main agent. Each finding must carry evidence (file:line), a measured or estimated saving, and a concrete edit.
+
+### 6.3b Team verdict memory
+
+Model-judged findings follow a candidates → verdicts protocol: the scanner writes candidates, the model in the
+session judges each with a reason, the user accepts or rejects. A rejected proposal is stored with its reason in
+`.project-brain.json` (`verdicts: [{fingerprint, decision: 'keep', reason, by, date}]`) and is not raised again
+until the evidence changes. CI stays deterministic and LLM-free; the team's decisions are respected, not re-argued
+on every run.
 
 ### 6.4 Outcomes over layout
 
@@ -373,6 +409,12 @@ whether and when to change; the tool decides what exactly to write and proposes 
 recommendation stated first; the user approves per item. The tool never hands specialised choices back as open
 questions ("which files do you want me to change?").
 
+Safe edits: annotate rather than rewrite where a human's wording matters; before any apply, write a backup manifest
+(path, SHA-256, original content) to `.project-brain/backups/<timestamp>/`; `revert` restores it and refuses to
+overwrite a file changed by hand since the apply. A test proves read-only modes never write into the target repo.
+Template updates (v0.3) use a three-way merge against the stored upstream base, staging conflicts instead of
+overwriting.
+
 ### 6.7 Executive summary and cost model
 
 The report opens with one screen for a CEO, architect or tech lead:
@@ -388,8 +430,8 @@ The report opens with one screen for a CEO, architect or tech lead:
 - **Consistency**: share of the team's behaviour defined in committed files versus personal config.
 - **Maturity level** L1–L5 (L1 instructions exist · L2 start fits budget, nothing truncated · L3 rules have one tier
   and enforcement, decisions view exists · L4 review step and CI check gate merges · L5 measured with
-  `InstructionsLoaded`, retro loop in use); a level is reached when 80% of its checks pass. CI can gate on
-  `--min-level`.
+  `InstructionsLoaded`, retro loop in use); a level is reached when 80% of its checks pass. Levels are informational: they show where a team is, the tool does
+  not push it upward; a CI `--min-level` gate exists only if the team turns it on.
 The money line is honest about scale: with caching, always-on instructions are cheap per turn; the larger costs are
 rules lost to truncation, earlier compaction and rework. The summary says so instead of inflating dollar figures.
 
@@ -400,7 +442,8 @@ The plugin is needed to bootstrap, generate, audit and review; it is not needed 
 - `.project-brain.json`: standard version pin, class, budgets, custom locations, baseline of accepted legacy findings;
 - `tools/project-brain-check.mjs`: the scanner's check mode as one vendored, dependency-free file with its version in
   a header; CI runs it with no network or install; the same check is also published to npm for convenience;
-- CI snippets for GitHub Actions and GitLab CI (both supported in v1);
+- CI snippets for GitHub Actions and GitLab CI (both supported in v1); output formats `text`, `github` annotations,
+  GitLab Code Quality JSON and SARIF (GitHub code scanning);
 - hooks in `.claude/settings.json` that call the repo's own formatter/linter commands.
 A plugin upgrade never changes a repo's CI result until the repo updates its pinned check file.
 
@@ -431,6 +474,11 @@ Decided: audit first, templates last, so bootstrap templates encode what was con
 - **v0.3**: `bootstrap` with per-class and per-stack templates and growth thresholds.
 
 ## 8. Articles
+
+Launch material that shows the tool without imposing anything: run the scanner on the ten most popular public Claude
+Code setups and publish one table (always-on tokens, share of window, truncation risks, over-broad triggers), with
+each project's maintainers credited and the method linked.
+
 
 After validation, as separate work: the standard, the pipeline, anonymised measured cases only if the maintainer
 explicitly publishes them. Before publishing, every research
