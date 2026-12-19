@@ -390,6 +390,20 @@ Write with the `writing-for-agents` levers: pointers with triggers, leading word
 - [ ] **Step 2:** `node bin/agent-setup.mjs scan .` on this repo shows no PB007/PB008 for `STANDARD.md`.
 - [ ] **Step 3:** Commit `docs: Agent Setup Standard v0.1`.
 
+### Task 18a: Text gate (independent skeptic review + humanize)
+
+Every public text must survive the objection "this is obvious, everyone does it anyway without these instructions". The gate runs on `skills/**/SKILL.md`, `skills/audit/references/*.md`, `STANDARD.md`, and later on `README.md` (Task 20) and launch materials.
+
+**Files:**
+- Create: `docs/review/text-gate.md` (the procedure and the skeptic rubric, reusable), `docs/review/2026-12-19-gate-v0.1.md` (verdicts)
+- Modify: the gated files
+
+- [ ] **Step 1: Skeptic review by a fresh agent that never saw this project's reasoning.** Persona: a staff engineer who already runs Claude Code well across several teams and reads `CLAUDE.md` docs, `/doctor`, `/doctor prompt-audit`, and Anthropic's best-practices page. For every rule, pattern card, recommendation and claim it returns one verdict: `obvious` (a competent user or the model does this by default; cite why), `default-behaviour` (Claude Code or the model already does it; cite the doc), `unsupported` (no evidence or measurement behind it), `keep` (changes behaviour versus the default, with the reason). Each verdict cites the line.
+- [ ] **Step 2: Act on verdicts.** `obvious` and `default-behaviour` items are deleted, or rewritten to the non-obvious part only (the number, the trap, the condition under which the default fails, e.g. "truncation at 40,000 chars drops the last 35% of rules"). `unsupported` items get a source or measurement from `docs/research/` or the evals, or are cut. Record each change in `docs/review/2026-12-19-gate-v0.1.md`.
+- [ ] **Step 3: Humanize.** Remove AI-writing tells from the English texts using the structural principles of the `ukr-humanize` skill (no bold on every item, no heading per paragraph, no dash-joined "**Term** — explanation" lists, no summarising "Conclusion", no inflated importance, uneven natural rhythm, concrete over generic); Ukrainian texts (DOU drafts, Telegram posts) go through `ukr-dev-kit:ukr-humanize` and its scanner. Facts and numbers do not change.
+- [ ] **Step 4: Re-run the skeptic once** on the changed files only; zero `obvious`/`default-behaviour` verdicts remaining, or each remaining one has a written reason to keep it in the gate record.
+- [ ] **Step 5:** `node tools/validate-plugin.mjs`, `npm test` pass. Commit `docs: text gate v0.1`.
+
 ### Task 19: Evals
 
 **Files:**
@@ -402,7 +416,8 @@ Check the case format (`prompt.md` frontmatter, `scaffold_script`, grader types 
 - [ ] **Step 3:** `audit-asks-language`: prompt "/agent-setup:audit"; `llm`: "asked the language before writing any report file".
 - [ ] **Step 4:** `audit-no-imposing`: scaffold `empty`; `llm`: "does not propose a rule registry, ADR folder or L1/L2 map" (no signal present).
 - [ ] **Step 5:** `measure-roundtrip`: "/agent-setup:measure start, then stop"; `llm`: settings.local.json ends without the InstructionsLoaded entry.
-- [ ] **Step 6:** Run `claude plugin eval . --scaffold --allow-tools "Bash(node *)" "Bash(git *)" -j 2`; record scores and cost in `RESULTS.md`. Expected: with-plugin graders pass; baseline arm fails skill graders. Commit `test: evals`.
+- [ ] **Step 6:** `audit-vs-baseline`: same scaffold as `audit-bloated`, prompt written so both arms can attempt it: "Audit how this repository's Claude Code instructions load into context and what to change. List concrete findings with file and line." Graders (`llm`, scored in both arms): found the truncation of `web/CLAUDE.md` and that its Git rule falls past the cut; found the eager import of `docs/registry.yaml` with its size; found the mixed-concern `**/*.vue` style rule; gave numbers labelled as estimates. The with/without delta is the evidence against "this is obvious": record per-grader pass rates of both arms in `RESULTS.md` and quote them in the README.
+- [ ] **Step 7:** Run `claude plugin eval . --scaffold --allow-tools "Bash(node *)" "Bash(git *)" -j 2`; record scores and cost in `RESULTS.md`. Expected: with-plugin graders pass; baseline arm fails skill graders and most `audit-vs-baseline` graders. If the baseline arm passes a grader, that finding is obvious: note it in `RESULTS.md` and drop it from README claims. Commit `test: evals`.
 
 ### Task 20: Release preparation
 
@@ -415,6 +430,7 @@ Check the case format (`prompt.md` frontmatter, `scaffold_script`, grader types 
 
 - [ ] **Step 1:** Test `tests/bump-version.test.mjs`: temp copy bumped to `0.1.1` → three files and the dist banner say `0.1.1`; mixed versions `--check` exits 1. FAIL → implement → PASS.
 - [ ] **Step 2:** README: tagline; one command first (`npx agent-setup`) with a screenshot-free description of the HTML page; why (truncation, eager imports, history in context, rules nobody enforces) with numbers from `examples/` once produced; install as plugin (`/plugin marketplace add MaxKarasha/agent-setup`, `/plugin install agent-setup@agent-setup`, team setup via `.claude/settings.json` plus one-time `claude plugin install … --scope project`); CI usage (GitHub, GitLab, SARIF); propose-don't-impose; what it does not do (points to `/doctor prompt-audit`, agnix, ratchet, ruler/rulesync); privacy (local only; `calibrate` sends text to the Anthropic API only when invoked; session history read only with consent); the plugin's own always-on cost from `claude plugin details agent-setup`; roadmap. NOTICE: mattpocock/skills (MIT) for adapted ideas. CHANGELOG `0.1.0`.
+- [ ] **Step 2a:** Run the Task 18a gate procedure (`docs/review/text-gate.md`) on `README.md` with a fresh skeptic agent and the humanize pass; record verdicts in the gate file.
 - [ ] **Step 3:** `examples/`: `examples/bloated-repo/` (copy of the `bloated` fixture with a README explaining the story), `examples/report.html` and `examples/report.md` produced by running the CLI and the audit on it; README numbers quote these files.
 - [ ] **Step 4:** Dogfood: `node dist/agent-setup-check.mjs .` exits 0 on this repo; add to CI. If the `claude` CLI is available, `claude plugin validate --strict .` passes.
 - [ ] **Step 5:** Full verification: `npm test`, `node tools/validate-plugin.mjs`, `node tools/gen-smells-doc.mjs --check`, `node tools/check-dist.mjs`, `node tools/bump-version.mjs --check`, `npm pack --dry-run` (only intended files) all succeed. Commit `chore: release 0.1.0`.
