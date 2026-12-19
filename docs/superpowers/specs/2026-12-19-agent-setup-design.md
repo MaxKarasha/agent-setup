@@ -115,7 +115,11 @@ Claude Code behaviour (verified in code.claude.com docs, 2026-12-19; Claude Code
 - Lazy: a subdirectory `CLAUDE.md` loads on the first Read/Write/Edit of a file in that subdirectory (imports with
   it); a `.claude/rules` file with `paths:` loads on Read/Write/Edit of a matching file. Glob/Grep are not documented
   triggers. Lazy material is compacted away and returns only on the next trigger; root `CLAUDE.md` is re-injected.
-- Lazy files over ~40,000 chars (200K window) are truncated: the agent receives only the start.
+- Lazy files over a size cap are truncated: the agent receives only the start. Docs: ~40,000 chars on a 200K window;
+  measured on Claude Code 2.1.353 with a 1M-window model: ~150,000 chars (`docs/research/2026-12-19-loading-facts.md`).
+- Measured: `.claude/rules` and `CLAUDE.md` of ancestor directories load when a session starts in a subdirectory, but
+  `@imports` inside ancestor files do not; project `.claude/settings.json` hooks are not inherited; Grep and Glob do
+  not trigger path-scoped rules.
 - Docs target: under 200 lines per `CLAUDE.md`. Block-level HTML comments are stripped before injection (free
   maintainer notes).
 - Skills: name + description of every model-invocable skill are in context every turn (budget 1% of window,
