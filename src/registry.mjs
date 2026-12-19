@@ -99,7 +99,7 @@ function checkNames(cell) {
 }
 
 /** `.github/workflows/*`, `.gitlab-ci*` and `gitlab-ci/**` at the repository root. */
-function isCiFile(p) {
+export function isCiFile(p) {
   const first = p.split('/')[0];
   return p.startsWith('.github/workflows/') || first.startsWith('.gitlab-ci') || (first === 'gitlab-ci' && p.includes('/'));
 }
