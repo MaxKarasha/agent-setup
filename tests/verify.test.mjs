@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { EventEmitter } from 'node:events';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { ConfigError, DEFAULTS, loadConfig } from '../src/config.mjs';
 import { factsNotice, parseVersion, resolveClaude } from '../src/claude-version.mjs';
 import { factsSource, renderHtml } from '../src/html-report.mjs';
@@ -586,4 +586,35 @@ test('verify live: real claude sessions on haiku (AGENT_SETUP_LIVE=1)', { skip: 
   assert.ok(code === 0 || code === 1, `${o.err}\n${o.out}`);
   assert.match(o.out, /^probe\s+fact\s+expected\s+observed\s+match$/m);
   for (const p of PROBES) assert.ok(rowOf(o.out, p.id), p.id);
+});
+
+test('verify CLI: --write refuses an .agent-setup.json that is a symlink and leaves its target alone', async () => {
+  const outside = tempDir('agent-setup-out-');
+  const victim = join(outside, 'victim.json');
+  writeFileSync(victim, '{"ignore":[]}\n');
+  const root = makeRepo({ 'README.md': 'x\n' }, { git: false });
+  try {
+    symlinkSync(victim, join(root, '.agent-setup.json'));
+  } catch (e) {
+    if (e.code === 'EPERM') return; // Windows without symlink rights
+    throw e;
+  }
+  const r = await verify(['--yes', '--write'], { root });
+  assert.equal(r.code, 2);
+  assert.match(r.err, /\.agent-setup\.json is a symlink/);
+  assert.equal(r.runner.calls.length, 0, 'refused before any session runs');
+  assert.equal(readFileSync(victim, 'utf8'), '{"ignore":[]}\n');
+});
+
+test('verify: hook commands quote forward-slash paths; a scratch folder with a shell character is refused before anything runs', async () => {
+  const dir = tempDir('agent-setup-fixture-');
+  const { repo } = writeFixture(dir, { git: () => {} });
+  const command = JSON.parse(readFileSync(join(repo, '.claude', 'settings.json'), 'utf8')).hooks.InstructionsLoaded[0].hooks[0].command;
+  assert.equal(command, `"${process.execPath.split(sep).join('/')}" "${join(dir, 'hook-logger.mjs').split(sep).join('/')}" shared`);
+  const cache = join(tempDir('agent-setup-verify-cache-'), 'a$b');
+  const r = await verify(['--yes'], { deps: { env: { AGENT_SETUP_CACHE_DIR: cache }, ancestorCeiling: dirname(cache) } });
+  assert.equal(r.code, 2);
+  assert.match(r.err, /shell/);
+  assert.equal(r.runner.calls.length, 0);
+  assert.equal(existsSync(cache), false);
 });

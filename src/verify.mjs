@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { resolveClaude } from './claude-version.mjs';
+import { quoteHookPath } from './paths.mjs';
 import { cacheBase } from './html-report.mjs';
 import { safeText } from './safe-text.mjs';
 
@@ -145,10 +146,18 @@ try {
 process.exitCode = 0;
 `;
 
-const slash = (p) => p.split(sep).join('/');
-
-/** The hook command that runs the logger with this Node for `source` (`flag`, `shared` or `local`). */
-const hookCommand = (dir, source) => `"${slash(process.execPath)}" "${slash(join(dir, LOGGER))}" ${source}`;
+/**
+ * The hook command that runs the logger with this Node for `source` (`flag`, `shared` or `local`): both paths with forward
+ * slashes in double quotes. A path holding a character a shell would interpret there is refused (VerifyError).
+ */
+export function hookCommand(dir, source) {
+  const node = quoteHookPath(process.execPath);
+  const logger = quoteHookPath(join(dir, LOGGER));
+  if (node === null || logger === null) {
+    throw new VerifyError(`the path of ${node === null ? 'Node' : `the scratch folder ${safeText(dir, { oneLine: true })}`} holds a character a shell would interpret inside a hook command (" $ \` % \\ or a control character); set AGENT_SETUP_CACHE_DIR to a plain path; nothing was run`);
+  }
+  return `${node} ${logger} ${source}`;
+}
 
 const hookSettings = (dir, source, events) => ({
   hooks: Object.fromEntries(events.map((e) => [e, [{ hooks: [{ type: 'command', command: hookCommand(dir, source) }] }]])),

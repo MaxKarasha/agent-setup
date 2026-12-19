@@ -1,5 +1,6 @@
 // POSIX path helpers shared by the scanner modules. Paths are relative to the scanned root; '' is the root.
-// Runtime imports: none.
+// Runtime imports: node:* only.
+import { sep } from 'node:path';
 
 /** Directories whose contents are dependencies or build output, never the repository's own code. */
 export const EXCLUDED_DIRS = new Set(['node_modules', 'vendor', 'dist', 'build', '.git']);
@@ -29,6 +30,16 @@ export function chainOf(dir) {
 
 /** `dir` and its ancestors, nearest first, ending with the root ''. */
 export const chainUp = (dir) => chainOf(dir).reverse();
+
+/**
+ * An absolute path quoted for a hook command: forward slashes, in double quotes, which sh, bash, cmd and PowerShell all
+ * read as one literal word. Null when the path holds a character one of them would still interpret inside double quotes
+ * (`"`, `$`, a backtick, `%`, a backslash left after the conversion, or a control character): such a path is refused, never escaped.
+ */
+export function quoteHookPath(abs) {
+  const p = abs.replaceAll(sep, '/');
+  return /["$`%\\\u0000-\u001f\u007f]/.test(p) ? null : `"${p}"`;
+}
 
 /** Directory an instruction file governs: `.claude/CLAUDE.md` belongs to its parent directory, `a/.claude/CLAUDE.md` to `a`. */
 export function areaOf(rel) {

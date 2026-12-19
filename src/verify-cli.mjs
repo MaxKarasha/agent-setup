@@ -2,7 +2,7 @@
 // folder of the user cache, prints the table and, with `--write`, records the observed facts in `.agent-setup.json`
 // (its only write into a repository). Exit codes: 0 every probe matches, 1 a probe differs or is unclear, 2 usage,
 // input or session error. Runtime imports: node:* and sibling modules only.
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { createInterface } from 'node:readline/promises';
 import { join, resolve } from 'node:path';
@@ -10,7 +10,7 @@ import { parseArgs } from 'node:util';
 import { askClaudeVersion } from './claude-version.mjs';
 import { CONFIG_FILE, ConfigError, loadConfig } from './config.mjs';
 import { safeText } from './safe-text.mjs';
-import { ancestorInstructions, compare, DEFAULT_MODEL, exitCodeOf, formatTable, MAX_TURNS, mergeConfig, observe, observedFacts, runSessions, scratchDir, SESSIONS, SETTING_SOURCES, spawnClaude, tempRoots, VerifyError, writeFixture } from './verify.mjs';
+import { ancestorInstructions, compare, DEFAULT_MODEL, exitCodeOf, formatTable, hookCommand, MAX_TURNS, mergeConfig, observe, observedFacts, runSessions, scratchDir, SESSIONS, SETTING_SOURCES, spawnClaude, tempRoots, VerifyError, writeFixture } from './verify.mjs';
 
 export const VERIFY_USAGE = `Usage: agent-setup verify [--model ${DEFAULT_MODEL}] [--yes] [--write] [--keep] [--root dir]
   Re-measure the loading facts the scanner relies on, on your installed Claude Code: writes a small synthetic git
@@ -96,6 +96,13 @@ const plan = (dir, model, claudeVersion, env) => `agent-setup verify re-measures
  */
 export const USER_LAYER = '~/.claude/CLAUDE.md and ~/.claude/rules';
 
+/** Refuses (VerifyError) to write `.agent-setup.json` through a symlink: the repository could point it anywhere. */
+function refuseLinkedConfig(root) {
+  if (lstatSync(join(root, CONFIG_FILE), { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw new VerifyError(`${CONFIG_FILE} is a symlink; verify does not write through it. Replace it with a regular file; nothing was written`);
+  }
+}
+
 /** Runs `verify` with the command-line `args`. `deps` replaces the runner, the version call, the terminal and the clock in tests. */
 export async function runVerify(args, out, deps = {}) {
   const d = { ...DEFAULT_DEPS, ...deps };
@@ -116,10 +123,12 @@ export async function runVerify(args, out, deps = {}) {
     }
     if (!st.isDirectory()) throw new UsageError(`root ${safeText(values.root, { oneLine: true })} is not a directory`);
     const config = loadConfig(root);
+    if (values.write) refuseLinkedConfig(root); // before the sessions, which cost money
 
     const claudeVersion = d.version({ env: d.env });
     if (claudeVersion === null) throw new VerifyError('the claude CLI was not found on PATH ("claude --version" failed). Install Claude Code and log in, then run agent-setup verify again; nothing was run');
     const dir = scratchDir({ env: d.env, now: d.now(), roots: d.roots ?? tempRoots(d.env) });
+    hookCommand(dir, 'flag'); // a path the hook command cannot carry is refused before the question
     const above = ancestorInstructions(dir, { home: d.home, ceiling: d.ancestorCeiling });
     if (above !== null) {
       throw new VerifyError(`${safeText(above, { oneLine: true })} lies above the scratch folder ${safeText(dir, { oneLine: true })}: it would load into every probe session and be sent to the model. Set AGENT_SETUP_CACHE_DIR to a folder with no CLAUDE.md, CLAUDE.local.md or .claude above it; nothing was run`);
@@ -177,6 +186,7 @@ export async function runVerify(args, out, deps = {}) {
         out.stderr(`agent-setup: nothing written to ${CONFIG_FILE}: ${rows.filter((r) => r.observed === null).length} probes gave no clear result.\n`);
       } else {
         const file = join(root, CONFIG_FILE);
+        refuseLinkedConfig(root);
         let text = null;
         try {
           text = readFileSync(file, 'utf8');
