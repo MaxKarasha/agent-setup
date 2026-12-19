@@ -175,6 +175,55 @@ test('adr-standard: registry issues and a record without rejected alternatives',
   assert.deepEqual(byId(r, 'PB025').map((f) => f.file), ['docs/adr/0002-hand-written-sql.md']);
 });
 
+test('long-claude-md: a root CLAUDE.md over 200 lines is context bloat (PB002)', () => {
+  const r = result('long-claude-md');
+  const pb002 = byId(r, 'PB002');
+  assert.deepEqual(pb002.map((f) => [f.file, f.severity]), [['CLAUDE.md', 'medium']]);
+  assert.match(pb002[0].message, /CLAUDE\.md has 236 lines/);
+  assert.match(pb002[0].evidence, /loaded at session start/);
+});
+
+test('PB002 also fires for a lazy nested CLAUDE.md under 200 lines but over 30,000 chars (sessions start at the root)', () => {
+  const nested = `# Web\n\n${`- ${'Keep every web component small, typed and covered by a test. '.repeat(4)}\n`.repeat(150)}`;
+  assert.ok(nested.length > 30000 && nested.length < 40000);
+  const r = run(makeRepo({ 'CLAUDE.md': '# X\n', 'web/CLAUDE.md': nested, 'web/a.ts': 'x\n' }), { startDirs: [''] });
+  const pb002 = byId(r, 'PB002');
+  assert.deepEqual(pb002.map((f) => f.file), ['web/CLAUDE.md']);
+  assert.match(pb002[0].message, /the first time the agent touches its area/);
+});
+
+test('adr-inconsistent: a missing status, a dangling "superseded by" and an unknown status (PB013)', () => {
+  const r = result('adr-inconsistent');
+  const pb013 = byId(r, 'PB013').map((f) => [f.file, f.message]);
+  assert.equal(pb013.length, 3);
+  assert.match(pb013.find(([file]) => file.endsWith('0002-retry-policy.md'))[1], /has no status/);
+  assert.match(pb013.find(([file]) => file.endsWith('0003-job-ids.md'))[1], /superseded by 0009, but no record has that number/);
+  assert.match(pb013.find(([file]) => file.endsWith('0004-dead-letters.md'))[1], /not one of proposed, accepted/);
+  assert.equal(byId(r, 'PB012').length, 0, 'the README lists the records');
+});
+
+test('PB021: an untouched /init CLAUDE.md with one commit and 20 later commits is a fossil; with 19 it is not', () => {
+  const header = '# CLAUDE.md\n\nThis file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.\n\n## Commands\n\n- npm test\n';
+  const fossil = (later) => {
+    const root = tempDir('agent-setup-fossil-');
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', '-c', 'commit.gpgsign=false', ...args], { cwd: root, stdio: 'ignore' });
+    git('init', '-q');
+    writeFileSync(join(root, 'CLAUDE.md'), header);
+    git('add', 'CLAUDE.md');
+    git('commit', '-q', '-m', 'init');
+    for (let i = 1; i <= later; i++) {
+      writeFileSync(join(root, 'work.txt'), `change ${i}\n`);
+      git('add', 'work.txt');
+      git('commit', '-q', '-m', `work ${i}`);
+    }
+    return run(root);
+  };
+  const pb021 = byId(fossil(20), 'PB021');
+  assert.deepEqual(pb021.map((f) => [f.file, f.line, f.severity]), [['CLAUDE.md', 3, 'low']]);
+  assert.match(pb021[0].message, /20 commits came after it/);
+  assert.deepEqual(byId(fossil(19), 'PB021'), []);
+});
+
 test('adr-embedded: sections inside a large document are not checked for alternatives or a decisions view', () => {
   const r = result('adr-embedded');
   assert.ok(r.adr.records.length >= 10);
