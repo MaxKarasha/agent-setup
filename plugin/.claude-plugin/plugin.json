@@ -5,6 +5,8 @@
   "author": { "name": "Maksym Karasha" },
   "homepage": "https://github.com/MaxKarasha/agent-setup",
   "repository": "https://github.com/MaxKarasha/agent-setup",
+  "supportUrl": "https://github.com/MaxKarasha/agent-setup/issues",
+  "documentationUrl": "https://github.com/MaxKarasha/agent-setup#readme",
   "license": "MIT",
   "keywords": ["claude-code", "agent-setup", "repo-setup", "context-engineering", "claude-md", "adr", "code-review"]
 }
