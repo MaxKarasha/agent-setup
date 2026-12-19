@@ -269,8 +269,10 @@ instruction volume, number of contributors (git). Class thresholds (builder may 
 |---|---|---|---|
 | S | < 300 files, one deployable | root `CLAUDE.md`, registry, hooks, review step | ≤ 2k |
 | M | < 3k files or 2–3 areas | + L1 per area, path rules, ADRs | ≤ 3.5k |
-| L | < 30k files or many workspaces | + L2 for complex modules, project skills | ≤ 5k |
-| XL | monorepo of many deployables or a hub of repos | + registry of projects (loaded on demand), SessionStart digest hook | ≤ 6k |
+| L | 3,000+ files or 4+ workspaces | + L2 for complex modules, project skills | ≤ 5k |
+| XL | 15+ workspaces, or `registries` declared (a hub of repos) | + registry of projects (loaded on demand), SessionStart digest hook | ≤ 6k |
+
+L and XL thresholds corrected to match the code (`src/profile.mjs`), 2026-12-19.
 
 Budgets count the repo's instructions at start (CLAUDE.md chain, unscoped rules, project skill descriptions, hook
 output), not the system prompt or personal config. Separately: no lazy file over 30k chars (margin under the 40k

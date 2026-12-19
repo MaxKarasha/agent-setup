@@ -64,9 +64,9 @@ PB009: replace the mixed-concern glob with a work-type routed row, or narrow it 
 
 A `PostToolUse` entry with matcher `Edit|Write|MultiEdit` whose command reads the hook's JSON on stdin, takes
 `tool_input.file_path`, and runs the repository's own formatter or linter on that file. When clean it prints nothing
-and exits 0. On errors it prints only the errors to stderr and exits 2: only exit 2 feeds stderr back to Claude;
-another non-zero exit shows it to the user alone, and the agent never sees the problem. Use the command the
-repository already runs in CI or `package.json`; ask before adding a dependency such as `jq`.
+and exits 0. On errors it prints only the errors to stderr and exits 2: only exit 2 sends stderr to Claude; any
+other non-zero exit is a non-blocking error in the Claude Code docs' terms. Use the command the repository already
+runs in CI or `package.json`; ask before adding a dependency such as `jq`.
 
 ## CI check
 
