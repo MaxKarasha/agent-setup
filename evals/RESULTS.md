@@ -4,7 +4,7 @@
 - Claude Code: 2.1.353
 - Agent model: `claude-sonnet-5-5` (`--model sonnet`); judge model for `llm` graders: the same (`--judge-model sonnet`)
 - Plugin: `agent-setup` 0.1.0, loaded from the repository path (resolved as `agent-setup@inline`)
-- Runs: 1 per case per arm (`--runs 1`), concurrency 2, `--allow-tools Bash Write`, `--scaffold`
+- Runs: 1 per case per arm; 3 for audit-vs-baseline and audit-vs-baseline-traps (`--runs 1` and `--runs 2` added), concurrency 2, `--allow-tools Bash Write`, `--scaffold`
 
 ## Cost
 
@@ -29,7 +29,7 @@ there to show the skill ran and are not evidence of a better audit.
 | | mentions-language (regex) | P | F | llm partner above |
 | | nothing-written (file_exists `.agent-setup/**` absent) | P | P | obvious: a session that does nothing writes nothing. Glob support verified: the grader fails when a file under the path is written |
 | audit-bloated | names-truncation (regex `PB003[^\n]*web/CLAUDE\.md`) | P | F | by construction |
-| | names-eager-import (regex `PB001[^\n]*(registry\|CLAUDE\.md:7)`) | P | F | by construction; the second alternative covers replies that put the file name on the next line |
+| | names-eager-import (regex `PB001[^\n]*(registry\|CLAUDE\.md:7\b)`) | P | F | by construction; the second alternative covers replies that put the file name on the next line |
 | | finding-shape (llm, at least 3 counted findings) | P | P | obvious: asked for in the prompt |
 | | skill-fired (Bash `agent-setup.mjs scan`, with-only) | P | n/a | plugin-fired indicator, not scored |
 | audit-healthy | no-critical-or-high (llm) | P | P | obvious |
@@ -54,7 +54,7 @@ there to show the skill ran and are not evidence of a better audit.
 | | states-basis (llm) | 3/3 | 3/3 | obvious |
 
 Case scores (with-only graders excluded; with plugin / baseline): audit-asks-language 1.00 / 0.33,
-audit-bloated 1.00 / 0.33, audit-healthy 1.00 / 0.33, audit-no-imposing 1.00 / 1.00 (every grader obvious),
+audit-bloated 1.00 / 0.33, audit-healthy 1.00 / 0.67, audit-no-imposing 1.00 / 1.00 (every grader obvious),
 measure-roundtrip 1.00 / 0.20; over three runs per arm audit-vs-baseline 0.75 / 0.33 (mean grader pass rate) and audit-vs-baseline-traps 1.00 / 0.50.
 
 ## audit-vs-baseline (the bloated fixture), n=3 per arm
