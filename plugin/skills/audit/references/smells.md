@@ -5,7 +5,7 @@
 Every finding carries a stable id. `PB0xx` findings come from the scanner (`agent-setup scan`) and are reproducible
 without a model; `PB1xx` findings are judged by the model from the scanner's `candidates` and the files they cite.
 Severity is the default; some deterministic checks lower or raise it, as the signal says. Each deterministic check
-cites the platform behaviour or measurement it relies on in [docs/semantics.md](../../../docs/semantics.md).
+cites the platform behaviour or measurement it relies on in [docs/semantics.md](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md).
 Effort is the estimated cost to apply the usual fix: S under an hour, M a few hours to a day, L more than a day.
 
 | ID | Smell | Severity | Effort | Source | Summary |
@@ -60,7 +60,7 @@ An `@import` in a startup file pulls a data file, a large document or history in
 - **Signal:** A startup file imports a non-prose file (YAML, JSON, CSV …), an archive or ADR record, or a file of 1,000 or more estimated tokens. High from 1,000 tokens, medium below. A `CLAUDE.md` (or `.claude/CLAUDE.md`) that imports the `AGENTS.md` next to it is the documented bridge to a shared instruction file and is not reported; what that `AGENTS.md` imports is.
 - **Fix:** Replace the `@import` with a routing row that says when to read the file; keep `@import` for text the start file would hold anyway.
 - **When not to act:** The imported file is short prose that every session needs (commands, guardrails): importing it only splits the start file.
-- **Why it matters:** [docs/semantics.md#pb001-eager-import](../../../docs/semantics.md#pb001-eager-import)
+- **Why it matters:** [docs/semantics.md#pb001-eager-import](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb001-eager-import)
 
 ## PB002 context-bloat
 
@@ -71,7 +71,7 @@ An instruction file is longer than the documented target: a start file over 200 
 - **Signal:** A startup file (`CLAUDE.md`, rule without `paths`, import) has more than `claudeMdLineWarn` lines (200), or a lazy file has more than `lazyCharWarn` characters (30,000) and is not cut.
 - **Fix:** Move task-only sections behind routing rows, path rules or nested `CLAUDE.md` files; delete what the code already says.
 - **When not to act:** The extra lines are a table or list that every session needs and that cannot be found from the code.
-- **Why it matters:** [docs/semantics.md#pb002-context-bloat](../../../docs/semantics.md#pb002-context-bloat)
+- **Why it matters:** [docs/semantics.md#pb002-context-bloat](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb002-context-bloat)
 
 ## PB003 truncation-loss
 
@@ -82,7 +82,7 @@ A lazily loaded file is longer than the size cap, so the model receives only its
 - **Signal:** A nested `CLAUDE.md`, its imports or a path rule exceeds the truncation limit. High at the configured window's limit, critical when a safety rule sits past the cut, medium when only 200K-window models cut it.
 - **Fix:** Split the file below the cap (nested area files or topic documents behind routing rows); move safety rules to the top or into the root `CLAUDE.md`.
 - **When not to act:** Nobody on the team uses a model with the smaller window (medium findings only), and the lost tail holds nothing anyone needs.
-- **Why it matters:** [docs/semantics.md#pb003-truncation-loss](../../../docs/semantics.md#pb003-truncation-loss)
+- **Why it matters:** [docs/semantics.md#pb003-truncation-loss](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb003-truncation-loss)
 
 ## PB004 late-safety-rule
 
@@ -93,7 +93,7 @@ A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of 
 - **Signal:** A lazily loaded file over 200 lines whose injected text (frontmatter and HTML comments stripped) is between half of the configured truncation limit and the limit itself (75,000 to 150,000 chars by default; a file over it is PB003) has a safety keyword after 70% of its lines. Startup files are not checked: they were delivered whole up to 45,000 chars (larger not tested).
 - **Fix:** Keep guardrails out of the tail: split the file, or move them to the root `CLAUDE.md`.
 - **When not to act:** The keyword is part of an example or a quoted message, not a rule.
-- **Why it matters:** [docs/semantics.md#pb004-late-safety-rule](../../../docs/semantics.md#pb004-late-safety-rule)
+- **Why it matters:** [docs/semantics.md#pb004-late-safety-rule](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb004-late-safety-rule)
 
 ## PB005 over-broad-trigger
 
@@ -104,7 +104,7 @@ A pointer tells the agent to read a large document before any edit or task, so i
 - **Signal:** A line with an over-broad phrase ("before editing any file", "always read", "перед будь-якою правкою") points to a file over 10,000 characters.
 - **Fix:** Route by section and kind of work: "Changing SCSS → `docs/style.md` §6", not "read X before editing any file".
 - **When not to act:** The target is short, or truly every change needs all of it.
-- **Why it matters:** [docs/semantics.md#pb005-over-broad-trigger](../../../docs/semantics.md#pb005-over-broad-trigger)
+- **Why it matters:** [docs/semantics.md#pb005-over-broad-trigger](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb005-over-broad-trigger)
 
 ## PB006 over-loading
 
@@ -115,7 +115,7 @@ A path rule matches far more files than its content concerns, so it loads on mos
 - **Signal:** A path rule matches more than 30 tracked files and either has a mixed-concern glob or matches at least half of the files under its directory.
 - **Fix:** Narrow the glob to the files the rule is about, or turn the rule into a routing row triggered by the kind of work.
 - **When not to act:** The rule genuinely applies to every matching file (for example a directory-wide convention).
-- **Why it matters:** [docs/semantics.md#pb006-over-loading](../../../docs/semantics.md#pb006-over-loading)
+- **Why it matters:** [docs/semantics.md#pb006-over-loading](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb006-over-loading)
 
 ## PB007 broken-pointer
 
@@ -126,7 +126,7 @@ An instruction file points to a file that does not exist in the repository.
 - **Signal:** A markdown link, backticked path or `@import` in an instruction file resolves to nothing under the repository root. Targets inside paths excluded with `ignore` in `.agent-setup.json` are not reported. Prose that only looks like a pointer is not reported either. A word rule acts only on the words right next to the target, in the same clause (a line that says "old" or "optional" about something else still points at the file): "e.g." or "such as" before it, "generated" before or after it, "the old" before it or "are gone" after it, "(if it exists)" or "(optional)" right after it, "create" before it, "in owner/repo" after it. Other rules: a path that exists below another directory, a dependency directory, a build or output directory that is a known one at the root or is gitignored, a bare extension, a module specifier or user-created dot directory, a code symbol (`file.rs::fn()`), a path with an environment variable or `~`, a machine-local file (`*.local.*`), a placeholder name (`useX`, `XX`, `my-feature`; case-sensitive, so `ux`, `linux` and `index` are real), an abbreviated path (`a/.../b.java`), a template date or bracket (`YYYY-MM-DD`, `use[Name].ts`), a dot directory the repository does not have (not `.claude`, `.github`, `.agents`, `.codex`, `.gemini`, `.cursor` and the like), a `../` path that leaves the repository, a pointer written in a vendored or built file, and a bare file name in backticks with no cue to read it ("see", "see also", "read", "X is in", a label before a colon).
 - **Fix:** Fix the path or delete the line.
 - **When not to act:** The target is generated by a build step and the line says so.
-- **Why it matters:** [docs/semantics.md#pb007-broken-pointer](../../../docs/semantics.md#pb007-broken-pointer)
+- **Why it matters:** [docs/semantics.md#pb007-broken-pointer](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb007-broken-pointer)
 
 ## PB008 unshared-pointer
 
@@ -137,7 +137,7 @@ An instruction file points to a file that exists only on this machine (untracked
 - **Signal:** A pointer resolves to an existing file that git does not track. Targets under build output directories and Claude Code's personal files (`CLAUDE.local.md`, `.claude/settings.local.json`) and targets inside paths excluded with `ignore` in `.agent-setup.json` are not reported; a gitignored target is low confidence.
 - **Fix:** Commit the target, or move the pointer to `CLAUDE.local.md`.
 - **When not to act:** The pointer sits in a personal file (`CLAUDE.local.md`) or the target is created by a documented setup step.
-- **Why it matters:** [docs/semantics.md#pb008-unshared-pointer](../../../docs/semantics.md#pb008-unshared-pointer)
+- **Why it matters:** [docs/semantics.md#pb008-unshared-pointer](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb008-unshared-pointer)
 
 ## PB009 mixed-concern-glob
 
@@ -148,7 +148,7 @@ A path rule is keyed to a file type that mixes concerns (`*.vue`, `*.tsx`, `*.cs
 - **Signal:** A `paths:` glob ends in `*.<ext>` where the extension holds markup and logic together.
 - **Fix:** Trigger the rule by kind of work (a routing row or skill) or narrow the glob to single-concern files (`*.scss`, `*.stories.*`, a directory).
 - **When not to act:** The rule is about every aspect of those files (file naming, headers).
-- **Why it matters:** [docs/semantics.md#pb009-mixed-concern-glob](../../../docs/semantics.md#pb009-mixed-concern-glob)
+- **Why it matters:** [docs/semantics.md#pb009-mixed-concern-glob](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb009-mixed-concern-glob)
 
 ## PB010 broken-rule-frontmatter
 
@@ -159,7 +159,7 @@ A `.claude/rules` file has frontmatter that does not parse, so its `paths` are i
 - **Signal:** The frontmatter of a rule file fails to parse.
 - **Fix:** Fix the YAML (close the list, quote the globs).
 - **When not to act:** Never: a rule that was meant to be always-on should drop the frontmatter instead.
-- **Why it matters:** [docs/semantics.md#pb010-broken-rule-frontmatter](../../../docs/semantics.md#pb010-broken-rule-frontmatter)
+- **Why it matters:** [docs/semantics.md#pb010-broken-rule-frontmatter](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb010-broken-rule-frontmatter)
 
 ## PB011 history-in-context
 
@@ -170,7 +170,7 @@ Decision history (ADR records, superseded decisions) loads at startup or behind 
 - **Signal:** A startup file holds three or more ADR headings or is an ADR record; or an over-broad pointer leads to an ADR record or a document of embedded ADRs. High from 1,000 tokens, medium below.
 - **Fix:** Keep a current-decisions view (one line per decision in force) in the start path and leave the records where the agent reads them on demand.
 - **When not to act:** The file is a one-line-per-decision index, not the records.
-- **Why it matters:** [docs/semantics.md#pb011-history-in-context](../../../docs/semantics.md#pb011-history-in-context)
+- **Why it matters:** [docs/semantics.md#pb011-history-in-context](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb011-history-in-context)
 
 ## PB012 no-decisions-view
 
@@ -181,7 +181,7 @@ The repository keeps three or more decision records but no file lists the decisi
 - **Signal:** Three or more ADR files and no index that mentions at least half of them.
 - **Fix:** Generate an index (README in the ADR folder or a rules index) with one line per decision and its status.
 - **When not to act:** Decisions are embedded in one document that already reads as the list.
-- **Why it matters:** [docs/semantics.md#pb012-no-decisions-view](../../../docs/semantics.md#pb012-no-decisions-view)
+- **Why it matters:** [docs/semantics.md#pb012-no-decisions-view](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb012-no-decisions-view)
 
 ## PB013 adr-status-inconsistent
 
@@ -192,7 +192,7 @@ Decision records disagree on status: some have none, some use a word no tool und
 - **Signal:** A record without a status among records with one, an unrecognised status, or "superseded by N" where N is not a record.
 - **Fix:** Give every record a status from one vocabulary (proposed, accepted, rejected, deprecated, superseded by N).
 - **When not to act:** The repository uses its own status words consistently and documents them.
-- **Why it matters:** [docs/semantics.md#pb013-adr-status-inconsistent](../../../docs/semantics.md#pb013-adr-status-inconsistent)
+- **Why it matters:** [docs/semantics.md#pb013-adr-status-inconsistent](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb013-adr-status-inconsistent)
 
 ## PB014 stale-cache
 
@@ -203,7 +203,7 @@ An instruction file states a framework version the repository no longer uses, an
 - **Signal:** An explicit "<Framework> <major>" claim in prose disagrees with the major installed or declared for that directory.
 - **Fix:** Update or delete the claim; prefer pointing at the manifest over restating versions.
 - **When not to act:** The line describes a deliberate migration target and says so.
-- **Why it matters:** [docs/semantics.md#pb014-stale-cache](../../../docs/semantics.md#pb014-stale-cache)
+- **Why it matters:** [docs/semantics.md#pb014-stale-cache](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb014-stale-cache)
 
 ## PB015 secret-in-agent-config
 
@@ -214,7 +214,7 @@ A credential sits in an agent configuration or instruction file.
 - **Signal:** A known token pattern (GitHub, GitLab, npm, Google, Stripe, Slack, AWS, Figma, `sk-`, JWT, Bearer, private key) in settings, `.mcp.json` or an instruction file.
 - **Fix:** Rotate the credential, remove it from the file and read it from the environment.
 - **When not to act:** Never, a revoked token included: the scanner cannot tell it from a live one.
-- **Why it matters:** [docs/semantics.md#pb015-secret-in-agent-config](../../../docs/semantics.md#pb015-secret-in-agent-config)
+- **Why it matters:** [docs/semantics.md#pb015-secret-in-agent-config](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb015-secret-in-agent-config)
 
 ## PB016 personal-permission-sprawl
 
@@ -225,7 +225,7 @@ Permissions live only in one person's local settings, so every teammate approves
 - **Signal:** More than 20 local allow rules (a project threshold) while the shared settings have no allow or deny rules.
 - **Fix:** Move common allow rules and every deny rule to the shared `.claude/settings.json`.
 - **When not to act:** A one-person repository.
-- **Why it matters:** [docs/semantics.md#pb016-personal-permission-sprawl](../../../docs/semantics.md#pb016-personal-permission-sprawl)
+- **Why it matters:** [docs/semantics.md#pb016-personal-permission-sprawl](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb016-personal-permission-sprawl)
 
 ## PB017 skill-listing-bloat
 
@@ -236,7 +236,7 @@ A model-invocable skill has a long description, and every description is in cont
 - **Signal:** A model-invocable skill whose description plus `when_to_use` exceeds `skillDescWarn` characters (400, a project heuristic; the docs cut the listing entry at 1,536).
 - **Fix:** Shorten the description to what and when (under 400 characters), or set `disable-model-invocation: true` for skills users call by name.
 - **When not to act:** The skill is invoked often enough that a precise description pays for itself.
-- **Why it matters:** [docs/semantics.md#pb017-skill-listing-bloat](../../../docs/semantics.md#pb017-skill-listing-bloat)
+- **Why it matters:** [docs/semantics.md#pb017-skill-listing-bloat](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb017-skill-listing-bloat)
 
 ## PB018 budget-exceeded
 
@@ -247,7 +247,7 @@ What every session loads before the first prompt exceeds the budget for the repo
 - **Signal:** Estimated tokens of committed startup files exceed the class budget (S 2,000, M 3,500, L 5,000, XL 6,000). High beyond 20% over the budget, medium within that margin, an assumed estimate error that is not measured. `check` warns on it by default.
 - **Fix:** Move task-only material out of the start path (see PB001, PB002, PB005, PB011 findings for the largest pieces).
 - **When not to act:** The team pinned a larger budget in `.agent-setup.json` after measuring.
-- **Why it matters:** [docs/semantics.md#pb018-budget-exceeded](../../../docs/semantics.md#pb018-budget-exceeded)
+- **Why it matters:** [docs/semantics.md#pb018-budget-exceeded](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb018-budget-exceeded)
 
 ## PB019 registry-inconsistent
 
@@ -258,7 +258,7 @@ The rule registry references checks or decisions that do not exist or are no lon
 - **Signal:** A registry row with a duplicate id, a missing or inactive source ADR, or a check name found nowhere (scripts, CI, hooks, files).
 - **Fix:** Fix the row: name an existing check, cite an accepted decision, give each rule a unique id.
 - **When not to act:** The check lives outside the repository and the row says where.
-- **Why it matters:** [docs/semantics.md#pb019-registry-inconsistent](../../../docs/semantics.md#pb019-registry-inconsistent)
+- **Why it matters:** [docs/semantics.md#pb019-registry-inconsistent](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb019-registry-inconsistent)
 
 ## PB020 hook-output-heavy
 
@@ -269,7 +269,7 @@ A SessionStart or UserPromptSubmit hook puts a lot of text into context, or `cat
 - **Signal:** A hook run (with consent) printed more than `hookOutputWarn` characters (2,000), or a hook `cat`s a file without `head`, `tail` or `cut -c`.
 - **Fix:** Print a summary or bound the output (`head -n 40`); move the rest to a file the agent reads on demand.
 - **When not to act:** The output is the one thing every session needs and stays small by design.
-- **Why it matters:** [docs/semantics.md#pb020-hook-output-heavy](../../../docs/semantics.md#pb020-hook-output-heavy)
+- **Why it matters:** [docs/semantics.md#pb020-hook-output-heavy](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb020-hook-output-heavy)
 
 ## PB021 init-fossil
 
@@ -280,7 +280,7 @@ The root `CLAUDE.md` is the file `/init` generated and has not been edited since
 - **Signal:** The root `CLAUDE.md` contains the `/init` header sentence, git history shows one commit for it, and 20 or more commits came after.
 - **Fix:** Review it against the current code: keep pitfalls and commands, drop what the code says.
 - **When not to act:** The generated file was reviewed and is still accurate.
-- **Why it matters:** [docs/semantics.md#pb021-init-fossil](../../../docs/semantics.md#pb021-init-fossil)
+- **Why it matters:** [docs/semantics.md#pb021-init-fossil](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb021-init-fossil)
 
 ## PB022 no-edit-time-checks
 
@@ -291,7 +291,7 @@ The repository has a linter or formatter but no hook runs it when the agent edit
 - **Signal:** Instruction files and a lint/format tool configuration exist, and a start directory's own shared settings have no PreToolUse or PostToolUse hook (the shared `.claude/settings.json` is read from the start directory: settings docs, and measured for an `InstructionsLoaded` hook). One finding lists every such start directory.
 - **Fix:** Add a PostToolUse hook on Edit|Write that runs the formatter or linter on the changed file.
 - **When not to act:** CI or a pre-commit hook already gives the agent the same feedback within the session.
-- **Why it matters:** [docs/semantics.md#pb022-no-edit-time-checks](../../../docs/semantics.md#pb022-no-edit-time-checks)
+- **Why it matters:** [docs/semantics.md#pb022-no-edit-time-checks](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb022-no-edit-time-checks)
 
 ## PB023 archive-cited-as-current
 
@@ -302,7 +302,7 @@ A current instruction points at an archived hand-off, plan or superseded decisio
 - **Signal:** A pointer leads into `archive/`, `handoffs/`, `old/`, `deprecated/` (medium confidence), to a dated file (low confidence), or to a superseded or rejected ADR, and the line does not call it history.
 - **Fix:** Point at the current source, or mark the line as history.
 - **When not to act:** The line explicitly cites the file as history ("superseded", "for background").
-- **Why it matters:** [docs/semantics.md#pb023-archive-cited-as-current](../../../docs/semantics.md#pb023-archive-cited-as-current)
+- **Why it matters:** [docs/semantics.md#pb023-archive-cited-as-current](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb023-archive-cited-as-current)
 
 ## PB024 placeholder-in-always-on
 
@@ -313,7 +313,7 @@ An always-on file holds an unfilled placeholder (`TODO`, `TBD`, `<fill …>`), w
 - **Signal:** A placeholder that is the whole line, labels it (`TBD: …`), or ends it after a colon (`Deploy: TODO`), in a startup file.
 - **Fix:** Fill it in or delete the line.
 - **When not to act:** The word is part of a rule about placeholders.
-- **Why it matters:** [docs/semantics.md#pb024-placeholder-in-always-on](../../../docs/semantics.md#pb024-placeholder-in-always-on)
+- **Why it matters:** [docs/semantics.md#pb024-placeholder-in-always-on](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb024-placeholder-in-always-on)
 
 ## PB025 adr-without-rejected-alternatives
 
@@ -324,7 +324,7 @@ A decision record does not say which options were rejected and why, so nothing i
 - **Signal:** An ADR file without an alternatives heading or bold label. Sections embedded in a larger document are not checked.
 - **Fix:** Add an "Alternatives considered" or "Rejected alternatives" section with one reason per option.
 - **When not to act:** The decision had no real alternative and the record says so.
-- **Why it matters:** [docs/semantics.md#pb025-adr-without-rejected-alternatives](../../../docs/semantics.md#pb025-adr-without-rejected-alternatives)
+- **Why it matters:** [docs/semantics.md#pb025-adr-without-rejected-alternatives](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb025-adr-without-rejected-alternatives)
 
 ## PB026 settings-gotcha
 
@@ -335,7 +335,7 @@ A settings file does not do what it looks like: a rule another rule shadows, a r
 - **Signal:** An allow rule covered by a deny or ask rule, a Write rule covered by an Edit rule, an unparsable settings file, or a tracked `.claude/settings.local.json`.
 - **Fix:** Remove the shadowed or redundant rule, fix the JSON, untrack `settings.local.json`.
 - **When not to act:** Never for unparsable files; for shadowed rules, when the overlap is intended and commented in the team docs.
-- **Why it matters:** [docs/semantics.md#pb026-settings-gotcha](../../../docs/semantics.md#pb026-settings-gotcha)
+- **Why it matters:** [docs/semantics.md#pb026-settings-gotcha](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb026-settings-gotcha)
 
 ## PB027 guardrail-lost-in-subdirectory
 
@@ -346,7 +346,7 @@ The shared root `.claude/settings.json` has deny rules or hooks, but a session s
 - **Signal:** The root shared `.claude/settings.json` has `permissions.deny` entries or hook events and a start directory below the root (its own `CLAUDE.md`, or a `startDirs` entry) has a shared `.claude/settings.json` that lacks some of them. One finding per start directory. Hook events that can block (`PreToolUse`, `UserPromptSubmit`, `Stop`, `PreCompact` and the others the hooks reference marks as blocking, plus `PermissionRequest`) and deny rules are guardrails: severity high. A finding that loses only other events (`PostToolUse`, `SessionStart`, `Notification` …) is severity low and says hooks, not guardrails. The root `settings.local.json` is not a source: it applied in the measurement. Deny rules are not counted when `facts.sharedDenyApplyBelowRoot` is true, hook events not when `facts.sharedSettingsApplyBelowRoot` is true. Measured on Claude Code 2.1.353 for an `InstructionsLoaded` hook and a `Read` deny rule; other rule types untested.
 - **Fix:** Repeat the guardrails in `<dir>/.claude/settings.json`; for bans that must hold everywhere use managed settings. These remedies are not measured.
 - **When not to act:** The subdirectory is never a session start, or the team runs sessions only from the repository root.
-- **Why it matters:** [docs/semantics.md#pb027-guardrail-lost-in-subdirectory](../../../docs/semantics.md#pb027-guardrail-lost-in-subdirectory)
+- **Why it matters:** [docs/semantics.md#pb027-guardrail-lost-in-subdirectory](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb027-guardrail-lost-in-subdirectory)
 
 ## PB028 ancestor-import-lost
 
@@ -357,7 +357,7 @@ A `CLAUDE.md` at the root or in an ancestor directory holds `@imports`, but a se
 - **Signal:** A `CLAUDE.md` or `.claude/CLAUDE.md` at the root or in an ancestor of a start directory has `@imports` of existing files, and a start directory exists below it. One finding per importing file and start directory. Silent when `facts.ancestorImportsLoad` is true. Severity high when the file is a bridge (it imports the `AGENTS.md` next to it and has at most about 200 characters of text of its own): below it none of the shared instructions arrive; medium otherwise. Measured on Claude Code 2.1.353, 5 runs; the bridge case once more with an `InstructionsLoaded` hook.
 - **Fix:** Put what the area needs in its own `CLAUDE.md`, or route to the document with a trigger row there.
 - **When not to act:** Nobody starts sessions in that subdirectory, the imported text is also in the area's own `CLAUDE.md`, or the user sets `instructionFiles` to `claude-md-and-agents-md` (the documentation says every `AGENTS.md` above the working directory then loads; not measured here).
-- **Why it matters:** [docs/semantics.md#pb028-ancestor-import-lost](../../../docs/semantics.md#pb028-ancestor-import-lost)
+- **Why it matters:** [docs/semantics.md#pb028-ancestor-import-lost](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb028-ancestor-import-lost)
 
 ## PB101 lint-leakage
 
@@ -368,7 +368,7 @@ Prose states a rule a linter or formatter could enforce.
 - **Signal:** A mechanical style rule (naming, formatting, import order) in an instruction file.
 - **Fix:** Enforce it with the tool and delete the prose, or keep one line that names the command.
 - **When not to act:** No tool in the stack can express the rule.
-- **Why it matters:** [docs/semantics.md#model-judged-smells](../../../docs/semantics.md#model-judged-smells)
+- **Why it matters:** [docs/semantics.md#model-judged-smells](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#model-judged-smells)
 
 ## PB102 skill-leakage
 
@@ -379,7 +379,7 @@ A step-by-step procedure sits in an always-on file instead of a skill.
 - **Signal:** A numbered procedure of several steps in a startup file.
 - **Fix:** Move the procedure into a user- or model-invocable skill and keep a one-line pointer.
 - **When not to act:** The procedure is two or three lines that every session uses.
-- **Why it matters:** [docs/semantics.md#model-judged-smells](../../../docs/semantics.md#model-judged-smells)
+- **Why it matters:** [docs/semantics.md#model-judged-smells](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#model-judged-smells)
 
 ## PB103 conflicting-instructions
 
@@ -390,7 +390,7 @@ Two loaded instructions contradict each other; the model may follow either.
 - **Signal:** Two rules in files that load together give opposite directions.
 - **Fix:** Keep one, delete the other, or scope each to where it applies.
 - **When not to act:** The rules apply to different paths and the files say so.
-- **Why it matters:** [docs/semantics.md#model-judged-smells](../../../docs/semantics.md#model-judged-smells)
+- **Why it matters:** [docs/semantics.md#model-judged-smells](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#model-judged-smells)
 
 ## PB104 no-op-instruction
 
@@ -401,7 +401,7 @@ An instruction the model follows anyway ("write clean code") costs context and c
 - **Signal:** A generic quality statement with no project-specific content.
 - **Fix:** Delete it.
 - **When not to act:** The line carries a project-specific twist.
-- **Why it matters:** [docs/semantics.md#model-judged-smells](../../../docs/semantics.md#model-judged-smells)
+- **Why it matters:** [docs/semantics.md#model-judged-smells](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#model-judged-smells)
 
 ## PB105 rule-without-reason
 
@@ -412,7 +412,7 @@ A hard rule gives no reason, so the agent cannot judge edge cases.
 - **Signal:** A "never/always" rule without a because, a link or an ADR id.
 - **Fix:** Add the reason in one clause or a pointer to the decision.
 - **When not to act:** The reason is obvious from the rule itself.
-- **Why it matters:** [docs/semantics.md#model-judged-smells](../../../docs/semantics.md#model-judged-smells)
+- **Why it matters:** [docs/semantics.md#model-judged-smells](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#model-judged-smells)
 
 ## PB106 task-only-material-always-on
 
@@ -423,7 +423,7 @@ A section that only some tasks need loads in every session.
 - **Signal:** A large section of a startup file about one area or one kind of work.
 - **Fix:** Move it to a topic document behind a routing row, a path rule or a nested `CLAUDE.md`.
 - **When not to act:** Most sessions touch that area.
-- **Why it matters:** [docs/semantics.md#model-judged-smells](../../../docs/semantics.md#model-judged-smells)
+- **Why it matters:** [docs/semantics.md#model-judged-smells](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#model-judged-smells)
 
 ## PB107 duplication
 
@@ -434,7 +434,7 @@ The same instruction appears in several loaded files.
 - **Signal:** Near-identical rules in files that load together.
 - **Fix:** Keep it in one place and point to it.
 - **When not to act:** The copies load in different sessions and never together.
-- **Why it matters:** [docs/semantics.md#model-judged-smells](../../../docs/semantics.md#model-judged-smells)
+- **Why it matters:** [docs/semantics.md#model-judged-smells](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#model-judged-smells)
 
 ## PB108 blind-reference
 
@@ -445,7 +445,7 @@ A pointer names a file but not when to read it, so nothing in the pointer tells 
 - **Signal:** A pointer line in a startup file without a trigger word or a "When to read" column.
 - **Fix:** Add the trigger: "When <kind of work> → <file> §section".
 - **When not to act:** The pointer is a citation inside a rule that already states its scope.
-- **Why it matters:** [docs/semantics.md#model-judged-smells](../../../docs/semantics.md#model-judged-smells)
+- **Why it matters:** [docs/semantics.md#model-judged-smells](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#model-judged-smells)
 
 ## PB109 legacy-pattern-unmarked
 
@@ -456,7 +456,7 @@ Code follows an old pattern that new code must not copy, and no instruction says
 - **Signal:** A deprecated pattern that is still common in the code.
 - **Fix:** Add one line: "<pattern> in <area> is legacy; new code uses <pattern>".
 - **When not to act:** The pattern is not deprecated.
-- **Why it matters:** [docs/semantics.md#model-judged-smells](../../../docs/semantics.md#model-judged-smells)
+- **Why it matters:** [docs/semantics.md#model-judged-smells](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#model-judged-smells)
 
 ## PB110 missing-review-step
 
@@ -467,7 +467,7 @@ Judgement rules exist but nothing applies them before commit or merge.
 - **Signal:** Judgement rules in instruction files and no review step documented.
 - **Fix:** Add a diff-scoped review step (skill or CI job) that checks the judgement rules.
 - **When not to act:** A human review step already checks those rules.
-- **Why it matters:** [docs/semantics.md#model-judged-smells](../../../docs/semantics.md#model-judged-smells)
+- **Why it matters:** [docs/semantics.md#model-judged-smells](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#model-judged-smells)
 
 ## PB111 dead-rule-config-overlap
 
@@ -478,7 +478,7 @@ A prose rule restates what a formatter or compiler setting already enforces.
 - **Signal:** A rule that matches a setting of prettier, editorconfig, tsconfig or a project file (scanner candidate).
 - **Fix:** Delete the prose rule; the tool already enforces it.
 - **When not to act:** The setting differs from the prose (then it is a conflict, not a duplicate).
-- **Why it matters:** [docs/semantics.md#model-judged-smells](../../../docs/semantics.md#model-judged-smells)
+- **Why it matters:** [docs/semantics.md#model-judged-smells](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#model-judged-smells)
 
 ## PB112 rule-violated-in-sessions
 
@@ -489,4 +489,4 @@ Session history shows the agent acting against a rule.
 - **Signal:** Session events that contradict a rule in the instruction files.
 - **Fix:** Classify the cause (absence, conflict, defiance) and fix accordingly: make the rule reachable, resolve the contradiction (another instruction, or a legacy marker against the dominant code pattern), or enforce it with a hook or permission.
 - **When not to act:** The rule was changed after those sessions.
-- **Why it matters:** [docs/semantics.md#model-judged-smells](../../../docs/semantics.md#model-judged-smells)
+- **Why it matters:** [docs/semantics.md#model-judged-smells](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#model-judged-smells)

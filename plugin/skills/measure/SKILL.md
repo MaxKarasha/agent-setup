@@ -7,7 +7,8 @@ disable-model-invocation: true
 Measure what sessions load in this repository. Loads are `measured`; token numbers stay `estimated`.
 
 Run the CLI as `npx --yes @maxkarasha/agent-setup@0.2.0 measure …`, the npm release this plugin was built with (the
-first run downloads it; it needs Node 20 or newer).
+first run downloads it; it needs Node 20 or newer). If `npx` cannot fetch it (offline, or a private registry in `.npmrc`), ask the user to install it once with
+`npm install -g @maxkarasha/agent-setup@0.2.0` and run `agent-setup` instead; stop if neither works.
 
 1. Before writing any prose into the repository, ask once which language to use, and write it in that language.
 2. `measure status` says whether logging is on; then `start` or `stop`, as the user asks.

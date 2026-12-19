@@ -14,8 +14,9 @@ not see from reading the file; advice that fits any repository is cut.
 
 Run every command from the repository root (`git rev-parse --show-toplevel`) as
 `npx --yes @maxkarasha/agent-setup@0.2.0 <command>`, written below as `agent-setup <command>`. That is the npm release
-this plugin was built with: the first run downloads it, and it needs Node 20 or newer. `agent-setup paths` prints
-where that copy keeps the files a step below copies into the repository.
+this plugin was built with: the first run downloads it, and it needs Node 20 or newer. If `npx` cannot fetch it (offline, or a private registry in `.npmrc`), ask the user to install it once with
+`npm install -g @maxkarasha/agent-setup@0.2.0` and run `agent-setup` instead; stop if neither works. `agent-setup paths` prints where that copy keeps the files a step below copies into the
+repository.
 
 Ground rules for every step:
 - Each number carries its label: `estimated`, `calibrated` or `measured`. Quote the scanner's numbers; compute only

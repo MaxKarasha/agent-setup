@@ -23,7 +23,7 @@ Each case directory holds `prompt.md` (the prompt and run limits), `case.yaml` (
 ## Run
 
 ```bash
-claude plugin eval <path-to-this-repository> --scaffold --trust-plugin --no-publish \
+claude plugin eval <path-to-this-repository>/plugin --scaffold --trust-plugin --no-publish \
   --model sonnet --judge-model sonnet --runs 1 --allow-tools Bash Write -j 2
 ```
 
@@ -31,6 +31,9 @@ claude plugin eval <path-to-this-repository> --scaffold --trust-plugin --no-publ
   fixture and runs `git init`.
 - `--allow-tools Bash Write` lets the skill run the CLI and write `.agent-setup/`. Eval runs put every shell command
   under the OS sandbox, so writes stay in the run's workspace.
+- From 0.2.0 the skills run the CLI as `npx --yes @maxkarasha/agent-setup@<version>`, so the sandbox needs network
+  access to the npm registry and that version must be published. The runs in RESULTS.md used the 0.1.0 plugin, which
+  ran its bundled `cli/agent-setup.mjs`; the graders match both forms.
 - The harness is non-deterministic and every run is a real model call. One run per arm is the default here; use
   `--runs 3` when you want a number you can compare over time. Expect about 3 USD for the whole suite at `--runs 1`.
 - Each case runs in its own temporary workspace; start the command from a neutral directory and pass the repository

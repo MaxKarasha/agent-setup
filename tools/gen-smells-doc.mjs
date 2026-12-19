@@ -8,7 +8,8 @@ import { CATALOG, EFFORTS } from '../src/catalog.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const SMELLS_DOC = 'plugin/skills/audit/references/smells.md';
-const SEMANTICS = '../../../docs/semantics.md';
+// Absolute: an installed plugin is plugin/ only, so a relative link to docs/ would point at nothing.
+const SEMANTICS = 'https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md';
 
 const cell = (s) => s.replace(/\|/g, '\\|');
 

@@ -44,5 +44,7 @@ syntax check after each edit of a `.mjs` file (`.claude/settings.json`); decisio
 - Finding IDs are stable: `PB0xx` for the scanner, `PB1xx` for findings the model judges.
 - The skills keep `disable-model-invocation: true`; the plugin ships no `agents/` directory, and its only binary file
   is `plugin/.claude-plugin/icon.png`, drawn by `tools/make-icon.mjs`.
-- To release, `node tools/bump-version.mjs <version>` sets the version in `package.json`, `package-lock.json` and both
-  plugin manifests and rebuilds the bundle.
+- To release, `node tools/bump-version.mjs <version>` sets the version in `package.json`, `package-lock.json`, both
+  plugin manifests and the npm pin in `plugin/` (`@maxkarasha/agent-setup@<version>`), and rebuilds the bundle. Publish
+  that version to npm before the plugin's commit reaches `main`: the marketplace and the Claude Directory serve `main`,
+  and its skills run the pinned npm release.
