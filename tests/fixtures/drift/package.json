@@ -1,0 +1,7 @@
+{
+  "name": "drift-fixture",
+  "private": true,
+  "dependencies": {
+    "nuxt": "^4.1.0"
+  }
+}

@@ -12,7 +12,7 @@ const FILE_EXT = /\.(?:md|mdx|txt|json|yaml|yml|mjs|js|ts|sh)$/i;
 const NOT_A_PATH = /[\s<>*?{}|"']/;
 
 /** Lines the model reads as prose: block HTML comments and fenced blocks removed, CRLF as LF, `line` 1-based on disk. */
-function proseLines(text) {
+export function proseLines(text) {
   const { text: kept, lineMap } = stripHtmlCommentsMapped(text.replace(/\r\n/g, '\n'));
   const out = [];
   let fence = null;
@@ -29,6 +29,18 @@ function proseLines(text) {
     out.push({ line: lineMap[i], text: line });
   });
   return out;
+}
+
+/**
+ * Prose lines of every instruction file in `texts` (a Map of path → text or path → {text, lineMap}), as
+ * `{path, line, text}` with `line` 1-based on disk. A `lineMap` is the one `lazyAreas` records for text it has
+ * already stripped of block HTML comments.
+ */
+export function* proseLinesOf(texts) {
+  for (const [path, entry] of texts ?? []) {
+    const { text, lineMap } = typeof entry === 'string' ? { text: entry, lineMap: null } : entry;
+    for (const l of proseLines(text)) yield { path, line: lineMap?.[l.line - 1] ?? l.line, text: l.text };
+  }
 }
 
 /** A path to look up, or null when `raw` is a URL, a bare anchor, or something that cannot be a repository path. */

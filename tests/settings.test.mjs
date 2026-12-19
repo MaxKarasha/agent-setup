@@ -261,9 +261,20 @@ test('runSessionStartHooks: a timeout kills the children of the shell too', { sk
   const marker = join(tempDir('agent-setup-pid-'), 'pid');
   const child = `require('fs').writeFileSync(process.argv[1], String(process.pid)); setTimeout(() => {}, 60000)`;
   const root = repoWithHooks([hookGroup(`node -e "${child}" "${marker}"; echo after`)]);
-  const [run] = runSessionStartHooks(root, '', { timeoutMs: 1500 });
+  // The run kills the child at the timeout, so the child must have started before it: 4 s leaves room on a busy
+  // machine. The marker is polled (up to 5 s) because the file may exist before its content does.
+  const [run] = runSessionStartHooks(root, '', { timeoutMs: 4000 });
   assert.equal(run.timedOut, true);
-  const pid = Number(readFileSync(marker, 'utf8'));
+  let pid = NaN;
+  for (let i = 0; i < 100 && !(pid > 0); i++) {
+    try {
+      pid = Number(readFileSync(marker, 'utf8') || NaN);
+    } catch {
+      // not written yet
+    }
+    if (!(pid > 0)) await new Promise((r) => setTimeout(r, 50));
+  }
+  assert.ok(pid > 0, 'the child never wrote its pid marker');
   let alive = true;
   for (let i = 0; i < 20 && alive; i++) {
     try {
