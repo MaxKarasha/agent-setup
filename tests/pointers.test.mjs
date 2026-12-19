@@ -65,6 +65,8 @@ test('extractPointers: fenced blocks and block HTML comments are skipped, lines 
   );
 });
 
+const withFiles = (...paths) => ({ git: true, tracked: new Set(paths), all: new Set(paths) });
+
 test('extractPointers: link forms and non-pointers', () => {
   const ps = extractPointers(
     [
@@ -78,6 +80,7 @@ test('extractPointers: link forms and non-pointers', () => {
       '@docs/imported.md', // 8
       'Also `@docs/imported2.md` and [g](docs/g%20h.md)', // 9
     ].join('\n'),
+    withFiles('src/app.ts', 'docs/a.md'),
   );
   assert.deepEqual(
     ps.map((p) => [p.line, p.target]),
@@ -92,6 +95,31 @@ test('extractPointers: link forms and non-pointers', () => {
       [7, 'docs/f.md'],
       [9, 'docs/g h.md'],
     ],
+  );
+});
+
+test('extractPointers: MIME types, and/or and system paths in backticks are not pointers', () => {
+  const text = 'Send `application/json` or `text/html`, `and/or` both; run `/usr/bin/env`.';
+  assert.deepEqual(extractPointers(text, withFiles('src/app.ts', 'docs/a.md')), []);
+  assert.deepEqual(extractPointers(text), []);
+});
+
+test('extractPointers: a token without extension is a pointer when it starts with ./, ../ or an existing top-level name', () => {
+  const text = 'See `src/utils/`, `./local`, `../up/dir`, `lib/gone/` and `src`.';
+  assert.deepEqual(
+    extractPointers(text, withFiles('src/app.ts')).map((p) => p.target),
+    ['src/utils/', './local', '../up/dir'],
+    '`lib/` does not exist at the top; a bare word with no slash is not a path',
+  );
+  assert.deepEqual(
+    extractPointers(text).map((p) => p.target),
+    ['./local', '../up/dir'],
+    'without a file list only explicit relative paths remain',
+  );
+  assert.deepEqual(
+    extractPointers('Read `docs/gone.md` and `src/gone.ts`', withFiles()).map((p) => p.target),
+    ['docs/gone.md', 'src/gone.ts'],
+    'a known extension is enough: a missing file is a real finding',
   );
 });
 

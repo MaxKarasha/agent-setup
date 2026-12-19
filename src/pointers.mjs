@@ -32,7 +32,7 @@ function proseLines(text) {
 }
 
 /** A path to look up, or null when `raw` is a URL, a bare anchor, or something that cannot be a repository path. */
-function cleanTarget(raw, { backticked }) {
+function cleanTarget(raw, { backticked, topLevel }) {
   let t = raw.trim().replace(/^<|>$/g, '');
   if (backticked) t = t.replace(/:\d+(?:[-:]\d+)*$/, '');
   t = t.replace(/[#?].*$/, '');
@@ -46,15 +46,22 @@ function cleanTarget(raw, { backticked }) {
     return t;
   }
   if (NOT_A_PATH.test(t) || t.startsWith('@')) return null;
-  return t.includes('/') || FILE_EXT.test(t) ? t : null;
+  // Backticks are also used for MIME types, `and/or` and system paths, so a token without a known extension
+  // counts only when it is explicitly relative or starts with a name that exists at the top of the repository.
+  if (FILE_EXT.test(t) || t.startsWith('./') || t.startsWith('../')) return t;
+  return t.includes('/') && topLevel.has(t.split('/')[0]) ? t : null;
 }
 
 /**
  * References to files, as written in prose: markdown links with a non-URL target (anchor and query stripped,
- * images ignored) and backticked tokens that contain `/` or end in a file extension. Fenced blocks, block HTML
+ * images ignored) and backticked tokens that end in a known file extension, start with `./` or `../`, or start
+ * with the name of a top-level file or directory that exists in the repository. Fenced blocks, block HTML
  * comments and plain `@import` lines are not pointers. `line` is 1-based in the file as stored.
+ * `files` is `listFiles(root)`: its `all` set (tracked + untracked-not-ignored) supplies the top-level names.
+ * Without it the third kind of token (`src/utils/`) is never a pointer; the other kinds do not depend on it.
  */
-export function extractPointers(text) {
+export function extractPointers(text, files) {
+  const topLevel = new Set([...(files?.all ?? [])].map((f) => f.split('/')[0]));
   const out = [];
   for (const { line, text: lineText } of proseLines(text)) {
     const codes = [...lineText.matchAll(CODE)].map((m) => [m.index, m.index + m[0].length, m[2]]);
@@ -64,13 +71,13 @@ export function extractPointers(text) {
     for (const m of lineText.matchAll(LINK)) {
       links.push([m.index, m.index + m[0].length]);
       if (inCode(m.index)) continue;
-      const t = m[1] === '!' ? null : cleanTarget(m[2], { backticked: false });
+      const t = m[1] === '!' ? null : cleanTarget(m[2], { backticked: false, topLevel });
       if (t !== null) targets.push(t);
     }
     // A code span inside a link's text, or around a link written as an example, is not a path of its own.
     for (const [s, e, body] of codes) {
       if (links.some(([ls, le]) => s < le && e > ls)) continue;
-      const t = cleanTarget(body, { backticked: true });
+      const t = cleanTarget(body, { backticked: true, topLevel });
       if (t !== null) targets.push(t);
     }
     for (const target of new Set(targets)) out.push({ line, target, lineText });
