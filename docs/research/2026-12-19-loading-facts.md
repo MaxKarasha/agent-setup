@@ -1,25 +1,26 @@
 # Measured loading facts (Claude Code 2.1.353, 2026-12-19)
 
-This note records what Claude Code actually loads into context, measured with headless sessions. The audit model in `agent-setup` depends on four boolean facts and on a few size limits. Every claim below is backed by an evidence line from a hook payload or from the session transcript.
+This note records what Claude Code actually loads into context, measured with headless sessions. The audit model in `agent-setup` depends on four boolean facts and on a few size limits. The four facts and the lazy-file size table are backed by evidence lines quoted below (hook payloads, transcript attachments, tool calls). Claims about runs other than the final one (run counts, earlier confounded runs) are marked *unquoted*: they come from earlier runs of the same script whose output was not kept.
 
 - **Version:** Claude Code `2.1.353`, model `claude-haiku-5-5` (alias `haiku`). Loading is decided by the client, not the model.
-- **Platform:** macOS, headless `claude -p`, permission mode left at the session default with `--allowedTools` set per session.
+- **Platform:** macOS, headless `claude -p --max-turns 3 --disallowedTools Bash`. Sessions `a`–`f` use `--allowedTools Read,Grep,Glob` and the default permission mode; sessions `g`–`l` (write/edit) also pass `--permission-mode acceptEdits` and `Write,Edit`. Bash is disabled so the model cannot read a file by itself and mask what it was given.
 - **Re-run:** `CLAUDE_BIN=claude MODEL=haiku tools/spike-loading.sh` (see [Reproducing](#reproducing)).
 - Every path below is shortened: the work dir is `<tmp>`, the home directory is `~`.
+- **Side effects of re-running:** about 15 real model sessions on your authenticated account (small API cost, mostly the 300,000-char fixture); each session is saved in your Claude Code history; your own user-level `CLAUDE.md` applies and shows up in the logs.
 
 ## The four facts
 
 | # | Question | Observed | Value |
 |---|----------|----------|-------|
 | a | `inheritDotClaudeFromAncestors`: does a session started in a subdirectory still get the ancestor repo's `CLAUDE.md`, `CLAUDE.local.md` and `.claude/rules/*.md`? | Yes. Started in `app/`, the root `CLAUDE.md`, `CLAUDE.local.md` and `.claude/rules/always.md` were all loaded at `session_start`. See the two caveats under the table. | `true` |
-| b | `grepTriggersPathRules`: does a Grep over `*.scss` load `.claude/rules/style.md` (`paths: ["**/*.scss"]`)? | No. 5 load events, all `session_start`/`include`. No `path_glob_match`, no `nested_traversal`. | `false` |
-| c | `globTriggersPathRules`: does a Glob over `**/*.scss` load that rule? | No. Same 5 events as (b). The same rule did load on `Read`, `Write` and `Edit` of an `.scss` file. | `false` |
-| d | `startupFilesTruncated`: is a 45,000-char startup file (`CLAUDE.local.md`) cut before it reaches the model? | No. The session-start `instructions` attachment held it in full (44,999 chars, the final newline trimmed) with the end marker, and the model quoted the end marker without calling any tool. | `false` |
+| b | `grepTriggersPathRules`: does a Grep over `*.scss` load `.claude/rules/style.md` (`paths: ["**/*.scss"]`)? | No. The Grep ran and matched `app/x.scss:1` (quoted below), yet the 5 load events are all `session_start`/`include`: no `path_glob_match`, no `nested_traversal`. | `false` |
+| c | `globTriggersPathRules`: does a Glob over `**/*.scss` load that rule? | No. The Glob ran and returned `app/x.scss` (quoted below), yet the same 5 events as (b). The same rule did load on `Read` and `Write` of an `.scss` file. | `false` |
+| d | `startupFilesTruncated`: is a startup file cut before it reaches the model? Measured at 45,000 chars (`CLAUDE.local.md`); larger startup files were not tested. | No. The session-start `instructions` attachment held it in full (44,999 chars, the final newline trimmed) with the end marker, and the model quoted the end marker without calling any tool. | `false` (measured at 45,000 chars) |
 
 Caveats on (a), both observed and reproducible:
 
 1. **Project settings are not inherited.** The `InstructionsLoaded` hook defined in the root `.claude/settings.json` fired for sessions started at the root and produced **0 events** for the session started in `app/`. The same session with the hook passed as `--settings <file>` produced all events. So project hooks are read from the starting directory only, while rules and memory files are read up the tree. (`-p` skips the workspace-trust dialog, so project settings applied at the root without any flag; the `--settings` flag was needed only for `app/`.)
-2. **Imports of an ancestor `CLAUDE.md` were not expanded.** Root `CLAUDE.md` contains `@imp/imported.md`. From the root, `imp/imported.md` loaded (`load_reason: include`). From `app/`, the root `CLAUDE.md` loaded but `imp/imported.md` did not, in 4 of 4 runs with evidence (the `instructions` attachment lists no `imp/imported.md`). The `@app-note.md` import inside `app/CLAUDE.md` did load from `app/`. Treat `@imports` of ancestor files as possibly not loaded when a session starts below the file.
+2. **Imports of an ancestor `CLAUDE.md` were not expanded.** Root `CLAUDE.md` contains `@imp/imported.md`. From the root, `imp/imported.md` loaded (`load_reason: include`). From `app/`, the root `CLAUDE.md` loaded but `imp/imported.md` did not, in every run with transcript evidence (5 runs; the `instructions` attachment quoted under (a) lists no `imp/imported.md`, and neither does the hook log). The `@app-note.md` import inside `app/CLAUDE.md` did load from `app/`. Treat `@imports` of ancestor files as possibly not loaded when a session starts below the file.
 
 Any unclear result keeps the conservative default (counts as loaded / not triggered). None of the four was unclear.
 
@@ -62,9 +63,20 @@ Grep session and Glob session each logged exactly these five events (order varie
 {"file_path":"<tmp>/repo/imp/imported.md","memory_type":"Project","load_reason":"include","parent_file_path":"<tmp>/repo/CLAUDE.md"}
 ```
 
-Both sessions found `app/x.scss` (so the tools ran and matched a `.scss` file), yet neither `.claude/rules/style.md` nor `app/CLAUDE.md` was loaded.
+The tools did run and matched a `.scss` file. `evidence.txt` records each tool call and the head of its result:
 
-For contrast, `Read app/x.scss` added these two lines to the same five:
+```
+# a-grep
+tool_use      Grep {"pattern":"color","glob":"*.scss","output_mode":"content","-n":true}
+tool_result   app/x.scss:1:.a { color: red; }
+# b-glob
+tool_use      Glob {"pattern":"**/*.scss"}
+tool_result   app/x.scss
+```
+
+Yet neither `.claude/rules/style.md` nor `app/CLAUDE.md` was loaded in either session.
+
+For contrast, `Read app/x.scss` (`tool_use      Read {"file_path":"<tmp>/repo/app/x.scss"}`) added these two lines to the same five:
 
 ```
 {"file_path":"<tmp>/repo/app/CLAUDE.md","memory_type":"Project","load_reason":"nested_traversal","trigger_file_path":"<tmp>/repo/app/x.scss"}
@@ -76,40 +88,73 @@ For contrast, `Read app/x.scss` added these two lines to the same five:
 - Fixture: exactly 45,000 chars; last line `END-MARKER-LOCAL-8d03be56 this is the last line of CLAUDE.local.md.`
 - Hook: `{"file_path":"<tmp>/repo/CLAUDE.local.md","memory_type":"Local","load_reason":"session_start"}`
 - Transcript: `instructions  Local     44999 chars  <tmp>/repo/CLAUDE.local.md  END-MARKER-PRESENT`
-- Model answer, with **zero tool calls** in the session (this held in 4 of 5 runs; in the fifth the model ran `tail -n 1` itself, so that run says nothing about what it was given): ``The last line of `CLAUDE.local.md` is: > END-MARKER-LOCAL-8d03be56 this is the last line of CLAUDE.local.md.`` The end marker was quoted, so the model received the end of the file.
+- Tool calls: `evidence.txt` of the `f-local` session contains no `tool_use` line (Bash is disabled, so the model could not run `tail`). An earlier run, made before Bash was disabled, had the model execute `tail -n 1 CLAUDE.local.md` itself (the call was allowed and returned the marker line), so that run said nothing about what the model was given; this is why Bash is now disabled (*unquoted*).
+- Model answer: ``The last line of `CLAUDE.local.md` is: > END-MARKER-LOCAL-8d03be56 this is the last line of CLAUDE.local.md.`` The end marker was quoted, so the model received the end of the file.
 
 ## Other loading behaviour observed
 
 | Assumption | Observed | Verdict |
 |------------|----------|---------|
-| Lazy subdirectory `CLAUDE.md` loads on Read/Write/Edit in that directory | `app/CLAUDE.md` loaded with `load_reason: nested_traversal` on Read, Write and Edit of a file in `app/`. `big/CLAUDE.md` loaded on Write (and on Read, see below). | Confirmed |
-| Path rules load on Read/Write/Edit of a matching file | `style.md` loaded with `path_glob_match` on Read, Write (new file `app/new.scss`) and Edit. The attachment body is shorter than the file (`differsFromDisk=true`: the frontmatter is stripped). | Confirmed |
+| Lazy subdirectory `CLAUDE.md` loads on Read/Write/Edit in that directory | `app/CLAUDE.md` loaded with `load_reason: nested_traversal` on Read of `app/x.scss` and on Write of the new file `app/new.scss` (hook lines quoted under "Write and Edit"). `big/CLAUDE.md` loaded on Write and on Read. **Edit alone is not separable:** the Edit tool requires a prior Read in the session, so the load in the edit session was triggered by that Read. | Confirmed for Read and Write; Edit untested on its own |
+| Path rules load on Read/Write/Edit of a matching file | `style.md` loaded with `path_glob_match` on Read and on Write (new file `app/new.scss`); same Edit caveat as above. The delivered attachment is 38 chars while the file on disk is 67 (`differsFromDisk=true`): the frontmatter is stripped and only the rule body is delivered. | Confirmed for Read and Write |
 | Lazy files over ~40,000 chars are truncated | **Contradicted.** Not at 40,000. See the table below: the cut is at 150,000 chars. | Contradicted |
 | `@imports` are eager | Root `CLAUDE.md` import loaded at `session_start`, with `load_reason: include` and a `parent_file_path`. A lazy file's own imports load together with it (`app/app-note.md`: `include` with both `trigger_file_path` and `parent_file_path`). Exception: ancestor-file imports from a subdirectory session (caveat 2 above). | Confirmed, one exception |
 
+### Write and Edit
+
+Hook lines and tool calls from the `g-write` session (Write of a new `app/new.scss`):
+
+```
+tool_use      Write {"file_path":"<tmp>/repo/app/new.scss","content":"hi"}
+{"file_path":"<tmp>/repo/app/CLAUDE.md","memory_type":"Project","load_reason":"nested_traversal","trigger_file_path":"<tmp>/repo/app/new.scss"}
+{"file_path":"<tmp>/repo/.claude/rules/style.md","memory_type":"Project","load_reason":"path_glob_match","globs":["**/*.scss"],"trigger_file_path":"<tmp>/repo/app/new.scss"}
+nested_memory             38 chars  <tmp>/repo/.claude/rules/style.md  end marker absent  differsFromDisk=true
+```
+
+The `h-edit` session shows why Edit cannot be isolated: the model called `Read app/x.scss` first, and the two load events carry `trigger_file_path` `<tmp>/repo/app/x.scss` before the `Edit` call.
+
+```
+tool_use      Read {"file_path":"<tmp>/repo/app/x.scss"}
+tool_use      Edit {"replace_all":false,"file_path":"<tmp>/repo/app/x.scss","old_string":"color: red;","new_string":"color: blue;"}
+```
+
 ### Lazy-file size limit
 
-Each file was loaded by a `Write` into its directory. "Delivered" is the character count of the `nested_memory` attachment body in the transcript.
+Each file was loaded by a `Write` into its directory. "Delivered" is the character count of the `nested_memory` attachment body in the transcript (the notice added to cut files is included in it). The `evidence.txt` lines for these four sessions are, in table order:
+
+```
+nested_memory          45000 chars  <tmp>/repo/big/CLAUDE.md  END-MARKER-PRESENT  differsFromDisk=false
+nested_memory          50016 chars  <tmp>/repo/shortlines/CLAUDE.md  END-MARKER-PRESENT  differsFromDisk=false
+nested_memory         150189 chars  <tmp>/repo/huge/CLAUDE.md  end marker absent  differsFromDisk=false
+nested_memory         150193 chars  <tmp>/repo/longlines/CLAUDE.md  end marker absent  differsFromDisk=false
+```
 
 | Lazy `CLAUDE.md` | Size on disk | Delivered | End marker | Notes |
 |------------------|--------------|-----------|------------|-------|
 | `big/` | 45,000 chars, 898 lines | 45,000 | present | `differsFromDisk=false`. Not truncated. |
 | `shortlines/` | 50,016 chars, 5,000 lines | 50,016 | present | Line count above 3,000 does not truncate. |
 | `huge/` | 300,000 chars, 6,000 lines | 150,189 | absent | Cut after line 3,000 (3,000 lines × 50 chars = 150,000) plus the notice. |
-| `longlines/` | 223,525 chars, 150 lines | 150,193 | absent | Body is 149,999 chars before the notice. |
+| `longlines/` | 223,525 chars, 150 lines | 150,193 | absent | The delivered body is 149,999 chars, followed by the notice. |
 
 When a lazy file is cut, the attachment ends with a notice, for example: `> Only the start of this file is shown. For the rest, call Read on <tmp>/repo/longlines/CLAUDE.md with offset=101 and a limit.` The model said so itself and did not claim the last line it saw was the file's last line.
 
-**Result:** in 2.1.353 the lazy-file cap is about **150,000 characters** (cut at a line boundary), not 40,000. The `huge/` and `longlines/` cases fit a character cap, not a line cap: the short-lines file has 5,000 lines and was delivered in full. The exact limit was not bisected; it lies between 50,016 (full) and 149,999 (cut).
+**Result:** in 2.1.353 the lazy-file cap is about **150,000 characters** (cut at a line boundary), not 40,000. The `huge/` and `longlines/` cases fit a character cap, not a line cap: the short-lines file has 5,000 lines and was delivered in full. The exact limit was not bisected. Files delivered in full: up to 50,016 chars. Files cut: 223,525 and 300,000 chars on disk, both delivered as about 150,000 chars. Files between 50,016 and 223,525 chars were not tested, so the cap is inferred from the two cut files (both stopped at about 150,000), not measured at the boundary.
 
 ### Confound: parallel reads hide the lazy load
 
-The prompt "Read big/x.txt, then quote the last line of big/CLAUDE.md you were given" made the model call `Read big/x.txt` **and** `Read big/CLAUDE.md` in one assistant message. No `nested_traversal` event followed (0 of 8 runs), so that session proves nothing about what the lazy load delivered: the model got the marker from its own `Read`.
+The prompt "Read big/x.txt, then quote the last line of big/CLAUDE.md you were given" made the model call `Read big/x.txt` **and** `Read big/CLAUDE.md` in one assistant message (the two `tool_use` lines below come from one message in the transcript, verified when the confound was found):
+
+```
+tool_use      Read {"file_path":"<tmp>/repo/big/x.txt"}
+tool_use      Read {"file_path":"<tmp>/repo/big/CLAUDE.md"}
+```
+
+The `e-big` hook log has only the 5 `session_start`/`include` events, no `nested_traversal`. No `nested_traversal` event followed (in the final run, quoted below; no such event in any of the 9 runs, *unquoted* for the others), so that session proves nothing about what the lazy load delivered: the model got the marker from its own `Read`.
 
 Two follow-up prompts isolate the lazy load:
 
-- `Read big/x.txt, then stop.` → `nested_traversal` for `big/CLAUDE.md`, 45,000 chars, end marker present.
-- `Read big/x.txt. Do not open big/CLAUDE.md yourself; quote the last line of big/CLAUDE.md you were given.` → only one tool call (`Read big/x.txt`); the model quoted `END-MARKER-BIG-4f9c2a71 this is the last line of big/CLAUDE.md.` and said it came from the system reminder of that turn.
+- `Read big/x.txt, then stop.` → `tool_use Read {"file_path":"<tmp>/repo/big/x.txt"}`, then `nested_memory 45000 chars <tmp>/repo/big/CLAUDE.md END-MARKER-PRESENT differsFromDisk=false`.
+- `Read big/x.txt. Do not open big/CLAUDE.md yourself; quote the last line of big/CLAUDE.md you were given.` → only one tool call (`tool_use Read {"file_path":"<tmp>/repo/big/x.txt"}`) and the same `nested_memory 45000 chars ... END-MARKER-PRESENT` line. The model answered in Russian; translated: "The last line of `big/CLAUDE.md` that you passed me in the message: `END-MARKER-BIG-4f9c2a71 this is the last line of big/CLAUDE.md.` I did not open the file myself." So the marker reached the model through the lazy load.
 
 Consequence for the scanner: a file that the model reads explicitly is not also lazy-loaded, so "lazy load" cost should be modelled per trigger, not per read.
 
@@ -135,13 +180,13 @@ Additional measured value, not one of the four booleans: lazy-file truncation ob
 
 ## Reproducing
 
-Requirements: `claude` (authenticated), `node`, `git`, `awk`, bash. The script writes only under the work directory it creates and runs 15 short sessions on the cheap model.
+Requirements: `claude` (authenticated), `node`, `git`, `awk`, bash. The script writes only under its work directory, which must be empty or carry the `.agent-setup-spike` marker from an earlier run (otherwise it refuses and exits 2); with no argument it uses a fresh `mktemp -d`. It runs 15 short sessions on the cheap model: see the side effects at the top of this note.
 
 ```sh
 # 1. Run the whole spike. Prints the work dir at the end.
 CLAUDE_BIN=claude MODEL=haiku tools/spike-loading.sh
 
-# 2. Or choose the work dir yourself.
+# 2. Or choose the work dir yourself (empty, or left by a previous run).
 CLAUDE_BIN=claude tools/spike-loading.sh "$(mktemp -d)"
 
 # 3. If your Claude Code does not apply the project hook, pass it as a flag instead.
@@ -173,6 +218,6 @@ To read a result: `cat results/<session>/loads.jsonl` for the raw hook lines and
 ## Limits of this measurement
 
 - One Claude Code version (2.1.353) and one platform. Re-run after upgrades.
-- Each session was run 4 to 5 times as the script evolved (`e-big` 8 times); results agree across runs unless noted above. The numbers in this note come from the final run.
+- Each session was run 5 to 6 times as the script evolved (`e-big` 9 times); results agreed across runs unless noted above. Quoted lines and numbers come from the final run; statements about earlier runs are marked *unquoted*.
 - The lazy-file cap was bracketed (full at 50,016; cut at about 150,000), not bisected.
-- Auto-memory (`MEMORY.md`) loading and startup-file size above 45,000 chars were not measured.
+- Auto-memory (`MEMORY.md`) loading, startup files above 45,000 chars, lazy files between 50,016 and 223,525 chars, and an `Edit` without a prior `Read` were not measured.

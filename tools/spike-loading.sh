@@ -12,8 +12,19 @@
 #          MAX_TURNS   --max-turns per session  (default: 3)
 #          HOOK_VIA    "project" = hook in .claude/settings.json (default)
 #                      "flag"    = same hook passed with --settings <file>
-# Output:  <work-dir>/results/<session>/{loads.jsonl,stream.jsonl,answer.txt}
+# Output:  <work-dir>/results/<session>/{loads.jsonl,stream.jsonl,answer.txt,evidence.txt,transcript.jsonl}
 #          <work-dir>/repo is the fixture repo. Nothing is written to the current dir.
+#
+# Side effects to know about before running:
+#   - ~15 real model sessions: they use your authenticated account and cost API usage
+#     (small, on the cheap model, but not zero; the 300,000-char fixture is ~85k tokens).
+#   - Each session is saved in your Claude Code history (<config>/projects/<mangled-cwd>/);
+#     evidence.txt is built from those transcripts.
+#   - Your user-level CLAUDE.md applies to the sessions and shows up in loads.jsonl.
+#   - Result files contain your local paths: redact them before sharing.
+#   - [work-dir] is only reused if it is empty or was created by this script (it holds a
+#     .agent-setup-spike marker); otherwise the script refuses. Without an argument a
+#     fresh mktemp -d directory is used.
 set -euo pipefail
 
 CLAUDE_BIN="${CLAUDE_BIN:-claude}"
@@ -24,9 +35,17 @@ HOOK_VIA="${HOOK_VIA:-project}"
 WORK="${1:-$(mktemp -d)}"
 mkdir -p "$WORK"
 WORK="$(cd "$WORK" && pwd -P)"
+MARKER="$WORK/.agent-setup-spike"
+# Only touch a directory that is empty or that an earlier run of this script created.
+if [ ! -e "$MARKER" ] && [ -n "$(ls -A "$WORK")" ]; then
+  echo "spike-loading: refusing to use non-empty $WORK (no .agent-setup-spike marker)." >&2
+  echo "Pass an empty directory, or no argument for a fresh temp dir." >&2
+  exit 2
+fi
+: > "$MARKER"
 REPO="$WORK/repo"
 RESULTS="$WORK/results"
-rm -rf "$REPO" "$RESULTS"
+rm -rf "$REPO" "$RESULTS"   # safe: $WORK is empty or carries our marker
 mkdir -p "$REPO" "$RESULTS"
 
 # Writes a file of exactly $2 characters whose last line is the marker sentence $3.
@@ -89,7 +108,9 @@ JSON
 
 # Copies the session transcript next to the results and summarises what the model was
 # actually given: the session-start `instructions` attachment and any lazy
-# `nested_memory` attachments (character counts, whether the end marker survived).
+# `nested_memory` attachments (character counts, whether the end marker survived), plus
+# every tool call the model made and a short head of each result (so a negative result
+# such as "Grep did not load a rule" is paired with proof that the tool actually ran).
 collect_evidence() {
   local name="$1" out="$2" sid cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
   sid="$(node -e '
@@ -105,6 +126,13 @@ collect_evidence() {
     const clean = (p) => p.split(work).join("<tmp>");
     for (const l of fs.readFileSync(file, "utf8").split("\n")) {
       let j; try { j = JSON.parse(l); } catch { continue; }
+      const m = j.message && j.message.content;
+      if (j.type === "assistant" && Array.isArray(m)) for (const b of m) if (b.type === "tool_use")
+        console.log(`tool_use      ${b.name} ${clean(JSON.stringify(b.input))}`);
+      if (j.type === "user" && Array.isArray(m)) for (const b of m) if (b.type === "tool_result") {
+        const t = typeof b.content === "string" ? b.content : JSON.stringify(b.content);
+        console.log(`tool_result   ${b.is_error ? "ERROR " : ""}${clean(t).replace(/\s+/g, " ").slice(0, 160)}`);
+      }
       const a = j.attachment; if (!a) continue;
       if (a.type === "instructions") for (const f of a.files || [])
         console.log(`instructions  ${f.type.padEnd(8)} ${String(f.content.length).padStart(6)} chars  ${clean(f.path)}` +
@@ -127,7 +155,7 @@ run_session() {
   local extra=()
   if [ "$HOOK_VIA" = flag ]; then extra+=(--settings "$WORK/hook-settings.json"); fi
   ( cd "$REPO/$cwd" && LOADS_FILE="$out/loads.jsonl" "$CLAUDE_BIN" -p "$prompt" \
-      --model "$MODEL" --max-turns "$MAX_TURNS" \
+      --model "$MODEL" --max-turns "$MAX_TURNS" --disallowedTools Bash \
       --output-format stream-json --verbose "$@" ${extra[@]+"${extra[@]}"} \
       > "$out/stream.jsonl" 2> "$out/stderr.txt" < /dev/null ) || echo "session $name exited non-zero" >&2
   # Plain-text answer = the `result` field of the last stream-json event.
