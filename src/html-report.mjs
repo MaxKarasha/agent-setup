@@ -8,14 +8,13 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { byId, EFFORTS, SEVERITIES } from './catalog.mjs';
 import { DEFAULTS } from './config.mjs';
 import { contextShare, costOf, loadPricing, pricesFor } from './cost.mjs';
 import { maturity } from './maturity.mjs';
-import { redactSecretsStrict } from './settings.mjs';
+import { PACKAGE } from './package.mjs';
+import { safeText, stripControls } from './safe-text.mjs';
 
-const PACKAGE = JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'));
 export const PROJECT_URL = PACKAGE.homepage;
 /** `owner/repo` of the plugin marketplace, from the same homepage. */
 const MARKETPLACE = new URL(PROJECT_URL).pathname.replace(/^\/|\/$/g, '');
@@ -42,27 +41,7 @@ const DELIVERED = new Set(['ok', 'personal', 'external', 'truncated']);
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 /** `s` safe to place in HTML text or a quoted attribute. */
 export const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
-/** C0 and C1 control characters (ESC included), except tab and newline: never printed from repository text. */
-export const stripControls = (s) => String(s).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '');
-// A token prefix and its characters, then control characters, TAB or newlines, then more token characters: one token
-// split in two. Joined before the second redaction, so neither half reaches the output.
-const SPLIT_TOKEN = /((?<![A-Za-z0-9])(?:gh[pousr]_|github_pat_|figd_|sk-|xox[abpr]-|AKIA)[A-Za-z0-9_-]*)[\u0000-\u001f\u007f-\u009f]+(?=[A-Za-z0-9_-])/g;
-
-/**
- * Text safe to show. Token halves split by control characters, TAB or newlines are joined first (redacting before the
- * join would mask a long first half and leave the tail bare); then redacted; control characters removed (with
- * `oneLine`, TAB, CR and LF become spaces); redacted again.
- */
-export function safeText(s, { oneLine = false } = {}) {
-  let t = String(s ?? '');
-  for (let prev = null; prev !== t; ) {
-    prev = t;
-    t = t.replace(SPLIT_TOKEN, '$1');
-  }
-  t = redactSecretsStrict(t);
-  if (oneLine) t = t.replace(/[\t\n\r]/g, ' ');
-  return redactSecretsStrict(stripControls(t));
-}
+export { safeText, stripControls };
 /** `safeText`, then escaped: the only way text reaches the page. */
 const h = (s) => escapeHtml(safeText(s));
 /** `h`, with `backticked` spans as code (the spans are escaped first, so this adds no markup from the input). */

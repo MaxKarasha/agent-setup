@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// agent-setup command line. `scan`, `explain` and `version` read the repository and never write into it, except the
-// `--out` and `--html` files the user names. With `--html` one compact history file (the trend of the report) goes to
+// agent-setup command line. `scan`, `explain`, `check` and `version` read the repository and never write into it, except the
+// `--out` and `--html` files the user names, and the baseline of `check --update-baseline` or `--prune`. With `--html` one compact history file (the trend of the report) goes to
 // the user's cache (`$AGENT_SETUP_CACHE_DIR`, `$XDG_CACHE_HOME/agent-setup`, `~/.cache/agent-setup`, or
 // `%LOCALAPPDATA%\agent-setup`), never into the repository. With no command it runs `scan . --html agent-setup-report.html`.
-// Exit codes: 0 done, 1 unexpected failure, 2 usage or configuration error.
+// Exit codes: 0 done, 1 unexpected failure (or a failed `check`), 2 usage or configuration error.
 // Runtime imports: node:* and ../src only.
 import { mkdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -16,6 +16,7 @@ import { appendHistory, historyRecord, readHistory, renderHtml, stripControls } 
 import { renderSummary } from '../src/summary.mjs';
 import { REPORT_FILE, scan, VERSION } from '../src/scan.mjs';
 import { explain } from '../src/explain.mjs';
+import { runCheck } from '../src/check-cli.mjs';
 import { SEVERITIES } from '../src/catalog.mjs';
 import { fmt } from '../src/findings/common.mjs';
 
@@ -36,6 +37,9 @@ Usage:
   agent-setup explain <dir|file> [--root dir] [--start dir] [--json] [--home dir]
       What loads for a session started in <dir>, or what touching <file> adds to a session started in --start
       (default: the root). <dir|file> is relative to --root (default: the current directory).
+  agent-setup check [root] [--update-baseline] [--prune] [--min-level n] [--format text|github|gitlab|sarif] [--out file]
+      The CI gate: exit 1 on a new enforced finding (or a maturity level below n), no model involved.
+      Run "agent-setup check --help" for the flags; ci/ holds copy-paste snippets for GitHub Actions and GitLab CI.
   agent-setup version
       Print the version.
 
@@ -202,6 +206,8 @@ export function main(argv, out = { stdout: (s) => process.stdout.write(s), stder
         return cmdScan(args, out);
       case 'explain':
         return cmdExplain(args, out);
+      case 'check':
+        return runCheck(args, out);
       case 'version':
       case '--version':
       case '-v':

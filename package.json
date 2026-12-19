@@ -16,10 +16,22 @@
   "bin": {
     "agent-setup": "bin/agent-setup.mjs"
   },
-  "files": ["bin", "src", "schema", "dist", "ci", "pricing.json", "README.md", "LICENSE"],
+  "files": [
+    "bin",
+    "src",
+    "schema",
+    "dist",
+    "ci",
+    "pricing.json",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "test": "node tools/run-tests.mjs",
-    "build": "node -e \"process.exit(0)\"",
+    "build": "node tools/build.mjs",
     "validate": "node tools/validate-plugin.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
   }
 }

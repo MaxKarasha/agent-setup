@@ -3,3 +3,4 @@
 .DS_Store
 .superpowers/
 tests/fixtures/bloated/web/huge.bin
+node_modules/

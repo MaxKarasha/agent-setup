@@ -1,12 +1,11 @@
 // `scan`: every scanner module run over one repository, assembled into the ScanResult that reports, the CI check and
 // the audit skill read. The result never holds a raw secret: settings appear as counts and redacted strings only, and
 // every string of the result passes through `redactSecretsStrict` at the end. Nothing is written into the repository. Runtime imports: node:* and sibling modules only.
-import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { listFiles, readText } from './files.mjs';
 import { loadConfig } from './config.mjs';
+import { PACKAGE } from './package.mjs';
 import { globToRegExp } from './globs.mjs';
 import { locales } from './locales/index.mjs';
 import { lazyAreas, pathRules, startupSet } from './loadmodel.mjs';
@@ -27,7 +26,7 @@ import { ARCHIVE_DIR, PROSE_EXT, permissionCount } from './findings/common.mjs';
 export const TOOL_NAME = 'agent-setup';
 
 /** Version from package.json, read once. */
-export const VERSION = JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version;
+export const VERSION = PACKAGE.version;
 
 const RULE_FILE = /(?:^|\/)\.claude\/rules\/.+\.md$/;
 const SKILL_FILE = /^(?:(.*)\/)?\.claude\/skills\/[^/]+\/SKILL\.md$/;

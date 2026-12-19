@@ -42,3 +42,5 @@ jobs:
         run: node tools/validate-plugin.mjs
       - name: Smell catalog doc is current
         run: node tools/gen-smells-doc.mjs --check
+      - name: Vendored check bundle is current
+        run: node tools/check-dist.mjs
