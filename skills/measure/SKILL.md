@@ -22,7 +22,8 @@ installed plugin.
      untested: tell the user to start sessions in the directory where `start` ran. Run `stop` before uninstalling the
      plugin.
 4. `stop`:
-   - Run `measure stop`. It removes exactly the hook `start` added and prints the summary.
+   - Run `measure stop`. It removes exactly the hook `start` added and prints the summary. When an identical hook
+     entry was there before `start`, that entry and `.agent-setup/measure-log.mjs`, which it runs, stay; say so.
    - Read `.agent-setup/loads.jsonl`. List the always-on files (`session_start`) that no logged `trigger_file_path` or
      `globs` relates to. Present each as an observation with its numbers, not as a verdict.
    - For the largest always-on file, split its content into four buckets: extract (needed only for one area),

@@ -1,14 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { formatSummary, measureStatus, MeasureError, startMeasure, stopMeasure, summarize } from '../src/measure.mjs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join, sep } from 'node:path';
+import { formatSummary, hookCommand, measureStatus, MeasureError, startMeasure, stopMeasure, summarize } from '../src/measure.mjs';
 import { main } from '../cli/agent-setup.mjs';
 import { ROOT, tempDir } from './helpers.mjs';
 
 const LOGGER = join(ROOT, 'cli', 'measure-log.mjs');
 const copyOf = (dir) => join(dir, '.agent-setup', 'measure-log.mjs');
+/** The hook command `start` writes: the copy's path with forward slashes, in double quotes. */
+const commandOf = (dir) => `node "${copyOf(dir).split(sep).join('/')}"`;
 const settingsOf = (dir) => JSON.parse(readFileSync(join(dir, '.claude', 'settings.local.json'), 'utf8'));
 const hookCount = (s) => (s.hooks?.InstructionsLoaded ?? []).length;
 
@@ -20,9 +22,13 @@ function repoWith(settings) {
   return dir;
 }
 
-/** Runs the logger like Claude Code does: payload on stdin. */
-function log(payload, cwd) {
-  return spawnSync(process.execPath, [LOGGER], { input: typeof payload === 'string' ? payload : JSON.stringify(payload), cwd, encoding: 'utf8' });
+/** Runs the logger like Claude Code does: payload on stdin, the copy in `<dir>/.agent-setup/` (made here when missing). */
+function log(payload, dir) {
+  if (!existsSync(copyOf(dir))) {
+    mkdirSync(join(dir, '.agent-setup'), { recursive: true });
+    writeFileSync(copyOf(dir), readFileSync(LOGGER, 'utf8'));
+  }
+  return spawnSync(process.execPath, [copyOf(dir)], { input: typeof payload === 'string' ? payload : JSON.stringify(payload), cwd: dir, encoding: 'utf8' });
 }
 
 test('start keeps existing keys and adds one InstructionsLoaded entry', () => {
@@ -31,7 +37,7 @@ test('start keeps existing keys and adds one InstructionsLoaded entry', () => {
   const s = settingsOf(dir);
   assert.deepEqual(s.permissions, { allow: ['Bash(ls)'] });
   assert.equal(hookCount(s), 1);
-  assert.deepEqual(s.hooks.InstructionsLoaded[0], { hooks: [{ type: 'command', command: `node "${copyOf(dir)}"` }] });
+  assert.deepEqual(s.hooks.InstructionsLoaded[0], { hooks: [{ type: 'command', command: commandOf(dir) }] });
   assert.equal(r.command, s.hooks.InstructionsLoaded[0].hooks[0].command);
   assert.equal(r.settingsPath, join(dir, '.claude', 'settings.local.json'));
   assert.ok(existsSync(join(dir, '.agent-setup', 'measure.json')));
@@ -41,7 +47,7 @@ test('start keeps existing keys and adds one InstructionsLoaded entry', () => {
 test('the hook command points into .agent-setup/ and the copy runs on its own', () => {
   const dir = tempDir('agent-setup-measure-');
   const { command } = startMeasure(dir, { pluginRoot: ROOT });
-  assert.equal(command, `node "${join(dir, '.agent-setup', 'measure-log.mjs')}"`);
+  assert.equal(command, commandOf(dir));
   assert.equal(readFileSync(copyOf(dir), 'utf8'), readFileSync(LOGGER, 'utf8'));
   const r = spawnSync(process.execPath, [copyOf(dir)], { input: JSON.stringify({ session_id: 's', cwd: dir, file_path: join(dir, 'CLAUDE.md'), load_reason: 'session_start' }), encoding: 'utf8' });
   assert.equal(r.status, 0);
@@ -78,7 +84,7 @@ test('stop keeps a .claude/ that start did not create', () => {
 
 test('an identical entry that was there before start stays after stop', () => {
   const dir = repoWith();
-  const entry = { hooks: [{ type: 'command', command: `node "${copyOf(dir)}"` }] };
+  const entry = { hooks: [{ type: 'command', command: commandOf(dir) }] };
   writeFileSync(join(dir, '.claude', 'settings.local.json'), JSON.stringify({ hooks: { InstructionsLoaded: [entry] } }));
   startMeasure(dir, { pluginRoot: ROOT });
   assert.equal(hookCount(settingsOf(dir)), 1);
@@ -98,7 +104,7 @@ test('a recorded entry that names another place is replaced', () => {
   startMeasure(dir, { pluginRoot: ROOT });
   const after = settingsOf(dir);
   assert.equal(hookCount(after), 1);
-  assert.equal(after.hooks.InstructionsLoaded[0].hooks[0].command, `node "${copyOf(dir)}"`);
+  assert.equal(after.hooks.InstructionsLoaded[0].hooks[0].command, commandOf(dir));
   stopMeasure(dir);
   assert.deepEqual(settingsOf(dir), { permissions: {} });
 });
@@ -163,7 +169,7 @@ test('a settings file that is not JSON is an error and stays untouched', () => {
   assert.equal(existsSync(join(dir, '.agent-setup', 'measure.json')), false);
 });
 
-test('logger: two payloads give two lines, paths are relative to cwd, nothing on stdout', () => {
+test('logger: two payloads give two lines, paths are relative to the root, nothing on stdout', () => {
   const dir = tempDir('agent-setup-measure-');
   const a = log({ session_id: 's1', cwd: dir, file_path: join(dir, 'CLAUDE.md'), load_reason: 'session_start', memory_type: 'Project' }, dir);
   const b = log({ session_id: 's1', cwd: dir, file_path: join(dir, '.claude', 'rules', 'a.md'), load_reason: 'path_glob_match', memory_type: 'Project', globs: ['**/*.ts'], trigger_file_path: join(dir, 'src', 'x.ts') }, dir);
@@ -303,4 +309,116 @@ test('CLI: measure start, status, stop; a bad subcommand is a usage error', () =
   const r = run(['measure', 'start', bad]);
   assert.equal(r.code, 2);
   assert.match(r.err, /not valid JSON/);
+});
+
+/** `symlinkSync`, or false on Windows without the right to create links. */
+function link(target, path) {
+  try {
+    symlinkSync(target, path);
+    return true;
+  } catch (e) {
+    if (e.code === 'EPERM') return false;
+    throw e;
+  }
+}
+
+test('start and stop refuse a write target that is a symlink and change nothing outside the repository', () => {
+  for (const rel of ['.claude/settings.local.json', '.agent-setup/measure-log.mjs', '.agent-setup/measure.json', '.agent-setup/loads.jsonl']) {
+    const outside = tempDir('agent-setup-out-');
+    const victim = join(outside, 'victim.txt');
+    writeFileSync(victim, 'keep\n');
+    const dir = tempDir('agent-setup-measure-');
+    mkdirSync(join(dir, rel, '..'), { recursive: true });
+    if (!link(victim, join(dir, rel))) return;
+    assert.throws(() => startMeasure(dir, { pluginRoot: ROOT }), (e) => e instanceof MeasureError && /symlink/.test(e.message), rel);
+    assert.equal(readFileSync(victim, 'utf8'), 'keep\n', rel);
+    assert.deepEqual(readdirSync(outside), ['victim.txt'], rel);
+  }
+});
+
+test('start refuses a .claude that is a symlink; stop refuses to rewrite a settings file that became one', () => {
+  const outside = tempDir('agent-setup-out-');
+  const dir = tempDir('agent-setup-measure-');
+  if (!link(outside, join(dir, '.claude'))) return;
+  assert.throws(() => startMeasure(dir, { pluginRoot: ROOT }), (e) => e instanceof MeasureError && /\.claude is a symlink/.test(e.message));
+  assert.deepEqual(readdirSync(outside), []);
+  assert.equal(existsSync(join(dir, '.agent-setup')), false);
+
+  const dir2 = repoWith({ permissions: {} });
+  startMeasure(dir2, { pluginRoot: ROOT });
+  const victim = join(outside, 'victim.json');
+  writeFileSync(victim, '{"permissions":{},"hooks":{"InstructionsLoaded":[]}}');
+  const settings = join(dir2, '.claude', 'settings.local.json');
+  writeFileSync(victim, readFileSync(settings, 'utf8'));
+  rmSync(settings);
+  link(victim, settings);
+  const before = readFileSync(victim, 'utf8');
+  assert.throws(() => stopMeasure(dir2), (e) => e instanceof MeasureError && /symlink/.test(e.message));
+  assert.equal(readFileSync(victim, 'utf8'), before);
+});
+
+test('the hook copy logs into its own .agent-setup/ even when the session runs in a subdirectory', () => {
+  const dir = tempDir('agent-setup-measure-');
+  mkdirSync(join(dir, 'app'));
+  writeFileSync(join(dir, 'app', 'CLAUDE.md'), 'app rules\n');
+  startMeasure(dir, { pluginRoot: ROOT });
+  const app = join(dir, 'app');
+  const r = spawnSync(process.execPath, [copyOf(dir)], {
+    input: JSON.stringify({ session_id: 'sub', cwd: app, file_path: join(app, 'CLAUDE.md'), load_reason: 'nested_traversal', trigger_file_path: join(app, 'x.ts') }),
+    cwd: app,
+    encoding: 'utf8',
+  });
+  assert.equal(r.status, 0);
+  assert.equal(existsSync(join(app, '.agent-setup')), false, 'nothing is written into the subdirectory');
+  const lines = readFileSync(join(dir, '.agent-setup', 'loads.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].file_path, 'app/CLAUDE.md');
+  assert.equal(lines[0].trigger_file_path, 'app/x.ts');
+  const summary = stopMeasure(dir);
+  assert.equal(summary.sessions, 1);
+  assert.equal(summary.loads[0].path, 'app/CLAUDE.md');
+  assert.equal(summary.loads[0].chars, 10);
+});
+
+test('the logger writes nothing when it does not run from a .agent-setup/ folder', () => {
+  const dir = tempDir('agent-setup-measure-');
+  const copy = join(dir, 'measure-log.mjs');
+  writeFileSync(copy, readFileSync(LOGGER, 'utf8'));
+  const r = spawnSync(process.execPath, [copy], { input: JSON.stringify({ session_id: 's', cwd: dir, file_path: join(dir, 'CLAUDE.md') }), cwd: dir, encoding: 'utf8' });
+  assert.equal(r.status, 0);
+  assert.deepEqual(readdirSync(dir), ['measure-log.mjs']);
+});
+
+test('stop keeps the hook copy when the hook entry was there before start, and says so', () => {
+  const dir = repoWith();
+  const entry = { hooks: [{ type: 'command', command: hookCommand(dir) }] };
+  writeFileSync(join(dir, '.claude', 'settings.local.json'), JSON.stringify({ hooks: { InstructionsLoaded: [entry] } }));
+  startMeasure(dir, { pluginRoot: ROOT });
+  const summary = stopMeasure(dir);
+  assert.equal(summary.keptHookCopy, true);
+  assert.ok(existsSync(copyOf(dir)), 'the entry that stays still runs the copy');
+  assert.equal(existsSync(join(dir, '.agent-setup', 'measure.json')), false);
+
+  startMeasure(dir, { pluginRoot: ROOT });
+  const o = [];
+  assert.equal(main(['measure', 'stop', dir], { stdout: (s) => o.push(s), stderr: (s) => o.push(s) }), 0);
+  assert.match(o.join(''), /was there before.*measure-log\.mjs.*stays/s);
+
+  const own = tempDir('agent-setup-measure-');
+  startMeasure(own, { pluginRoot: ROOT });
+  assert.equal(stopMeasure(own).keptHookCopy, false);
+  assert.equal(existsSync(copyOf(own)), false);
+});
+
+test('the hook command quotes the path with forward slashes and refuses characters a shell would expand', () => {
+  const dir = tempDir('agent-setup-measure-');
+  assert.equal(hookCommand(dir), commandOf(dir));
+  assert.match(hookCommand(dir), /^node "[^"\\]+"$/);
+  for (const name of ['a"b', 'a$b', 'a`b', 'a%b', 'a\nb']) {
+    const bad = join(tempDir('agent-setup-measure-'), name);
+    if (process.platform === 'win32' && /["\n]/.test(name)) continue; // not a valid Windows file name
+    mkdirSync(bad);
+    assert.throws(() => startMeasure(bad, { pluginRoot: ROOT }), (e) => e instanceof MeasureError && /shell/.test(e.message), JSON.stringify(name));
+    assert.equal(existsSync(join(bad, '.claude')), false);
+  }
 });

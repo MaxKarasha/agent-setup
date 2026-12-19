@@ -1,13 +1,15 @@
 // `measure`: log which instruction files a real session loads (the InstructionsLoaded hook), then summarize the log.
 // The only writes into the target repository this tool makes are `.claude/settings.local.json` (one hook entry) and
 // `.agent-setup/measure.json` (what was added), and only on an explicit `measure start` or `measure stop`; the hook
-// itself (`cli/measure-log.mjs`) appends to `.agent-setup/loads.jsonl`. Counts and files are `measured`; token numbers
+// itself (the copy of `cli/measure-log.mjs` in `.agent-setup/`) appends to `.agent-setup/loads.jsonl`. No write goes
+// through a symlink: a repository that ships one of these paths as a link is refused before anything changes. Counts and files are `measured`; token numbers
 // are `estimated` from the file as it is now. Runtime imports: node:* and sibling modules only.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { BackupError, guardWorkDir } from './backup.mjs';
 import { readText } from './files.mjs';
+import { quoteHookPath } from './paths.mjs';
 import { safeText } from './safe-text.mjs';
 import { charCount, estimateTokens } from './tokens.mjs';
 
@@ -34,9 +36,38 @@ function guardWork(root) {
   }
 }
 
-/** `node "<root>/.agent-setup/measure-log.mjs"`: the hook runs the copy `start` makes in the repository. */
+/**
+ * Refuses (MeasureError) when `.claude` is anything but a real directory, or when a file `measure` writes, renames or
+ * reads is a symlink: a link shipped with the repository would send the write to its target outside the repository.
+ */
+function guardTargets(root) {
+  const kind = (rel) => {
+    try {
+      const st = lstatSync(join(root, ...rel.split('/')));
+      return st.isSymbolicLink() ? 'link' : st.isDirectory() ? 'dir' : 'file';
+    } catch (e) {
+      if (e.code === 'ENOENT') return 'none';
+      throw new MeasureError(`cannot check ${rel} (${e.code ?? 'error'}); nothing was changed`);
+    }
+  };
+  const claude = kind('.claude');
+  if (claude === 'link') throw new MeasureError('.claude is a symlink; measure does not write through it. Replace it with a directory; nothing was changed');
+  if (claude === 'file') throw new MeasureError('.claude is not a directory; nothing was changed');
+  for (const rel of [SETTINGS_FILE, HOOK_COPY, STATE_FILE, LOG_FILE]) {
+    const k = kind(rel);
+    if (k === 'link') throw new MeasureError(`${rel} is a symlink; measure does not write through it. Remove it; nothing was changed`);
+    if (k === 'dir') throw new MeasureError(`${rel} is a directory; nothing was changed`);
+  }
+}
+
+/**
+ * `node "<root>/.agent-setup/measure-log.mjs"` (forward slashes on every platform): the hook runs the copy `start` makes
+ * in the repository. A root whose path holds a character a shell expands inside double quotes is refused.
+ */
 export function hookCommand(root) {
-  return `node "${join(resolve(root), HOOK_COPY)}"`;
+  const path = quoteHookPath(join(resolve(root), HOOK_COPY));
+  if (path === null) throw new MeasureError(`the path of the repository holds a character a shell would interpret inside the hook command (" $ \` % \\ or a control character); move the repository to a plain path; nothing was changed`);
+  return `node ${path}`;
 }
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -96,6 +127,7 @@ function indexOfEntry(settings, entry) {
 export function startMeasure(root, { pluginRoot }) {
   root = resolve(root);
   guardWork(root);
+  guardTargets(root);
   const settingsPath = join(root, SETTINGS_FILE);
   const command = hookCommand(root);
   const entry = { hooks: [{ type: 'command', command }] };
@@ -151,11 +183,17 @@ export function measureStatus(root) {
   return { on: readState(root) !== null, lines: logLines(root).length };
 }
 
-/** Removes exactly the entry `start` added (and the containers and the hook copy it created), then summarizes the log. */
+/**
+ * Removes exactly the entry `start` added (and the containers and the hook copy it created), then summarizes the log.
+ * When an identical entry was there before `start` (`pushed: false`), that entry stays and still runs the hook copy, so
+ * the copy stays too (`keptHookCopy: true`).
+ */
 export function stopMeasure(root) {
   root = resolve(root);
   guardWork(root);
+  guardTargets(root);
   const state = readState(root);
+  const keptHookCopy = state !== null && state.pushed === false;
   if (state) {
     const settingsPath = join(root, SETTINGS_FILE);
     const settings = readSettingsFile(settingsPath);
@@ -174,10 +212,10 @@ export function stopMeasure(root) {
         }
       }
     }
-    rmSync(join(root, HOOK_COPY), { force: true });
+    if (!keptHookCopy) rmSync(join(root, HOOK_COPY), { force: true });
     rmSync(join(root, STATE_FILE), { force: true });
   }
-  return { ...summarize(logLines(root), root), wasOn: state !== null };
+  return { ...summarize(logLines(root), root), wasOn: state !== null, keptHookCopy };
 }
 
 /** Text of a logged file as it is now when it lies inside `root` (`~/` is the home directory); null when it cannot be read, `outside` true when it lies elsewhere and was not touched. */

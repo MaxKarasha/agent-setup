@@ -21,7 +21,7 @@ import { isScanResult, validateReport } from '../src/report.mjs';
 import { runCheck } from '../src/check-cli.mjs';
 import { SEVERITIES } from '../src/catalog.mjs';
 import { fmt } from '../src/findings/common.mjs';
-import { formatSummary, measureStatus, MeasureError, startMeasure, stopMeasure, STATE_FILE, WORK_DIR } from '../src/measure.mjs';
+import { formatSummary, HOOK_COPY, measureStatus, MeasureError, startMeasure, stopMeasure, STATE_FILE, WORK_DIR } from '../src/measure.mjs';
 import { calibrate, CalibrateError, DEFAULT_MODEL, NO_FILES, NO_KEY, pickSamples } from '../src/calibrate.mjs';
 import { factsNotice } from '../src/claude-version.mjs';
 import { runVerify } from '../src/verify-cli.mjs';
@@ -312,7 +312,12 @@ function cmdMeasure(args, out) {
     return 0;
   }
   const summary = stopMeasure(root);
-  out.stdout(`${summary.wasOn ? 'agent-setup: stopped measuring; the hook is removed.' : 'agent-setup: measuring was not on; nothing to remove.'}\n${formatSummary(summary)}`);
+  const head = !summary.wasOn
+    ? 'agent-setup: measuring was not on; nothing to remove.'
+    : summary.keptHookCopy
+      ? `agent-setup: stopped measuring. The InstructionsLoaded entry was there before "measure start", so it stays, and ${HOOK_COPY}, which it runs, stays too; remove both by hand to stop logging.`
+      : 'agent-setup: stopped measuring; the hook is removed.';
+  out.stdout(`${head}\n${formatSummary(summary)}`);
   return 0;
 }
 
