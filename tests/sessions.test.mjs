@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { extractSessions } from '../src/sessions.mjs';
 import { main } from '../bin/agent-setup.mjs';
@@ -67,7 +67,7 @@ test('--since filters sessions by file mtime; max keeps the newest', () => {
   const root = tempDir('agent-setup-proj-');
   const { home } = fakeHome(root);
   const cut = extractSessions(root, { home, since: new Date(Date.now() + DAY * 1000).toISOString().slice(0, 10) });
-  assert.deepEqual(cut, { sessions: 0, events: [] });
+  assert.deepEqual(cut, { sessions: 0, skipped: 0, events: [] });
   const one = extractSessions(root, { home, max: 1 });
   assert.equal(one.sessions, 1);
   assert.deepEqual(one.events.map((e) => e.session), ['commit-session', 'commit-session']);
@@ -85,7 +85,7 @@ test('--since is inclusive of the whole day by mtime', () => {
 
 test('a project without sessions, or a home without .claude, gives nothing', () => {
   const root = tempDir('agent-setup-proj-');
-  assert.deepEqual(extractSessions(root, { home: tempDir('agent-setup-home-') }), { sessions: 0, events: [] });
+  assert.deepEqual(extractSessions(root, { home: tempDir('agent-setup-home-') }), { sessions: 0, skipped: 0, events: [] });
 });
 
 test('the project folder is found by the loose slug (every non-alphanumeric becomes a dash) too', () => {
@@ -94,7 +94,7 @@ test('the project folder is found by the loose slug (every non-alphanumeric beco
   assert.equal(extractSessions(root, { home }).sessions, 3);
 });
 
-test('paths outside the project stay absolute; MultiEdit uses the first edit; Write the content; long text is cut', () => {
+test('paths outside the project stay absolute; MultiEdit gives one event per edit; Write the content; long text is cut', () => {
   const root = tempDir('agent-setup-proj-');
   const home = tempDir('agent-setup-home-');
   const dir = join(home, '.claude', 'projects', slugOf(root));
@@ -107,12 +107,74 @@ test('paths outside the project stay absolute; MultiEdit uses the first edit; Wr
   ];
   writeFileSync(join(dir, 's.jsonl'), lines.map((l) => JSON.stringify(l)).join('\n'));
   const { events } = extractSessions(root, { home });
-  assert.deepEqual(events.map((e) => [e.tool, e.path]), [['Write', '/elsewhere/x.txt'], ['MultiEdit', 'src/m.js'], ['Bash', undefined]]);
+  assert.deepEqual(events.map((e) => [e.tool, e.path]), [['Write', '/elsewhere/x.txt'], ['MultiEdit', 'src/m.js'], ['MultiEdit', 'src/m.js'], ['Bash', undefined]]);
   assert.equal(events[0].snippet.length, 300);
-  assert.equal(events[1].snippet, 'FIRST');
-  assert.equal(events[2].snippet.length, 200);
-  assert.equal(events[2].command.length, 200);
+  assert.deepEqual([events[1].snippet, events[2].snippet], ['FIRST', 'SECOND']);
+  assert.equal(events[3].snippet.length, 200);
+  assert.equal(events[3].command.length, 200);
   assert.equal(events[0].ts, undefined);
+});
+
+test('MultiEdit edits are masked and cut one by one', () => {
+  const root = tempDir('agent-setup-proj-');
+  const home = tempDir('agent-setup-home-');
+  const dir = join(home, '.claude', 'projects', slugOf(root));
+  mkdirSync(dir, { recursive: true });
+  const token = `ghp_${'a1B2'.repeat(9)}`;
+  const edits = [{ new_string: `${'p'.repeat(290)} ${token}` }, { new_string: 'q'.repeat(400) }, { old_string: 'no new text' }];
+  writeFileSync(join(dir, 's.jsonl'), JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'MultiEdit', input: { file_path: 'a.js', edits } }] } }));
+  const { events } = extractSessions(root, { home });
+  assert.equal(events.length, 2);
+  assert.ok(!JSON.stringify(events).includes('a1B2a1B2'));
+  assert.equal(events[1].snippet.length, 300);
+});
+
+test('a symlinked root still gives relative paths; ..cache inside the root is not outside; a sibling of the root is', { skip: process.platform === 'win32' }, () => {
+  const real = realpathSync(tempDir('agent-setup-proj-'));
+  const link = join(tempDir('agent-setup-link-'), 'link');
+  try {
+    symlinkSync(real, link, 'dir');
+  } catch {
+    return; // cannot create a symlink here
+  }
+  const home = tempDir('agent-setup-home-');
+  const dir = join(home, '.claude', 'projects', slugOf(link));
+  mkdirSync(dir, { recursive: true });
+  const w = (file_path) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Write', input: { file_path, content: 'x' } }] } });
+  const lines = [w(join(real, 'src', 'a.js')), w(join(link, 'src', 'b.js')), w(join(link, '..cache', 'c.js')), w(`${real}-sibling/d.js`)];
+  writeFileSync(join(dir, 's.jsonl'), lines.map((l) => JSON.stringify(l)).join('\n'));
+  const paths = extractSessions(link, { home }).events.map((e) => e.path);
+  assert.deepEqual(paths.slice(0, 3), ['src/a.js', 'src/b.js', '..cache/c.js']);
+  assert.equal(paths[3], `${real}-sibling/d.js`);
+});
+
+test('a folder named ..cache inside the root stays relative', () => {
+  const root = tempDir('agent-setup-proj-');
+  const home = tempDir('agent-setup-home-');
+  const dir = join(home, '.claude', 'projects', slugOf(root));
+  mkdirSync(dir, { recursive: true });
+  const w = (file_path) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Write', input: { file_path, content: 'x' } }] } });
+  writeFileSync(join(dir, 's.jsonl'), [w(join(root, '..cache', 'x.js')), w(join(root, '..', 'up.js'))].map((l) => JSON.stringify(l)).join('\n'));
+  const paths = extractSessions(root, { home }).events.map((e) => e.path);
+  assert.equal(paths[0], '..cache/x.js');
+  assert.equal(paths[1], join(root, '..', 'up.js'));
+});
+
+test('transcripts over the size limit and unreadable project folders are counted or ignored', () => {
+  const root = tempDir('agent-setup-proj-');
+  const { home, dir } = fakeHome(root);
+  writeFileSync(join(dir, 'huge.jsonl'), 'x'.repeat(50));
+  const r = extractSessions(root, { home, maxBytes: 40 });
+  assert.equal(r.sessions, 0);
+  assert.equal(r.skipped, 4);
+  const r2 = extractSessions(root, { home });
+  assert.equal(r2.skipped, 0);
+  assert.equal(r2.sessions, 4);
+  // the slug entry is a file, not a folder: nothing to read
+  const odd = tempDir('agent-setup-home-');
+  mkdirSync(join(odd, '.claude', 'projects'), { recursive: true });
+  writeFileSync(join(odd, '.claude', 'projects', slugOf(root)), 'not a folder');
+  assert.deepEqual(extractSessions(root, { home: odd }), { sessions: 0, skipped: 0, events: [] });
 });
 
 test('secrets are masked before the text is cut: no half of a token survives the cut', () => {
@@ -147,6 +209,7 @@ test('sessions: CLI prints JSON, writes --out, rejects bad --since and --max', (
   const r = run(['sessions', root, '--home', home]);
   assert.equal(r.code, 0);
   assert.equal(JSON.parse(r.out).events.length, 4);
+  assert.equal(JSON.parse(r.out).skipped, 0);
   const outFile = join(tempDir('agent-setup-out-'), 'ev.json');
   const w = run(['sessions', root, '--home', home, '--max', '1', '--out', outFile]);
   assert.equal(w.code, 0);

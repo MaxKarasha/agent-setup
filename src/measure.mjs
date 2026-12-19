@@ -227,8 +227,15 @@ export function summarize(lines, root) {
   return { sessions: sessions.size, loads, byReason, labels: { sessions: 'measured', count: 'measured', chars: 'measured', tokens: 'estimated' } };
 }
 
-/** Terminal text of a summary; logged paths are repository text, so they go through `safeText`. */
-export function formatSummary(summary) {
+/** `path` with the user's home directory shown as `~` (shared output must not carry it). */
+function tildePath(path, home) {
+  if (path === home) return '~';
+  const prefix = home.endsWith(sep) ? home : home + sep;
+  return path.startsWith(prefix) ? `~/${path.slice(prefix.length).split(sep).join('/')}` : path;
+}
+
+/** Terminal text of a summary; logged paths are repository text, so they go through `safeText`. `home` replaces the real home directory (tests pass it). */
+export function formatSummary(summary, { home = homedir() } = {}) {
   const lines = [`sessions: ${summary.sessions} (measured)`];
   if (summary.loads.length === 0) {
     lines.push('no loads logged');
@@ -236,7 +243,7 @@ export function formatSummary(summary) {
   }
   const text = (v) => safeText(v, { oneLine: true });
   const num = (n) => (n === null ? '-' : String(n));
-  const rows = summary.loads.map((l) => [text(l.path), text(l.reason), String(l.count), num(l.chars), num(l.tokens), l.tokens === null ? '-' : String(l.count * l.tokens)]);
+  const rows = summary.loads.map((l) => [text(tildePath(l.path, home)), text(l.reason), String(l.count), num(l.chars), num(l.tokens), l.tokens === null ? '-' : String(l.count * l.tokens)]);
   const head = ['file', 'reason', 'loads', 'chars', 'tokens/load', 'tokens total'];
   const widths = head.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
   const fmtRow = (r) => r.map((c, i) => (i < 2 ? c.padEnd(widths[i]) : c.padStart(widths[i]))).join('  ');

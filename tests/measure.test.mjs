@@ -244,6 +244,18 @@ test('summarize: log values are untrusted (__proto__ reason, control characters,
   assert.match(formatSummary(s), /-/);
 });
 
+test('formatSummary shows paths under the home directory as ~/ and leaves other paths alone', () => {
+  const home = tempDir('agent-setup-home-');
+  const dir = tempDir('agent-setup-measure-');
+  const row = (file_path) => JSON.stringify({ session_id: 's', file_path, load_reason: 'session_start' });
+  const s = summarize([row('~/.claude/CLAUDE.md'), row(join(home, '.claude', 'rules', 'r.md')), row('a.md')], dir);
+  const text = formatSummary(s, { home });
+  assert.ok(!text.includes(home));
+  assert.match(text, /~\/\.claude\/rules\/r\.md/);
+  assert.match(text, /~\/\.claude\/CLAUDE\.md/);
+  assert.match(text, /a\.md/);
+});
+
 test('a log larger than the cap is an input error', () => {
   const dir = tempDir('agent-setup-measure-');
   mkdirSync(join(dir, '.agent-setup'));
