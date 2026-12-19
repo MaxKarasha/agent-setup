@@ -11,7 +11,8 @@ and the limits of each run in [loading-facts](docs/research/2026-12-19-loading-f
 documentation.
 
 - A lazily loaded file over the size cap reaches the model only up to the cap. The documented rule is 40,000
-  characters on 200K-window models and 150,000 on recent 1M-window models
+  characters on 200K-window models, 200,000 on Opus 4.6 and Sonnet 4.6 with a 1M window, and 150,000 on later models
+  with a 1M window
   ([docs](https://code.claude.com/docs/en/memory#claude-ignores-the-end-of-my-subdirectory-claude-md)); in our
   sessions on `haiku`, a lazily loaded file was cut at about 150,000 characters, at a line boundary. Nothing in the
   file shows where the cut falls. PB003 reports the file, the line of the cut, the window sizes it applies to, and the

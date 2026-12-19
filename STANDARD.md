@@ -230,7 +230,7 @@ executive report names them instead of inflating the dollar figure.
 | Other limit | Value | Basis |
 |---|---|---|
 | Lazy file warning | 30,000 chars, a margin under the documented 40,000 of 200K windows | heuristic |
-| Truncation modelled at | 150,000 chars with the default `contextWindow` of 1,000,000; 40,000 when it is 200,000 or less | measured; docs |
+| Truncation modelled at | 150,000 chars with the default `contextWindow` of 1,000,000 (the documented limit of later 1M-window models, and what we measured on `haiku`); 40,000 when it is 200,000 or less. The documented 200,000 of Opus 4.6 and Sonnet 4.6 on a 1M window is not modelled: set `truncationLimit` to use it | measured; docs |
 | SessionStart hook output | 2,000 chars, measured only with `--run-hooks` | heuristic |
 | Model-invocable skill description | 400 chars | heuristic |
 
