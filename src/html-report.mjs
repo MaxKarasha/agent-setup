@@ -474,7 +474,7 @@ ${value}
 
 const EFFECT = {
   PB003: 'The text past the cut, rules included, reaches the model again.',
-  PB004: 'The guardrail is read early instead of at the end of a long file.',
+  PB004: 'The guardrail stays out of the tail a size cap would cut first.',
   PB007: 'The agent stops looking for a file that is not there.',
   PB008: 'Teammates, CI and a fresh clone get the same instructions as this machine.',
   PB014: 'The agent follows the version the code uses.',

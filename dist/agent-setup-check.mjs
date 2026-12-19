@@ -2571,10 +2571,10 @@ var CATALOG = Object.freeze([
   det(
     "PB004",
     "late-safety-rule",
-    "medium",
-    'A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of a long instruction file. A study of 1,650 Claude Code sessions found no effect of instruction position on adherence; the risk is that the tail is what a size cap cuts first if a lazily loaded file grows.',
+    "low",
+    'A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of a long lazily loaded file (nested `CLAUDE.md`, its imports, a path rule). The tail is what the size cap cuts first if the file grows; position itself has no measured effect on adherence (a study of 1,650 Claude Code sessions found none).',
     "Move guardrails to the top of the file or into the root `CLAUDE.md`; better still, enforce them with `permissions.deny` or a hook.",
-    "A file over 200 lines has a safety keyword after 70% of its lines and the line still reaches the model.",
+    "A lazily loaded file over 200 lines has a safety keyword after 70% of its lines and the line still reaches the model. Startup files are not checked: they are never cut.",
     "The keyword is part of an example or a quoted message, not a rule."
   ),
   det(
@@ -3092,7 +3092,7 @@ function bloatFindings(core, cuts) {
 function lateSafetyFindings(core, cuts) {
   const out = [];
   const win = configuredWindow(core.config);
-  const loaded2 = new Set(core.startDirs.flatMap((d) => [...d.startup.map((f) => f.path), ...d.lazy.flatMap((a) => a.files.map((f) => f.path)), ...d.pathRules.map((r) => r.path)]));
+  const loaded2 = new Set(core.startDirs.flatMap((d) => [...d.lazy.flatMap((a) => a.files.map((f) => f.path)), ...d.pathRules.filter((r) => !r.parseError).map((r) => r.path)]));
   for (const [path, { text: text2 }] of core.texts) {
     if (!loaded2.has(path)) continue;
     const total = text2.replace(/\n$/, "").split("\n").length;

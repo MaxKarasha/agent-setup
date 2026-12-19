@@ -560,3 +560,17 @@ test('CLI: an invalid .agent-setup.json is reported with its reason and exit cod
     assert.match(cli(['scan', dir, '--home', HOME]).stderr, new RegExp(reason.replace(/[[\].*+?^${}()|\\"]/g, '\\$&')), text);
   }
 });
+
+test('PB004: a late safety rule is low in a lazily loaded file and not reported in a startup file', () => {
+  const long = (tail) => `# Notes\n\n${Array.from({ length: 300 }, (_, i) => `- Note ${i}: keep the build green.`).join('\n')}\n${tail}\n`;
+  const late = '- Never run `terraform apply` against prod.';
+  const startup = run(makeRepo({ 'CLAUDE.md': long(late), 'src/a.js': 'x\n' }));
+  assert.equal(byId(startup, 'PB004').length, 0);
+  const lazy = run(makeRepo({ 'CLAUDE.md': '# X\n', 'api/CLAUDE.md': long(late), 'api/a.js': 'x\n' }));
+  const found = byId(lazy, 'PB004');
+  assert.equal(found.length, 1);
+  assert.equal(found[0].file, 'api/CLAUDE.md');
+  assert.equal(found[0].severity, 'low');
+  const rule = run(makeRepo({ 'CLAUDE.md': '# X\n', '.claude/rules/infra.md': `---\npaths:\n  - "infra/**"\n---\n${long(late)}`, 'infra/main.tf': 'x\n' }));
+  assert.equal(byId(rule, 'PB004').length, 1);
+});

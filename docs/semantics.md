@@ -75,8 +75,9 @@ measured.
 
 ## PB004 late-safety-rule
 
-**Checks:** a loaded instruction file over 200 lines with a safety keyword (the PB003 list) after 70% of its lines,
-on a line that still reaches the model. Confidence medium: a keyword can sit in an example.
+**Checks:** a lazily loaded instruction file (a nested `CLAUDE.md`, its imports, a path rule) over 200 lines with a
+safety keyword (the PB003 list) after 70% of its lines, on a line that still reaches the model. Startup files are not
+checked: they are never cut (fact d). Severity low, confidence medium: a keyword can sit in an example.
 
 **Basis (project heuristic):** the spec's position check, "safety/process keywords in the last 30% of a big file"
 (design spec §6.2). No vendor sentence states that position changes adherence; the related vendor statement is about

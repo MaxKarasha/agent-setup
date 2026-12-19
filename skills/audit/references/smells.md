@@ -13,7 +13,7 @@ Effort is the estimated cost to apply the usual fix: S under an hour, M a few ho
 | [PB001](#pb001-eager-import) | eager-import | high | S | scanner | An `@import` in a startup file pulls a data file, a large document or history into every session. |
 | [PB002](#pb002-context-bloat) | context-bloat | medium | M | scanner | An instruction file is longer than the documented target: a start file over 200 lines, or a lazily loaded file over 30,000 characters. |
 | [PB003](#pb003-truncation-loss) | truncation-loss | high | M | scanner | A lazily loaded file is longer than the size cap, so the model receives only its start; the rest, rules included, never reaches it. |
-| [PB004](#pb004-late-safety-rule) | late-safety-rule | medium | S | scanner | A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of a long instruction file. A study of 1,650 Claude Code sessions found no effect of instruction position on adherence; the risk is that the tail is what a size cap cuts first if a lazily loaded file grows. |
+| [PB004](#pb004-late-safety-rule) | late-safety-rule | low | S | scanner | A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of a long lazily loaded file (nested `CLAUDE.md`, its imports, a path rule). The tail is what the size cap cuts first if the file grows; position itself has no measured effect on adherence (a study of 1,650 Claude Code sessions found none). |
 | [PB005](#pb005-over-broad-trigger) | over-broad-trigger | high | S | scanner | A pointer tells the agent to read a large document before any edit or task, so it loads for work that never needed it. |
 | [PB006](#pb006-over-loading) | over-loading | medium | S | scanner | A path rule matches far more files than its content concerns, so it loads on most edits in its area. |
 | [PB007](#pb007-broken-pointer) | broken-pointer | medium | S | scanner | An instruction file points to a file that does not exist in the repository. |
@@ -84,11 +84,11 @@ A lazily loaded file is longer than the size cap, so the model receives only its
 
 ## PB004 late-safety-rule
 
-Severity medium, found by the scanner; effort S (under an hour, estimated).
+Severity low, found by the scanner; effort S (under an hour, estimated).
 
-A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of a long instruction file. A study of 1,650 Claude Code sessions found no effect of instruction position on adherence; the risk is that the tail is what a size cap cuts first if a lazily loaded file grows.
+A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of a long lazily loaded file (nested `CLAUDE.md`, its imports, a path rule). The tail is what the size cap cuts first if the file grows; position itself has no measured effect on adherence (a study of 1,650 Claude Code sessions found none).
 
-- **Signal:** A file over 200 lines has a safety keyword after 70% of its lines and the line still reaches the model.
+- **Signal:** A lazily loaded file over 200 lines has a safety keyword after 70% of its lines and the line still reaches the model. Startup files are not checked: they are never cut.
 - **Fix:** Move guardrails to the top of the file or into the root `CLAUDE.md`; better still, enforce them with `permissions.deny` or a hook.
 - **When not to act:** The keyword is part of an example or a quoted message, not a rule.
 - **Why it matters:** [docs/semantics.md#pb004-late-safety-rule](../../../docs/semantics.md#pb004-late-safety-rule)

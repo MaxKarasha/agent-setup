@@ -415,8 +415,8 @@ turns scan facts into findings, including true and false positive examples for e
 Splitting a file is justified by context cost and relevance, in the research note's words, not by adherence: a
 factorial study of 1,650 Claude Code sessions found no detectable effect of file size or instruction position on one
 simple rule ([external research §2][research-2]). Nothing here moves a rule up a file to make it stick.
-[PB004](skills/audit/references/smells.md#pb004-late-safety-rule) still flags guardrails in a long file's last 30%,
-because in a lazily loaded file that tail is what a size cap cuts first. Fixed instruction counts ("models follow 150
+[PB004](skills/audit/references/smells.md#pb004-late-safety-rule) flags guardrails in the last 30% of a long lazily
+loaded file only, as a low finding, because that tail is what a size cap cuts first; startup files are never cut. Fixed instruction counts ("models follow 150
 rules") and capital letters as a fix have no support
 ([external research §8](docs/research/2026-12-19-external-research.md#8-claims-flagged-as-weak--vibes)). No
 percentage of saved tokens or improved outcomes appears here, because none was measured across repositories; the

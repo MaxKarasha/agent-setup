@@ -193,7 +193,9 @@ function bloatFindings(core, cuts) {
 function lateSafetyFindings(core, cuts) {
   const out = [];
   const win = configuredWindow(core.config);
-  const loaded = new Set(core.startDirs.flatMap((d) => [...d.startup.map((f) => f.path), ...d.lazy.flatMap((a) => a.files.map((f) => f.path)), ...d.pathRules.map((r) => r.path)]));
+  // Only lazily loaded files (nested `CLAUDE.md`, their imports, path rules): their tail is what a size cap cuts first.
+  // Startup files are never cut, and position itself has no measured effect on adherence, so they are not checked.
+  const loaded = new Set(core.startDirs.flatMap((d) => [...d.lazy.flatMap((a) => a.files.map((f) => f.path)), ...d.pathRules.filter((r) => !r.parseError).map((r) => r.path)]));
   for (const [path, { text }] of core.texts) {
     if (!loaded.has(path)) continue;
     const total = text.replace(/\n$/, '').split('\n').length;
