@@ -1,7 +1,7 @@
 # Fan-out for class L and XL
 
-Read it in step 4 when `scan.profile.class` is `L` or `XL`. One subagent per area keeps each area's files out of
-your context; you keep the cross-area judgement.
+Read it in step 4 when `scan.profile.class` is `L` or `XL`. Each area goes to one subagent; cross-area judgement
+stays with you.
 
 ## Areas
 
@@ -11,9 +11,8 @@ settings and hooks, stays with you. With more than 8 areas, group the smallest o
 
 ## Dispatch
 
-Dispatch all area subagents in one message, so they run in parallel, as general-purpose subagents (the read-only
-Explore agent skims excerpts and starts without `CLAUDE.md`). Each brief carries everything the subagent needs,
-because it sees nothing of this conversation:
+Dispatch the area subagents as general-purpose subagents, not Explore: the read-only Explore agent skims excerpts and
+starts without `CLAUDE.md`. Each brief carries:
 
 - The repository root, the area directory, the chosen language, the CLI path from `SKILL.md`.
 - Run `agent-setup scan --area <dir> --out .agent-setup/area-<dir with / as ->.json`.

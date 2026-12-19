@@ -210,7 +210,7 @@ function lateSafetyFindings(core, cuts) {
       key: 'late-safety',
       file: path,
       line: late[0].line,
-      message: `${path} has ${plural(late.length, 'safety rule line')} in its last 30% (after line ${fmt(from)} of ${fmt(total)}), where a long file is easiest to miss.`,
+      message: `${path} has ${plural(late.length, 'safety rule line')} in its last 30% (after line ${fmt(from)} of ${fmt(total)}).`,
       evidence: `${path}:${late[0].line}: ${quote(late[0].text)}`,
       confidence: 'medium',
     }));

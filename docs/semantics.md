@@ -82,6 +82,11 @@ on a line that still reaches the model. Confidence medium: a keyword can sit in 
 (design spec §6.2). No vendor sentence states that position changes adherence; the related vendor statement is about
 length: "Longer files consume more context and reduce adherence." (https://code.claude.com/docs/en/memory)
 
+**Against a position effect:** a factorial study of 1,650 Claude Code sessions found no detectable effect of
+instruction position on one simple rule, and "lost in the middle" (2023 models) puts the weakest recall in the middle
+of a context, not at its end (docs/research/2026-12-19-external-research.md §2). The check therefore claims no
+adherence effect; what it guards against is the tail of a lazily loaded file being the first part a size cap cuts.
+
 ## PB005 over-broad-trigger
 
 **Checks:** a pointer line with an over-broad phrase ("before editing any file", "always read", "before any change",

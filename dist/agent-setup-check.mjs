@@ -2572,7 +2572,7 @@ var CATALOG = Object.freeze([
     "PB004",
     "late-safety-rule",
     "medium",
-    'A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of a long instruction file, where it is easiest to miss.',
+    'A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of a long instruction file. A study of 1,650 Claude Code sessions found no effect of instruction position on adherence; the risk is that the tail is what a size cap cuts first if a lazily loaded file grows.',
     "Move guardrails to the top of the file or into the root `CLAUDE.md`; better still, enforce them with `permissions.deny` or a hook.",
     "A file over 200 lines has a safety keyword after 70% of its lines and the line still reaches the model.",
     "The keyword is part of an example or a quoted message, not a rule."
@@ -2674,7 +2674,7 @@ var CATALOG = Object.freeze([
     "A credential sits in an agent configuration or instruction file.",
     "Rotate the credential, remove it from the file and read it from the environment.",
     "A known token pattern (GitHub, Slack, AWS, Figma, `sk-`, private key) in settings, `.mcp.json` or an instruction file.",
-    "Never: even a revoked token teaches the pattern to copy."
+    "Never, a revoked token included: the scanner cannot tell it from a live one."
   ),
   det(
     "PB016",
@@ -2682,7 +2682,7 @@ var CATALOG = Object.freeze([
     "low",
     "Permissions live only in one person's local settings, so every teammate approves the same commands again and the team has no shared policy.",
     "Move common allow rules and every deny rule to the shared `.claude/settings.json`.",
-    "More than 20 local allow rules while the shared settings have no allow or deny rules.",
+    "More than 20 local allow rules (a project threshold) while the shared settings have no allow or deny rules.",
     "A one-person repository."
   ),
   det(
@@ -2691,7 +2691,7 @@ var CATALOG = Object.freeze([
     "low",
     "A model-invocable skill has a long description, and every description is in context on every turn.",
     "Shorten the description to what and when (under 400 characters), or set `disable-model-invocation: true` for skills users call by name.",
-    "A model-invocable skill whose description plus `when_to_use` exceeds `skillDescWarn` characters (400).",
+    "A model-invocable skill whose description plus `when_to_use` exceeds `skillDescWarn` characters (400, a project heuristic; the docs cut the listing entry at 1,536).",
     "The skill is invoked often enough that a precise description pays for itself."
   ),
   det(
@@ -2700,7 +2700,7 @@ var CATALOG = Object.freeze([
     "high",
     "What every session loads before the first prompt exceeds the budget for the repository's class.",
     "Move task-only material out of the start path (see PB001, PB002, PB005, PB011 findings for the largest pieces).",
-    "Estimated tokens of committed startup files exceed the class budget (S 2,000, M 3,500, L 5,000, XL 6,000). High beyond 20% over the budget, medium within the estimate's error.",
+    "Estimated tokens of committed startup files exceed the class budget (S 2,000, M 3,500, L 5,000, XL 6,000). High beyond 20% over the budget, medium within that margin, an assumed estimate error that is not measured. `check` warns on it by default.",
     "The team pinned a larger budget in `.agent-setup.json` after measuring."
   ),
   det(
@@ -2761,7 +2761,7 @@ var CATALOG = Object.freeze([
     "PB025",
     "adr-without-rejected-alternatives",
     "low",
-    "A decision record does not say which options were rejected and why, so agents and people re-propose them.",
+    "A decision record does not say which options were rejected and why, so nothing in it answers a re-proposal (one practitioner reports the section stops them; not measured more widely).",
     'Add an "Alternatives considered" or "Rejected alternatives" section with one reason per option.',
     "An ADR file without an alternatives heading or bold label. Sections embedded in a larger document are not checked.",
     "The decision had no real alternative and the record says so."
@@ -3109,7 +3109,7 @@ function lateSafetyFindings(core, cuts) {
       key: "late-safety",
       file: path,
       line: late[0].line,
-      message: `${path} has ${plural(late.length, "safety rule line")} in its last 30% (after line ${fmt(from)} of ${fmt(total)}), where a long file is easiest to miss.`,
+      message: `${path} has ${plural(late.length, "safety rule line")} in its last 30% (after line ${fmt(from)} of ${fmt(total)}).`,
       evidence: `${path}:${late[0].line}: ${quote(late[0].text)}`,
       confidence: "medium"
     }));

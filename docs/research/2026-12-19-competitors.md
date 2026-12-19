@@ -12,7 +12,7 @@ Claude Code now ships the following (source: https://code.claude.com/docs/en/com
 - **`/doctor prompt-audit [path]`** (v2.1.283+) "checks your CLAUDE.md files, skills, and other configuration for outdated or conflicting instructions".
 - **`/context [all]`**: a live context grid with optimisation suggestions for memory bloat and context-heavy tools.
 - **`/insights`**: an HTML report on your recent sessions.
-- **`/code-review`**: checks the diff against broken CLAUDE.md rules at medium effort and above.
+- **`/code-review`**: checks the diff against broken CLAUDE.md rules at medium effort and above, but classes such a break as a nit; on Claude Opus 5.5 or later and Fable models, every level below `max` leaves nits out unless you pass `--include-nits` (https://code.claude.com/docs/en/code-review-local).
 - **`InstructionsLoaded` hook**: fires when a CLAUDE.md or `.claude/rules/*.md` file loads. The matcher takes `session_start`, `nested_traversal`, `path_glob_match`, `include` or `compact`. The hook cannot block.
 - **`/init`** with `CLAUDE_CODE_NEW_INIT=1`: an interactive flow that also covers skills, hooks and personal memory.
 

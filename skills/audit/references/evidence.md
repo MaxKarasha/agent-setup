@@ -28,16 +28,17 @@ Before calling it a violation, check when the rule was first added:
 Classify each violated rule by what the agent had in context when it acted. Run `agent-setup explain <event path>`
 (and `explain <dir>` for the start directory, the root unless the evidence says otherwise) to see what loads.
 
-- **Absence**: the rule was not in context. Typical causes: it lives in a path rule whose glob does not match the
+- Absence: the rule was not in context. Typical causes: it lives in a path rule whose glob does not match the
   edited file, in an area file for another area, past the truncation cut, in an ancestor `@import` for a session
   started below it, behind a pointer without a trigger, or in a nested file the agent never triggered because it only
   searched. *Proposal*: make it reachable at the tier where the work happens (fix the glob, move the line to T1 or the
   area file, add a routed row). A hook here would fix a symptom of a loading problem.
-- **Dilution**: the rule was in context but buried: startup over budget, the rule in the last 30% of a long file, one
-  line among hundreds of unrelated ones, or contradicted by another loaded line. *Proposal*: slim the surroundings
-  (move task-only material out, delete no-ops and duplicates), move the rule up, or resolve the conflict.
-- **Defiance**: the rule was in context, near the top of a file within budget, unambiguous, and the agent still acted
-  against it, in more than one session. *Proposal*: enforce it in T3: a PreToolUse hook that parses the command and
+- Dilution: the rule was in context among material that crowds it: startup over budget, one line among hundreds of
+  unrelated ones, or contradicted by another loaded line. Do not classify by position in the file: a study of 1,650
+  Claude Code sessions found no position effect. *Proposal*: slim the surroundings (move task-only material out,
+  delete no-ops and duplicates) or resolve the conflict.
+- Defiance: the rule was in context, in a file within budget, unambiguous, and the agent still acted against it, in
+  more than one session. *Proposal*: enforce it in T3: a PreToolUse hook that parses the command and
   exits 2 to block it (argument-level bans such as `--force`), a `permissions.deny` entry for a whole command, a lint
   rule or test for code. Only defiance justifies a hook, and only for a violation the events show.
 

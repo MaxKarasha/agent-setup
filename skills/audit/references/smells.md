@@ -13,7 +13,7 @@ Effort is the estimated cost to apply the usual fix: S under an hour, M a few ho
 | [PB001](#pb001-eager-import) | eager-import | high | S | scanner | An `@import` in a startup file pulls a data file, a large document or history into every session. |
 | [PB002](#pb002-context-bloat) | context-bloat | medium | M | scanner | An instruction file is longer than the documented target: a start file over 200 lines, or a lazily loaded file over 30,000 characters. |
 | [PB003](#pb003-truncation-loss) | truncation-loss | high | M | scanner | A lazily loaded file is longer than the size cap, so the model receives only its start; the rest, rules included, never reaches it. |
-| [PB004](#pb004-late-safety-rule) | late-safety-rule | medium | S | scanner | A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of a long instruction file, where it is easiest to miss. |
+| [PB004](#pb004-late-safety-rule) | late-safety-rule | medium | S | scanner | A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of a long instruction file. A study of 1,650 Claude Code sessions found no effect of instruction position on adherence; the risk is that the tail is what a size cap cuts first if a lazily loaded file grows. |
 | [PB005](#pb005-over-broad-trigger) | over-broad-trigger | high | S | scanner | A pointer tells the agent to read a large document before any edit or task, so it loads for work that never needed it. |
 | [PB006](#pb006-over-loading) | over-loading | medium | S | scanner | A path rule matches far more files than its content concerns, so it loads on most edits in its area. |
 | [PB007](#pb007-broken-pointer) | broken-pointer | medium | S | scanner | An instruction file points to a file that does not exist in the repository. |
@@ -34,7 +34,7 @@ Effort is the estimated cost to apply the usual fix: S under an hour, M a few ho
 | [PB022](#pb022-no-edit-time-checks) | no-edit-time-checks | low | S | scanner | The repository has a linter or formatter but no hook runs it when the agent edits, so style rules rely on prose. |
 | [PB023](#pb023-archive-cited-as-current) | archive-cited-as-current | medium | S | scanner | A current instruction points at an archived hand-off, plan or superseded decision as if it were still valid. |
 | [PB024](#pb024-placeholder-in-always-on) | placeholder-in-always-on | low | S | scanner | An always-on file holds an unfilled placeholder (`TODO`, `TBD`, `<fill …>`), which costs context and tells the agent nothing. |
-| [PB025](#pb025-adr-without-rejected-alternatives) | adr-without-rejected-alternatives | low | M | scanner | A decision record does not say which options were rejected and why, so agents and people re-propose them. |
+| [PB025](#pb025-adr-without-rejected-alternatives) | adr-without-rejected-alternatives | low | M | scanner | A decision record does not say which options were rejected and why, so nothing in it answers a re-proposal (one practitioner reports the section stops them; not measured more widely). |
 | [PB026](#pb026-settings-gotcha) | settings-gotcha | medium | S | scanner | A settings file does not do what it looks like: a rule another rule shadows, a redundant rule, a file that does not parse, or a personal file that git publishes. |
 | [PB101](#pb101-lint-leakage) | lint-leakage | medium | M | model | Prose states a rule a linter or formatter could enforce. |
 | [PB102](#pb102-skill-leakage) | skill-leakage | medium | M | model | A step-by-step procedure sits in an always-on file instead of a skill. |
@@ -86,7 +86,7 @@ A lazily loaded file is longer than the size cap, so the model receives only its
 
 Severity medium, found by the scanner; effort S (under an hour, estimated).
 
-A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of a long instruction file, where it is easiest to miss.
+A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of a long instruction file. A study of 1,650 Claude Code sessions found no effect of instruction position on adherence; the risk is that the tail is what a size cap cuts first if a lazily loaded file grows.
 
 - **Signal:** A file over 200 lines has a safety keyword after 70% of its lines and the line still reaches the model.
 - **Fix:** Move guardrails to the top of the file or into the root `CLAUDE.md`; better still, enforce them with `permissions.deny` or a hook.
@@ -211,7 +211,7 @@ A credential sits in an agent configuration or instruction file.
 
 - **Signal:** A known token pattern (GitHub, Slack, AWS, Figma, `sk-`, private key) in settings, `.mcp.json` or an instruction file.
 - **Fix:** Rotate the credential, remove it from the file and read it from the environment.
-- **When not to act:** Never: even a revoked token teaches the pattern to copy.
+- **When not to act:** Never, a revoked token included: the scanner cannot tell it from a live one.
 - **Why it matters:** [docs/semantics.md#pb015-secret-in-agent-config](../../../docs/semantics.md#pb015-secret-in-agent-config)
 
 ## PB016 personal-permission-sprawl
@@ -220,7 +220,7 @@ Severity low, found by the scanner; effort S (under an hour, estimated).
 
 Permissions live only in one person's local settings, so every teammate approves the same commands again and the team has no shared policy.
 
-- **Signal:** More than 20 local allow rules while the shared settings have no allow or deny rules.
+- **Signal:** More than 20 local allow rules (a project threshold) while the shared settings have no allow or deny rules.
 - **Fix:** Move common allow rules and every deny rule to the shared `.claude/settings.json`.
 - **When not to act:** A one-person repository.
 - **Why it matters:** [docs/semantics.md#pb016-personal-permission-sprawl](../../../docs/semantics.md#pb016-personal-permission-sprawl)
@@ -231,7 +231,7 @@ Severity low, found by the scanner; effort S (under an hour, estimated).
 
 A model-invocable skill has a long description, and every description is in context on every turn.
 
-- **Signal:** A model-invocable skill whose description plus `when_to_use` exceeds `skillDescWarn` characters (400).
+- **Signal:** A model-invocable skill whose description plus `when_to_use` exceeds `skillDescWarn` characters (400, a project heuristic; the docs cut the listing entry at 1,536).
 - **Fix:** Shorten the description to what and when (under 400 characters), or set `disable-model-invocation: true` for skills users call by name.
 - **When not to act:** The skill is invoked often enough that a precise description pays for itself.
 - **Why it matters:** [docs/semantics.md#pb017-skill-listing-bloat](../../../docs/semantics.md#pb017-skill-listing-bloat)
@@ -242,7 +242,7 @@ Severity high, found by the scanner; effort M (a few hours to a day, estimated).
 
 What every session loads before the first prompt exceeds the budget for the repository's class.
 
-- **Signal:** Estimated tokens of committed startup files exceed the class budget (S 2,000, M 3,500, L 5,000, XL 6,000). High beyond 20% over the budget, medium within the estimate's error.
+- **Signal:** Estimated tokens of committed startup files exceed the class budget (S 2,000, M 3,500, L 5,000, XL 6,000). High beyond 20% over the budget, medium within that margin, an assumed estimate error that is not measured. `check` warns on it by default.
 - **Fix:** Move task-only material out of the start path (see PB001, PB002, PB005, PB011 findings for the largest pieces).
 - **When not to act:** The team pinned a larger budget in `.agent-setup.json` after measuring.
 - **Why it matters:** [docs/semantics.md#pb018-budget-exceeded](../../../docs/semantics.md#pb018-budget-exceeded)
@@ -317,7 +317,7 @@ An always-on file holds an unfilled placeholder (`TODO`, `TBD`, `<fill …>`), w
 
 Severity low, found by the scanner; effort M (a few hours to a day, estimated).
 
-A decision record does not say which options were rejected and why, so agents and people re-propose them.
+A decision record does not say which options were rejected and why, so nothing in it answers a re-proposal (one practitioner reports the section stops them; not measured more widely).
 
 - **Signal:** An ADR file without an alternatives heading or bold label. Sections embedded in a larger document are not checked.
 - **Fix:** Add an "Alternatives considered" or "Rejected alternatives" section with one reason per option.

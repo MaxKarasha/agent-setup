@@ -1,6 +1,6 @@
 # Apply
 
-Read it in step 8. The user picked the item or rejected it; you decide the exact text.
+Read it in step 8.
 
 ## The cycle, for every item
 
@@ -12,7 +12,7 @@ Read it in step 8. The user picked the item or rejected it; you decide the exact
 5. Check the item's own effect: `agent-setup explain <dir or file>` for loading changes, `agent-setup scan` for
    findings. An item whose effect does not show is reported as such, not as done.
 
-**Annotate rather than rewrite** prose a person wrote, unless the item says rewrite: move it verbatim, cut it
+Annotate rather than rewrite prose a person wrote, unless the item says rewrite: move it verbatim, cut it
 verbatim, or add a block-level HTML comment (`<!-- agent-setup: … -->`), which Claude Code strips before injection
 and so costs no context. Safety and guardrail lines move first and land at the top of their new file.
 
@@ -44,9 +44,8 @@ A ban on an argument (`git push --force`) slips past prefix rules: `git push -f`
 reads `tool_input.command` from the JSON on stdin, parses it, and on a match prints the reason to stderr and exits 2,
 which blocks the call and shows Claude the reason; it exits 0 otherwise. Such a hook is for defiance (`evidence.md`).
 
-Describe the effect as "blocks the listed forms", never as "enforced". Tell the user that for a session started in a
-subdirectory, root hooks and a root `Read` deny rule do not protect it (measured, Claude Code 2.1.353); other deny
-rules are untested.
+Describe the effect as "blocks the listed forms", never as "enforced", and tell the user that sessions started in a
+subdirectory may not get the root's deny rules or hooks (`judgement.md`, Loading consequences).
 
 ## Decisions view (PB012)
 
@@ -83,15 +82,13 @@ Ask first: this adds files that run in the team's pipeline.
 
 ## Secrets (PB015)
 
-Tell the user to rotate the credential first: if the file was ever committed, the value is in git history and
-removing it now does not un-leak it. Then remove the value from the file (replace it with an environment variable
-reference if the config needs one). History rewriting is the user's call; name it as an option. Keep the value out
-of every output, command line and backup listing you show.
+Tell the user to rotate the credential before anything else, then replace the value with an environment variable
+reference if the config needs one. History rewriting is the user's call. Keep the value out of every output, command
+line and backup listing you show.
 
 ## Agent contract and other T1 lines
 
-Insert the block under its own heading near the top of the root `CLAUDE.md`; one line per rule, in the chosen
-language. Leave existing lines that already say the same thing in place and skip that rule.
+Insert the block under its own heading in the root `CLAUDE.md`, one line per rule, in the chosen language.
 
 ## Verdicts
 

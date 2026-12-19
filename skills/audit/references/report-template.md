@@ -41,7 +41,7 @@ alternative starts with `[do-nothing]`):
 {
   "id": "PB003", "severity": "critical", "file": "web/CLAUDE.md", "line": 3101, "fingerprint": "544b37904bd3",
   "title": "Git rule past the truncation cut",
-  "evidence": "web/CLAUDE.md is 160,000 chars; on 1M-window models only lines 1-3,000 arrive; line 3101 \"Never run git commit without asking first.\" is past the cut (scan, estimated)",
+  "evidence": "web/CLAUDE.md is 160,000 chars; on 1M-window models only about the first 150,000 chars arrive, cut at a line boundary; line 3101 \"Never run git commit without asking first.\" is past the cut (scan, estimated)",
   "conclusion": "…", "proposal": "…", "effect": "…",
   "cost": "M", "confidence": "high", "label": "estimated", "verdict": "proposed",
   "alternatives": ["do nothing: …the reason…", "…"]
@@ -55,16 +55,16 @@ Envelope: `{"schemaVersion": 1, "language": "<code>", "generatedAt": "<ISO time>
 
 Headings and prose in the chosen language, in this order. Every number keeps its label.
 
-1. **Summary for leaders**: five lines: excess context in money per team-month (with the assumptions: model, team
+1. Summary for leaders: five lines: excess context in money per team-month (with the assumptions: model, team
    size, sessions, turns, from `.agent-setup.json` `cost` or the defaults, and how to change them), context share at
    start and after first touch of the heaviest area, rules the agent may never see, maturity level, and the one
-   change you recommend first. With caching, always-on tokens are cheap per turn; say that the larger costs are lost
-   rules, earlier compaction and rework, rather than inflating the dollar figure.
-2. **Profile and class**: files, areas, workspaces, class, and why that class.
-3. **Startup cost**: a table per start directory: now, projected, budget.
-4. **Findings**, by severity. Each: id and title, file:line, then *evidence* → *conclusion* → *proposal* → effect →
+   change you recommend first. With caching, always-on tokens are cheap per turn; name what the dollar figure leaves
+   out (lost rules, earlier compaction, rework, none of them measured) instead of inflating it.
+2. Profile and class: files, areas, workspaces, class, and why that class.
+3. Startup cost: a table per start directory: now, projected, budget.
+4. Findings, by severity. Each: id and title, file:line, then *evidence* → *conclusion* → *proposal* → effect →
    cost → alternatives (do nothing first, with its reason) → confidence.
-5. **Keep: good practices found.**
-6. **Plan**: numbered items the user can pick by number, each naming its findings, files and cost.
-7. **Built-ins worth running.**
-8. **Not verified.**
+5. Keep: good practices found.
+6. Plan: numbered items the user can pick by number, each naming its findings, files and cost.
+7. Built-ins worth running.
+8. Not verified.

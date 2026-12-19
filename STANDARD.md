@@ -1,8 +1,8 @@
 # Agent Setup Standard v0.1
 
-This standard describes where each kind of project knowledge lives in a Claude Code repository, what makes it load,
-and what enforces it. It is written for the people who decide how a shared repository is set up: maintainers, tech
-leads, architects. Personal setups (`~/.claude`, `CLAUDE.local.md`) appear only where they change what the team gets.
+This standard describes where each kind of project knowledge lives in a shared Claude Code repository, what makes it
+load, and what enforces it. Personal setups (`~/.claude`, `CLAUDE.local.md`) appear only where they change what the
+team gets.
 
 It assumes you know the basics on the [memory page](https://code.claude.com/docs/en/memory) and the
 [best-practices page](https://code.claude.com/docs/en/best-practices), and that you have run `/doctor`. Those cover one
@@ -13,7 +13,8 @@ how decisions and rules are kept apart from their history, and a CI gate that ke
 Numbers below carry their basis. "Measured" means observed in headless sessions of Claude Code 2.1.353 on macOS and
 recorded with evidence in [loading-facts](docs/research/2026-12-19-loading-facts.md); re-measure after upgrades.
 "Docs" means the Claude Code documentation. Token counts are estimates (`ceil(cyrillic / 2.5 + other / 3.5)` over
-Unicode code points) unless marked otherwise.
+Unicode code points) unless marked otherwise. The formula is not calibrated against the tokenizer;
+`agent-setup calibrate` measures the ratio for your own files.
 
 ## Where the defaults fail
 
@@ -29,7 +30,6 @@ shows up as an error; each one shows up as an agent that did not know something 
 | An `InstructionsLoaded` hook in the root `.claude/settings.json` did not run for a session started in a subdirectory; other hook events read the same settings file, so they should behave alike (not measured) | measured ([caveat 1](docs/research/2026-12-19-loading-facts.md#the-four-facts)) | Formatter hooks and SessionStart digests in the root settings would skip those sessions. |
 | One `Read` deny rule in the root settings did not apply to a session started in a subdirectory; Bash and Edit rules were not tested | measured ([addendum](docs/research/2026-12-19-loading-facts.md#root-permissionsdeny-does-not-protect-sessions-started-in-a-subdirectory)) | A guardrail the team believes is in place is absent for sessions started below the root. |
 | Sessions whose working directory was in a system temp directory loaded no project `CLAUDE.md`, `CLAUDE.local.md` or rules; an earlier run on the same version did load them | measured on macOS ([addendum](docs/research/2026-12-19-loading-facts.md#sessions-in-a-system-temp-dir-load-no-project-instructions)); Linux `/tmp` and CI runners untested | A CI job that clones into `mktemp -d` and runs `claude -p` may work without the project's instructions. Measure before relying on it either way. |
-| `@imports` load with the importing file at launch | [docs](https://code.claude.com/docs/en/memory) | Importing a style guide or ADR folder saves nothing; it moves the same tokens into every session. |
 | Frontmatter that does not parse makes a `.claude/rules` file always-on | [docs](https://code.claude.com/docs/en/memory) | A rule meant for one file type costs every session, with no warning. |
 | Nested `CLAUDE.md` and path rules are dropped at compaction and return only on the next matching file access; the root `CLAUDE.md` is re-read | [docs](https://code.claude.com/docs/en/context-window) | A guard in an area file that protects a non-file action (a deploy command) is gone after compaction. |
 | Built-in Explore and Plan subagents start without `CLAUDE.md` | [docs](https://code.claude.com/docs/en/debug-your-config.md) | Rules relied on while exploring or planning reach those subagents only through the prompt the main agent writes. |
@@ -61,8 +61,9 @@ verdicts are data, and no model runs in the pipeline.
 
 ## Tiers and triggers
 
-Each piece of knowledge goes on the lowest tier that still reaches the agent when the task needs it, and each pointer
-states its trigger, not only its target.
+The registry, the scanner and the audit use the tier names below. The docs already say to start lean and load on
+demand; what they leave out is the trigger. Here every pointer states when to read its target, not only what it is,
+and a trigger is either a path or a kind of work.
 
 | Tier | Loads | Paid | Holds |
 |---|---|---|---|
@@ -82,30 +83,25 @@ instead: "Changing the look (layout, spacing, colour, a `<style>` block) → `do
 A pointer to a large document routes by section ("SCSS → §6, stories → §10"). "Read X before any edit" loads all
 of X for every task, which is the
 [over-broad trigger](skills/audit/references/smells.md#pb005-over-broad-trigger) smell.
-`@import` only what T1 would hold anyway; reference material, data files, registries and history get a pointer.
 
-Tiers decide when knowledge loads. Volatility decides where it is stored. Identity and non-goals change rarely, the
-map and rules slowly, decisions by appending, and session state (current task, plans, hand-offs) every day. Keep the
-four in separate files, so a file that every session reads is not rewritten by every session. Session state never
-lives in `CLAUDE.md` or rules; it lives in plan or hand-off files that do not load at start, and no current file cites
-an archived plan or hand-off as still valid (the scanner reports that as
+Session state (current task, plans, hand-offs) changes every day, so it never lives in `CLAUDE.md` or rules, where
+every session would pay for a file that every session rewrites. It lives in plan or hand-off files that do not load
+at start, and no current file cites an archived plan or hand-off as still valid (the scanner reports that as
 [PB023](skills/audit/references/smells.md#pb023-archive-cited-as-current)).
 
 ## Where each kind of knowledge goes
 
+The documented defaults hold: identity, commands and verification commands in the root `CLAUDE.md`, area knowledge in
+nested `CLAUDE.md` files, mechanical rules in lint, types, tests, `permissions.deny` and hooks, procedures in project
+skills, personal preferences in `CLAUDE.local.md` and `~/.claude`, plans and session notes in files that do not load.
+This standard adds four placements:
+
 | Knowledge | Mechanism | Tier |
 |---|---|---|
-| Project identity, commands, verification commands | root `CLAUDE.md` | T1 |
-| Area map (L1), module map (L2) | nested `CLAUDE.md` | T2, path |
 | Style and visual rules | `docs/rules/<topic>.md` behind a work-type row; `.claude/rules` only for single-concern globs | T2 |
 | The one-line statement of every rule | rule registry `docs/rules/INDEX.md` | read by the reviewer, and by the agent when changing rules |
 | ADR outcomes | registry rows with an ADR source; binding one-liners at the tier where they apply | T1 or T2 |
-| ADR full text and history | `docs/adr/NNNN-*.md`, never imported, reached through the revisit pointer | on demand |
 | Rejected options | "Don't propose X (rejected, ADR-NNNN)" in the scope where X would come up | T1 or T2 |
-| Mechanical rules | lint, types, tests, `permissions.deny`, hooks | T3 |
-| Procedures (adding a page, a module, a provider) | project skill with `references/` | T2, work type |
-| Plans, specs, session notes | dated files under `docs/`, not loaded | none |
-| Personal preferences | `CLAUDE.local.md`, `~/.claude` | personal |
 
 ## The routing table
 
@@ -121,7 +117,8 @@ is a blind reference, and the agent either never opens the file or opens it for 
 | `docs/runbooks/release.md` | release procedure | cutting a release or a hotfix |
 ```
 
-A row costs about 20 tokens (estimated); the file behind it costs nothing until the work matches.
+The four rows above cost 24 to 40 tokens each (estimated); the file behind a row costs nothing until the work
+matches.
 
 ## Rule registry
 
@@ -143,14 +140,15 @@ registry is reference material. The scanner parses the table and reports
 record or is rejected, deprecated or superseded, and an "Enforced by" check found in no `package.json` script, CI
 file, shared hook command or file. The last check exposes a rule that claims enforcement by a lint task nobody kept.
 
-The registry is a project heuristic, not a vendor feature. Its case rests on a mining study of 3,602 context files in
-which 18% of dependency rules were already broken on the day they were written and nearly all stayed broken
-([external research §2][research-2]):
-a rule that names its check can be verified; a rule in prose cannot.
+The registry is a project heuristic, not a vendor feature, and nobody has tested it on its own. The case for it is
+indirect. In a mining study of 3,602 context files, 18% of the 184 dependency rules were already broken on the day
+they were written, and nearly all stayed broken ([external research §2][research-2]). A rule that names its check
+can be verified by a script; a rule in prose cannot.
 
 ## Decisions
 
-Decision records follow MADR, with three requirements that matter for agents:
+Decision records follow MADR. Three of its parts matter for agents: the `status` front matter, which the scanner
+reads to tell current decisions from history; rejected alternatives; and Confirmation, which names the check.
 
 ```markdown
 ---
@@ -165,12 +163,10 @@ decision-makers: platform team
 ## Confirmation            (the check or test that enforces it: `lint:no-float-money`)
 ```
 
-A rejected-alternatives section with reasons is what stops an agent from proposing the option again; without it the
-record is a changelog. A single practitioner reported this effect on 141 ADRs; it is not measured more widely
+Rejected alternatives with reasons are meant to stop an agent from proposing the option again. One practitioner
+reported that effect on 141 ADRs; it is not measured more widely
 ([external research §4](docs/research/2026-12-19-external-research.md#4-adr-practices)). The scanner flags records
-without the section ([PB025](skills/audit/references/smells.md#pb025-adr-without-rejected-alternatives)). The
-Confirmation section links the decision to its registry row and check. Accepted records are not edited; they are
-superseded by a new record.
+without the section ([PB025](skills/audit/references/smells.md#pb025-adr-without-rejected-alternatives)).
 
 Each accepted record produces registry rows for its binding outcomes. Each rejected option an agent would plausibly
 suggest produces one line in the scope where it comes up: "Don't propose an ORM: rejected in ADR-0011, because
@@ -183,18 +179,18 @@ ADR that supersedes it." History is loaded only on that path. Thoughtworks lists
 outdated decision records" under Caution
 ([external research §4](docs/research/2026-12-19-external-research.md#4-adr-practices)); the scanner reports decision
 history that loads at startup as [PB011](skills/audit/references/smells.md#pb011-history-in-context), high from 1,000
-estimated tokens.
+estimated tokens (a project threshold).
 
 Records embedded in one large document (`## ADR-0042: …` headings inside a playbook) are detected by heading. The
 audit proposes a decisions view generated from those headings first and extraction to files only as an option.
 
 ## Hierarchical map
 
-Anthropic's guidance is to leave layout out of `CLAUDE.md`, and `/doctor` cuts directory layouts and architecture
-overviews. A controlled study found that repository overviews did not help agents find the relevant files
-([external research §5](docs/research/2026-12-19-external-research.md#5-codebase-maps)). The map in this standard
-therefore holds only what the directory listing cannot show: purpose, ownership, boundaries, invariants including
-absences ("`web/` never talks to the database"), and directories that look unused but are not.
+`/doctor` already cuts directory layouts and architecture overviews, and a controlled study found that repository
+overviews did not help agents find the relevant files
+([external research §5](docs/research/2026-12-19-external-research.md#5-codebase-maps)). The map here holds only what
+a listing cannot show: purpose, ownership, boundaries, invariants including absences ("`web/` never talks to the
+database"), and directories that look unused but are not.
 
 L0 sits in the root `CLAUDE.md`, 10 to 20 lines, one line per area. It is in T1 for a measured reason: area files load
 only on Read or Write inside the area, so a session that only searches never sees them. A twelve-line example:
@@ -214,9 +210,9 @@ Each area's CLAUDE.md (its L1) loads on the first Read or Write inside it.
 - Not here: payments (separate repository), mobile apps.
 ```
 
-L1 is the area's `CLAUDE.md`: modules, entry points, shared building blocks to reuse instead of rewriting, the
-smallest command that verifies a change in this area (`npm test -w web -- <file>`, not the full suite), and the
-area's traps. L2 is a module's `CLAUDE.md`, only for complex modules: invariants, boundaries, where to add X.
+L1 is the area's `CLAUDE.md`: shared building blocks to reuse instead of rewriting, the area's traps, and the
+smallest command that verifies a change there (`npm test -w web -- <file>`, not the full suite). L2 is a module's
+`CLAUDE.md`, only for complex modules: invariants, boundaries, where to add X.
 
 Depth follows the complexity class below: class S gets L0 only, L2 appears from class L. A backticked path in a map
 that no longer exists is reported as [PB007](skills/audit/references/smells.md#pb007-broken-pointer). Symbols and
@@ -246,6 +242,7 @@ directory ([PB014](skills/audit/references/smells.md#pb014-stale-cache)).
 ## Complexity classes and budgets
 
 The scanner profiles the repository and picks the first class that matches, from XL down. Any one measure is enough.
+The thresholds and budgets are this project's heuristics, not vendor limits.
 
 | Class | Reached when | Expected setup | T1 budget |
 |---|---|---|---|
@@ -258,20 +255,21 @@ A workspace is a directory below the root with a project manifest (`package.json
 `Cargo.toml`, `pyproject.toml`, `pom.xml`, Gradle), outside fixtures, examples and test folders. The budget counts,
 per start directory, the estimated tokens of committed files that load at session start: the `CLAUDE.md` chain,
 rules without `paths:`, and their imports. Personal files and the skill listing are reported separately. Over budget
-is [PB018](skills/audit/references/smells.md#pb018-budget-exceeded): high beyond 20% over, medium within that margin,
-which is the estimate's error.
+is [PB018](skills/audit/references/smells.md#pb018-budget-exceeded): high beyond 20% over, medium within that margin.
+The 20% is an assumed error of the estimate, not a measured one.
 
-These budgets are this project's heuristics, not vendor limits. Pin a class or your own budgets in
-`.agent-setup.json` after measuring. Their purpose is relevance more than money. In one study, generated context
-files raised cost by 20–23% with no gain in task success, and in another, across 18 models, even one distractor in the
-context lowered accuracy ([external research §2][research-2]).
-Old ADRs loaded next to current rules are that kind of text.
+Pin a class or your own budgets in `.agent-setup.json` after measuring. The budgets serve relevance more than money.
+In one study, generated context files raised cost by 20–23% with no gain in task success, and in another, across 18
+models, even one distractor in the context lowered accuracy ([external research §2][research-2]). Old ADRs loaded
+next to current rules are that kind of text.
 
-The money is small. With prompt caching, 1,000 always-on tokens cost a 10-developer team
-about $28 a month (estimated: list prices for Claude Opus 5.5 from [pricing.json](pricing.json), dated 2026-12-19;
-40 turns per session, 6 sessions a day, 21 working days, 3 cache writes per session). The larger costs are rules lost
-to truncation, compaction that arrives earlier, and rework; the executive report says so instead of inflating dollar
-figures.
+The money is small. With prompt caching, 1,000 always-on tokens cost a 10-developer team about $28 a month
+(estimated). The arithmetic uses the `cost` defaults of `.agent-setup.json` and the Claude Opus 5.5 list prices in
+[pricing.json](pricing.json), dated 2026-12-19: $5 per MTok for a 5-minute cache write, $0.20 for a cache read. A
+40-turn session writes the prefix 3 times (at the start and after each of 2 cache expiries) and reads it 37 times, so
+1,000 × (3 × 5 + 37 × 0.20) / 10⁶ = $0.0224 a session; times 6 sessions a day, 21 working days and 10 developers,
+that is $28.22. What this leaves out is neither priced nor measured here: rules lost to truncation, compaction that
+arrives earlier, and rework. The executive report names them instead of inflating the dollar figure.
 
 The other limits the scanner applies:
 
@@ -279,20 +277,19 @@ The other limits the scanner applies:
 |---|---|---|
 | Lazy file (nested `CLAUDE.md`, path rule) | warn at 30,000 chars, a margin under the 40,000-char cap of 200K-window models | heuristic over docs |
 | Truncation modelled at | 150,000 chars with the default `contextWindow` of 1,000,000 (measured on one model; the docs give 150,000 for later 1M-window models and 200,000 for Opus 4.6 and Sonnet 4.6); 40,000 when it is set to 200,000 or less | measured; docs |
-| `CLAUDE.md` length | 200 lines | docs |
-| `@import` depth | 4 hops | docs |
 | SessionStart hook output | 2,000 chars, measured only with `--run-hooks` | heuristic |
 | Model-invocable skill description | 400 chars (the docs cut the listing entry at 1,536) | heuristic over docs |
-| Auto memory | first 200 lines or 25 KB of `MEMORY.md` load at start, counted as personal | [docs](https://code.claude.com/docs/en/memory) |
+| Auto memory | first 200 lines or 25 KB of `MEMORY.md` load at start, counted as personal | documented, not measured ([docs](https://code.claude.com/docs/en/memory)) |
+
+It also applies the documented 200-line `CLAUDE.md` target and 4-hop `@import` depth.
 
 ## Team setup
 
-Commit `.claude/settings.json` with `permissions.deny` for dangerous commands, edit-time hooks, `enabledPlugins` and
-`extraKnownMarketplaces`. Keep `CLAUDE.local.md` and `.claude/settings.local.json` personal and gitignored; the
-scanner reports a tracked `settings.local.json`, and more than 20 allow rules kept only in local settings while the
-shared file has none
+The scanner reports a tracked `.claude/settings.local.json`, and more than 20 allow rules (a project threshold) kept
+only in local settings while the shared file has none
 ([PB016](skills/audit/references/smells.md#pb016-personal-permission-sprawl),
-[PB026](skills/audit/references/smells.md#pb026-settings-gotcha)). Three facts change how a team writes these files:
+[PB026](skills/audit/references/smells.md#pb026-settings-gotcha)). Three facts change how a team writes the shared
+`.claude/settings.json`:
 
 - Deny wins over ask and ask over allow, whatever the specificity, so an allow rule cannot carve an exception out of
   a deny rule ([docs](https://code.claude.com/docs/en/permissions)).
@@ -300,41 +297,33 @@ shared file has none
   ([docs](https://code.claude.com/docs/en/permissions)). `Bash(git push --force:*)` does not stop `git push -f`,
   `git push origin +main` or `git -C . push --force`. A ban on an argument needs a PreToolUse hook that parses the
   command and exits 2.
-- Root hooks and one root `Read` deny rule did not apply to a session started in a subdirectory (measured); other
-  rule types are untested. In a monorepo where people start in `services/billing/`, the root's guardrails may not
-  protect them. By the same mechanism (settings read from the start directory), an area's own
-  `.claude/settings.json` should cover sessions started there; that remedy is not measured. Starting sessions at the
-  root avoids the question.
+- The root's settings may not reach a session started in a subdirectory: the root `InstructionsLoaded` hook and the
+  root `Read` deny rule did not ([table above](#where-the-defaults-fail)). In a monorepo where people start in
+  `services/billing/`, an area's own `.claude/settings.json` should cover sessions started there, since settings are
+  read from the start directory; that remedy is not measured. Starting sessions at the root avoids the question.
 
 Setting `enabledPlugins` in the repository does not install the plugin: once the marketplace is registered, the docs
 say to ask each contributor to run `claude plugin install <name>@<marketplace> --scope project`, unless a local
 `directory` or `file` marketplace lists the plugin with a relative-path source
 ([docs](https://code.claude.com/docs/en/plugins/org.md)). The repository's `extraKnownMarketplaces` applies only in a
 folder the contributor has trusted.
+
 By default Claude Code reads `AGENTS.md` only where no `CLAUDE.md` or `CLAUDE.local.md` exists in the working
 directory or above it, so a developer who creates a `CLAUDE.local.md` stops reading the team's `AGENTS.md`. The
-**Project instructions** setting `claude-md-and-agents-md` loads both, but Claude Code reads it only from user,
+Project instructions setting `claude-md-and-agents-md` loads both, but Claude Code reads it only from user,
 `--settings` or managed settings and ignores it in project files, so a repository cannot turn it on for its team
 ([docs](https://code.claude.com/docs/en/memory)).
 
-Project skills are model-invocable only when the agent must reach them on its own; their descriptions start with the
-words a request would contain. Rituals (release, retro, audit) are user-invoked with `disable-model-invocation: true`,
-which takes them out of the listing entirely.
+Rituals (release, retro, audit) are user-invoked skills with `disable-model-invocation: true`, which takes them out of
+the listing and its 1% budget.
 
-Several agents in one checkout (parallel windows, background agents) can break each other in two ways that follow
-from how git and file writes work (mechanism, not measured):
-`git add -A` or `git commit -a` commits the other agent's half-finished files, and an agent that writes a whole file
-back from the copy it read earlier erases the other's edits. Give each agent its own git worktree. When they must
-share a checkout, they stage files by name, check `git diff --cached --stat` before every commit, and edit shared
-files in place after reading them again.
-
-Everything the team depends on lives in the repository, so behaviour does not depend on who installed what: hooks
-call the repository's own linters, and the CI check is a vendored file.
+Several agents in one checkout (parallel windows, background agents) break each other in two ways that follow from
+how git and file writes work (mechanism, not measured): `git add -A` or `git commit -a` commits the other agent's
+half-finished files, and an agent that writes a whole file back from the copy it read earlier erases the other's
+edits. Agents that share a checkout stage files by name, check `git diff --cached --stat` before every commit, and
+read a shared file again before editing it.
 
 ## Rule pipeline
-
-A rule is applied at the cheapest point that can check it: edit time for mechanics, review for judgement, CI for the
-setup itself.
 
 At edit time, a PostToolUse hook on `Edit|Write|MultiEdit` runs the repository's own formatter or linter on the
 changed file and prints only errors. Exit code matters: on exit 2 the docs say PostToolUse "shows stderr to Claude",
@@ -348,32 +337,30 @@ paths and topics, loads only the sections those rules cite, and reports findings
 the full rule set. The built-in `/code-review` follows `CLAUDE.md`, but it classes code that breaks a `CLAUDE.md`
 rule as a nit, and below `max` effort on Claude Opus 5.5 or later and Fable models it hides nits unless you pass
 `--include-nits` ([docs](https://code.claude.com/docs/en/code-review-local)). A registry adds rules that are not in
-`CLAUDE.md` and the selection by scope. A dedicated `/agent-setup review` mode is planned for v0.2. A review job
-that runs `claude -p` in CI may inherit the temp-directory caveat above (measured on macOS only, unstable; CI runners
-untested): log loads with `/agent-setup:measure` in that job to check.
+`CLAUDE.md` and the selection by scope. A review job that runs `claude -p` in CI may hit the temp-directory row of the
+[table above](#where-the-defaults-fail); log loads with `/agent-setup:measure` in that job to check.
 
 In CI, `agent-setup check` runs the scanner with no model and no network. Each finding ID has a mode in
-`.agent-setup.json` (`"checks": {"PB018": "warn"}`): `off`, `warn` or `enforce`, so a team adopts the gate one check at
-a time. By default PB003, PB007, PB008, PB010, PB015 and PB019 are enforced and the rest warn. PB018 (over budget)
-is among the warnings because its budgets are heuristics with an unmeasured error; enforce it after pinning budgets
-you measured. `--update-baseline` records today's findings as legacy, so only new ones fail;
-fingerprints hold no line numbers, so unrelated edits do not churn the baseline, and `--prune` drops entries that
-were fixed. Output formats are text, GitHub annotations, GitLab Code Quality and SARIF; snippets for both hosts are in
-[ci/](ci/). The check is vendored as `tools/agent-setup-check.mjs` with its version in a header, so a new release of
-this tool never changes a repository's CI result until the repository updates that file.
+`.agent-setup.json` (`"checks": {"PB018": "enforce"}`): `off`, `warn` or `enforce`, so a team adopts the gate one
+check at a time. By default PB003, PB007, PB008, PB010, PB015 and PB019 are enforced and the rest warn. PB018 (over
+budget) is among the warnings because its budgets are heuristics with an unmeasured error; enforce it after pinning
+budgets you measured. `--update-baseline` records today's findings as legacy, so only new ones fail. Fingerprints
+hold no line numbers, so unrelated edits do not churn the baseline, and `--prune` drops entries that were fixed.
+Output formats are text, GitHub annotations, GitLab Code Quality and SARIF; snippets for both hosts are in [ci/](ci/).
+The check is vendored as `tools/agent-setup-check.mjs` with its version in a header, so a new release of this tool
+never changes a repository's CI result until the repository updates that file.
 
-Learning closes the loop. When a rule was broken in real sessions, why it was broken decides where it goes next,
-and only one of the three causes justifies a hook
-([evidence.md](skills/audit/references/evidence.md)):
+When a rule was broken in real sessions, why it was broken decides where it goes next, and only one of the three
+causes justifies a hook ([evidence.md](skills/audit/references/evidence.md)):
 
 | Cause | What the agent had | Proposal |
 |---|---|---|
 | Absence | the rule was not in context: wrong glob, another area, past a cut, an ancestor import, a search-only session | make it reachable where the work happens; a hook would hide a loading problem |
-| Dilution | the rule was loaded but buried: startup over budget, late in a long file, contradicted | slim the surroundings, move the rule up, resolve the conflict |
-| Defiance | loaded, near the top, unambiguous, and still violated in more than one session | enforce it in T3: a deny rule, a PreToolUse hook, a lint rule or a test |
+| Dilution | the rule was loaded among material that crowds it: startup over budget, hundreds of unrelated lines, a contradicting line | slim the surroundings, resolve the conflict |
+| Defiance | loaded, unambiguous, in a file within budget, and still violated in more than one session | enforce it in T3: a deny rule, a PreToolUse hook, a lint rule or a test |
 
 The audit classifies each case from `agent-setup sessions` (commands and edits from local transcripts, secrets
-masked) and `explain` or measured loads. A `retro` mode that does this after each session is planned for v0.2.
+masked) and `explain` or measured loads.
 
 ## Agent contract
 
@@ -383,14 +370,13 @@ developers:
 ```markdown
 ## Working agreement
 - After any change, end the reply with "Not verified / risks:" naming what was not checked (tests, build, callers).
-- Ask before outward or irreversible actions: push, deploy, publish, delete, messages to other people.
 - Commits: author email per host; no AI co-author trailers.
 - Docs, comments and commits in English; replies in the language of the question.
-- Where these instructions and the code disagree, follow the existing code and list each inconsistency in the reply.
-- Comments explain why, invariants and traps; never plans, tasks or review rounds.
+- When a repository's documentation and its existing code disagree, follow the conventions used in the existing
+  code, and in your final reply point out each inconsistency you found between the documentation and the code.
 ```
 
-The block costs about 100–200 tokens (estimated). The audit proposes it when evidence shows the gap: mixed commit
+The block costs about 145 tokens (estimated). The audit proposes it when evidence shows the gap: mixed commit
 identities or trailers in `git log`, or, with consent, rules of this kind present in a developer's personal
 `~/.claude/CLAUDE.md` and absent from the repository. Its absence alone is a low suggestion, and a point the team
 already enforces elsewhere (a commit hook for identity) is left out.
@@ -409,11 +395,10 @@ pushes it upward. `agent-setup check --min-level n` turns it into a gate only if
 | 4 | Review and CI gate changes | the check is vendored or runs in CI; a review step checks changes against the rules; an edit-time hook in shared settings |
 | 5 | Measured and learning | `.agent-setup/loads.jsonl` has entries; a measure or retro trace exists |
 
-A level is reached when at least 80% of its applicable checks pass and every lower level is reached. No level has
-more than three checks, so in practice that means all of them. A check that does not apply is skipped, and a level
-with no applicable check neither blocks nor lifts the levels around it. Without the repository path (CI files,
-`.agent-setup/`) no level is reported, except level 0: a level computed from part of the evidence could be too
-high. The exact rules are in [src/maturity.mjs](src/maturity.mjs).
+A level is reached when all its applicable checks pass and every lower level is reached. A check that does not apply
+is skipped, and a level with no applicable check neither blocks nor lifts the levels around it. Without the
+repository path (CI files, `.agent-setup/`) no level is reported, except level 0: a level computed from part of the
+evidence could be too high. The exact rules are in [src/maturity.mjs](src/maturity.mjs).
 
 ## Patterns and smells
 
@@ -427,11 +412,14 @@ turns scan facts into findings, including true and false positive examples for e
 
 ## What this standard does not claim
 
-Splitting a file is justified by context cost and relevance, in the research note's words, not by adherence: a factorial
-study of 1,650 Claude Code sessions found no detectable effect of file size or instruction position on one simple rule
-([external research §2][research-2]). Fixed instruction counts ("models follow 150 rules") and capital letters as a fix
-have no support ([external research §8](docs/research/2026-12-19-external-research.md#8-claims-flagged-as-weak--vibes)).
-No percentage of saved tokens or improved outcomes appears here, because none was measured across repositories; the
+Splitting a file is justified by context cost and relevance, in the research note's words, not by adherence: a
+factorial study of 1,650 Claude Code sessions found no detectable effect of file size or instruction position on one
+simple rule ([external research §2][research-2]). Nothing here moves a rule up a file to make it stick.
+[PB004](skills/audit/references/smells.md#pb004-late-safety-rule) still flags guardrails in a long file's last 30%,
+because in a lazily loaded file that tail is what a size cap cuts first. Fixed instruction counts ("models follow 150
+rules") and capital letters as a fix have no support
+([external research §8](docs/research/2026-12-19-external-research.md#8-claims-flagged-as-weak--vibes)). No
+percentage of saved tokens or improved outcomes appears here, because none was measured across repositories; the
 tool reports each repository's own numbers with their labels, and before-and-after figures only from that
 repository's scans, measured loads or pasted `/context` output.
 
