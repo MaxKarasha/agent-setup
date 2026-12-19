@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -6,9 +6,21 @@ import { fileURLToPath } from 'node:url';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
+const made = [];
+process.once('exit', () => {
+  for (const dir of made) rmSync(dir, { recursive: true, force: true });
+});
+
+/** Temp dir that is removed when the test process exits. */
+function tempDir(prefix) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  made.push(dir);
+  return dir;
+}
+
 /** Copy tests/fixtures/<name> to a fresh temp dir (no git). */
 export function materializeNoGit(name) {
-  const dir = mkdtempSync(join(tmpdir(), `agent-setup-${name}-`));
+  const dir = tempDir(`agent-setup-${name}-`);
   cpSync(join(ROOT, 'tests', 'fixtures', name), dir, { recursive: true });
   return dir;
 }
@@ -29,7 +41,7 @@ export function materialize(name) {
 
 /** Temp dir holding `files` ({relPath: text}); git-initialised and staged unless `git` is false. */
 export function makeRepo(files, { git = true } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'agent-setup-repo-'));
+  const dir = tempDir('agent-setup-repo-');
   for (const [rel, text] of Object.entries(files)) {
     mkdirSync(join(dir, rel, '..'), { recursive: true });
     writeFileSync(join(dir, rel), text);

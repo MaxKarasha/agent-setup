@@ -485,6 +485,7 @@ test('lazyAreas: skills of an area come from ctx.listSkills (optional, model-inv
   const skill = byPath(app.files, 'app/.claude/skills/x/SKILL.md');
   assert.equal(skill.reason, 'skill-listing');
   assert.equal(skill.tokens, 30);
+  assert.equal(skill.diskChars, 120);
   assert.equal(byPath(app.files, 'app/.claude/skills/quiet/SKILL.md'), undefined);
   assert.equal(app.tokens, byPath(app.files, 'app/CLAUDE.md').tokens + 30);
   assert.deepEqual(areas[1].files.map((f) => f.reason), ['skill-listing']);
@@ -577,4 +578,49 @@ test('diskChars: frontmatter is stripped from a rule but its disk size is kept; 
   assert.equal(rule.chars, 5);
   assert.equal(rule.diskChars, '---\ndescription: x\n---\nBody\n'.length);
   assert.equal(byPath(set, 'gone.md').diskChars, 0);
+});
+
+// --- review fixes: disk line numbers, import targets ---------------------------------
+
+test('lazyAreas: truncation lines are disk lines even when a block comment precedes the cut', () => {
+  const body = Array.from({ length: 30 }, (_, i) => `fill${String(i).padStart(2, '0')}`.padEnd(9, '.')).join('\n');
+  const root = makeRepo({
+    '.agent-setup.json': '{"truncationLimit":100,"truncationLimit200k":100}',
+    'app/CLAUDE.md': `<!--\na\nb\nc\n-->\n${body}\nnever touch prod\n`,
+  });
+  const [area] = lazyAreas(root, '', ctxFor(root));
+  assert.equal(area.truncation.length, 1);
+  const { t } = area.truncation[0];
+  assert.equal(t.cutLine, 5 + 10); // 10 injected lines of 10 chars fit; 5 comment lines come first on disk
+  assert.deepEqual(
+    t.lostSafetyHits.map((h) => [h.line, h.word]),
+    [
+      [36, 'never'],
+      [36, 'prod'],
+    ],
+  );
+});
+
+test('extractImports: a markdown link target is not part of the import; targets stop at brackets', () => {
+  assert.deepEqual(extractImports('see [@docs/a.md](docs/a.md) and (@b.md)'), [
+    { target: 'docs/a.md', line: 1 },
+    { target: 'b.md', line: 1 },
+  ]);
+});
+
+test('startupSet: prose like @user.name or @config.toml is not a missing import; real pointers are', () => {
+  const root = makeRepo({
+    'CLAUDE.md': 'ask @user.name or @angular/core; see @config.toml, @gone.md and @docs/gone.toml and @./x.cfg\n',
+    'real.cfg': '',
+  });
+  const set = startupSet(root, '', ctxFor(root));
+  assert.deepEqual(
+    set.filter((f) => f.status === 'missing').map((f) => f.path),
+    ['gone.md', 'docs/gone.toml', 'x.cfg'],
+  );
+});
+
+test('startupSet: an existing bare file without a document extension still loads', () => {
+  const root = makeRepo({ 'CLAUDE.md': 'see @config.toml\n', 'config.toml': 'a = 1\n' });
+  assert.equal(byPath(startupSet(root, '', ctxFor(root)), 'config.toml').status, 'ok');
 });

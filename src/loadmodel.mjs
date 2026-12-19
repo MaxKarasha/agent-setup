@@ -22,7 +22,7 @@ const RULES_DEPTH = 5;
 // --- imports -------------------------------------------------------------------
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
-const IMPORT = /(?<![^\s(["'])@(\S+)/g;
+const IMPORT = /(?<![^\s(["'])@([^\s()[\]]+)/g;
 
 /** Imports written as `@path`, outside fenced blocks and inline code. `line` is 1-based. */
 export function extractImports(text) {
@@ -81,22 +81,28 @@ function lineCount(text) {
 /**
  * Claude Code removes block-level HTML comments (a `<!-- ... -->` that starts and ends its own lines, outside
  * fenced code) before it injects an instruction file. A comment that never closes is kept.
+ * Returns the injected text and `lineMap`: for each kept line (0-based) its 1-based line number in the file on disk.
  */
-export function stripHtmlComments(text) {
+export function stripHtmlCommentsMapped(text) {
   const lines = text.split('\n');
   const out = [];
+  const lineMap = [];
+  const keep = (i) => {
+    out.push(lines[i]);
+    lineMap.push(i + 1);
+  };
   let fence = null;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const f = FENCE.exec(line);
     if (fence) {
       if (f && f[1][0] === fence.char && f[1].length >= fence.len && f[2].trim() === '') fence = null;
-      out.push(line);
+      keep(i);
       continue;
     }
     if (f && !(f[1][0] === '`' && f[2].includes('`'))) {
       fence = { char: f[1][0], len: f[1].length };
-      out.push(line);
+      keep(i);
       continue;
     }
     if (/^ {0,3}<!--/.test(line)) {
@@ -114,9 +120,14 @@ export function stripHtmlComments(text) {
         continue;
       }
     }
-    out.push(line);
+    keep(i);
   }
-  return out.join('\n');
+  return { text: out.join('\n'), lineMap };
+}
+
+/** The text Claude Code injects for a file: `text` without block-level HTML comments. */
+export function stripHtmlComments(text) {
+  return stripHtmlCommentsMapped(text).text;
 }
 
 /** {state: 'ok', text} | {state: 'missing'} (absent, not a file, unreadable) | {state: 'skipped'} (over 4 MiB). */
@@ -165,8 +176,14 @@ function resolveTarget(root, parentRel, target, home) {
   return { kind: external ? 'external' : 'repo', abs, path: rel };
 }
 
-/** True for an `@target` that is clearly meant as a file: a missing one is then worth reporting. */
-const looksLikePath = (target) => /^(\.{1,2}\/|~\/|\/)/.test(target) || /\.[A-Za-z0-9]{1,8}$/.test(target);
+/**
+ * True for an `@target` that is clearly meant as a file, so a missing one is worth reporting: an explicit
+ * `./`, `../`, `~/` or `/` path, a path with a directory and an extension, or a bare name with a document extension.
+ * `@user.name` or `@angular/core` in prose is not.
+ */
+const looksLikePath = (target) =>
+  /^(\.{1,2}\/|~\/|\/)/.test(target) ||
+  (target.includes('/') ? /\.[A-Za-z0-9]{1,8}$/ : /\.(md|mdx|txt|json|ya?ml)$/i).test(target);
 
 /**
  * Follow the imports of `parents` ({path, text}) breadth-first so each file gets its smallest hop.
@@ -200,9 +217,9 @@ function expandImports(root, parents, seen, ctx, out, texts) {
       } else if (res.state === 'skipped') {
         out.push(tooLarge(r.path, meta));
       } else {
-        const text = stripHtmlComments(res.text);
+        const { text, lineMap } = stripHtmlCommentsMapped(res.text);
         out.push(loaded(r.path, { ...meta, text, disk: res.text }));
-        texts?.set(r.path, text);
+        texts?.set(r.path, { text, lineMap });
         queue.push({ path: r.path, text, hop });
       }
     }
@@ -316,9 +333,9 @@ function loadMemoryFiles(root, d, { out, seen, parents, texts, follow }) {
       out.push(tooLarge(rel, { reason, personal }));
       continue;
     }
-    const text = stripHtmlComments(res.text);
+    const { text, lineMap } = stripHtmlCommentsMapped(res.text);
     out.push(loaded(rel, { reason, personal, status: personal ? 'personal' : 'ok', text, disk: res.text }));
-    texts?.set(rel, text);
+    texts?.set(rel, { text, lineMap });
     if (follow) parents.push({ path: rel, text });
   }
 }
@@ -462,8 +479,9 @@ export function truncation(text, limit, safety = []) {
 /**
  * Directories below `startDir` whose `CLAUDE.md`, `.claude/CLAUDE.md` and `CLAUDE.local.md` (with their imports, and the model-invocable skills of
  * `ctx.listSkills`) join the context when the agent first reads, writes or edits a file there. Files already
- * loaded at startup are not counted again. `files[].chars` is the size on disk; `chars` and `tokens` of the area
- * sum the files. `truncation` lists every cut, against `config.truncationLimit` (window `1M`, or `200K` when
+ * loaded at startup are not counted again. `files[].chars` is the injected size (block HTML comments removed) and
+ * `diskChars` the size on disk; `chars` and `tokens` of the area sum the files. `truncation` is computed on the
+ * injected text, but `cutLine` and hit lines are translated to line numbers in the file on disk; `lostChars` counts injected chars. `truncation` lists every cut, against `config.truncationLimit` (window `1M`, or `200K` when
  * `contextWindow` is 200000 or less) and, when it is stricter, against `config.truncationLimit200k`.
  */
 export function lazyAreas(root, startDir, ctx) {
@@ -500,14 +518,18 @@ export function lazyAreas(root, startDir, ctx) {
 
     for (const s of ctx.listSkills ? ctx.listSkills(root, d) : []) {
       if (!s.modelInvocable) continue;
-      files.push({ path: s.path, reason: 'skill-listing', chars: s.descChars, tokens: s.tokens, lines: 1, personal: false, status: 'ok' });
+      files.push({ path: s.path, reason: 'skill-listing', chars: s.descChars, diskChars: s.descChars, tokens: s.tokens, lines: 1, personal: false, status: 'ok' });
     }
 
     const cuts = [];
-    for (const [path, text] of texts) {
+    for (const [path, { text, lineMap }] of texts) {
       for (const { limit, window } of limits) {
         const t = truncation(text, limit, safety);
-        if (t) cuts.push({ path, t, window });
+        if (!t) continue;
+        // `truncation` counts lines of the injected text; findings cite the file on disk
+        t.cutLine = lineMap[t.cutLine - 1] ?? t.cutLine;
+        for (const h of t.lostSafetyHits) h.line = lineMap[h.line - 1] ?? h.line;
+        cuts.push({ path, t, window });
       }
     }
     areas.push({
