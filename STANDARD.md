@@ -262,7 +262,8 @@ hook ([evidence.md](skills/audit/references/evidence.md)):
 
 Conflict replaces any claim that a long file dilutes a rule: the cited size study found no such effect, while the
 stale-file study above shows agents following the file over the code in 90.1% of choices. The audit classifies each
-case from `agent-setup sessions` (commands and edits from local transcripts; known token formats and key=value secrets masked, other secrets may not be) and `explain` or measured
+case from `agent-setup sessions` (commands and edits from local transcripts; known token formats and values of keys such as password, secret, token,
+api_key, private_key masked; other secrets may not be) and `explain` or measured
 loads.
 
 ## Agent contract

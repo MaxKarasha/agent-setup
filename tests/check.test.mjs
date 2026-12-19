@@ -641,3 +641,14 @@ test('a backup under .agent-setup/ adds no findings: the working folder is not p
     assert.equal(after.baselined, first.baselined, `git: ${git}`);
   }
 });
+
+test('prose with token or secret keys is never PB015: the check passes and the output keeps it readable', () => {
+  const text = '# Project\n\n## Data model\n- users.reset_token: sha256-hex, expires in 1h\n- sessions.token: uuid4-string\n- Counting uses token: claude-opus-5-5 by default.\n\n## Env\n- `npm_config_registry` points at the mirror.\n- export npm_package_version before release.\n- Local only: DB_PASSWORD=hunter2hunter2\n';
+  const root = makeRepo({ 'CLAUDE.md': text });
+  const r = run(root);
+  assert.equal(r.exitCode, 0);
+  assert.deepEqual([...r.errors, ...r.warnings].filter((f) => f.id === 'PB015'), []);
+  const res = node([BIN, 'scan', root, '--home', HOME]);
+  assert.equal(res.status, 0);
+  assert.ok(!res.stdout.includes('hunter2hunter2'), 'a secret-looking value is masked in the output');
+});

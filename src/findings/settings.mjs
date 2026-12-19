@@ -23,7 +23,6 @@ const SECRET_NAMES = {
   jwt: 'JSON Web Token',
   bearer: 'Bearer token',
   'private-key': 'private key',
-  assignment: 'secret in a key=value pair',
 };
 const LOCAL_ALLOW_SPRAWL = 20;
 const EDIT_HOOK_EVENTS = new Set(['PreToolUse', 'PostToolUse']);

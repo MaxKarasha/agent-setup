@@ -134,7 +134,11 @@ function resolvesOutside(abs, within) {
   const rel = relative(realpathSync(within), realpathSync(abs));
   return rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
 }
-function readTextState(root, rel, { within = root } = {}) {
+function isInstructionPath(rel) {
+  const parts = rel.replaceAll("\\", "/").split("/");
+  return ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".mcp.json"].includes(parts.at(-1)) || parts.slice(0, -1).includes(".claude");
+}
+function readTextState(root, rel, { within = isInstructionPath(rel) ? root : null } = {}) {
   const abs = join2(root, rel);
   try {
     const st = statSync(abs);
@@ -1152,35 +1156,38 @@ var SECRET_PATTERNS = [
   ["private-key", /-----BEGIN [A-Z ]*PRIVATE KEY-----/g]
 ];
 var maskToken = (kind, text2) => kind === "bearer" ? `${text2.slice(0, text2.search(/\s/))} …` : `${text2.slice(0, 4)}…`;
-var ASSIGNMENT = /(?<![A-Za-z0-9])(?<key>[A-Za-z0-9_-]*?(?:password|passwd|pwd|api[_-]?key|secret|token)(?:[_-]?key)?["']?\s*[=:]\s*["']?)(?<value>[^\s"'`,;()]{8,})/gi;
-function secretValue(v) {
-  return /[0-9]/.test(v) && /[A-Za-z]/.test(v) && !/^[$<{%[]/.test(v) && !v.includes("://") && !/^(?:\.{0,2}\/|~\/)/.test(v) && !/\.[A-Za-z]{1,5}$/.test(v);
+var ASSIGNMENT = /(?<![A-Za-z0-9])(?<key>(?:[A-Za-z0-9]+[_.-])*(?<name>password|passwd|pwd|pass|api[_-]?key|access[_-]?key|private[_-]?key|secret|token|credentials?)(?:[_-]?key)?["']?\s*[=:]\s*["']?)(?<value>[^\s"'`,;()]{8,})/gi;
+var EXPLICIT_SECRET = /^(?:password|passwd|pwd|pass|secret|private[_-]?key|access[_-]?key|credentials?)$/i;
+function secretValue(v, name) {
+  if (/^[$<{%[]/.test(v) || v.includes("://") || /^(?:\.{0,2}\/|~\/)/.test(v) || /\.[A-Za-z]{1,5}$/.test(v)) return false;
+  if (/^[a-z0-9]+(?:[-_.][a-z0-9]+)+$/.test(v)) return false;
+  if (/[0-9]/.test(v) && /[A-Za-z]/.test(v)) return true;
+  return EXPLICIT_SECRET.test(name) && v.length >= 12;
 }
+var URL_PASSWORD = /(?<keep>\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:)(?<value>[^\s/@]+)(?=@)/gi;
+var CURL_USER = /(?<keep>\bcurl\b[^\n]*?\s(?:-u|--user)(?:\s+|=)["']?[^\s:"']+:)(?<value>[^\s"']+)/g;
+var isReference = (v) => /^[$<{%]/.test(v);
 function redactSecrets(str) {
   let out = String(str);
   for (const [kind, re] of SECRET_PATTERNS) out = out.replace(re, (m) => maskToken(kind, m));
-  return out.replace(ASSIGNMENT, (m, key, value) => secretValue(value) ? `${key}…` : m);
+  out = out.replace(ASSIGNMENT, (m, ...args) => {
+    const { key, name, value } = args.at(-1);
+    return secretValue(value, name) ? `${key}…` : m;
+  });
+  for (const re of [URL_PASSWORD, CURL_USER]) out = out.replace(re, (m, ...args) => isReference(args.at(-1).value) ? m : `${args.at(-1).keep}…`);
+  return out;
 }
-var TOKEN_FRAGMENT = /(?<![A-Za-z0-9])(?:gh[pousr]_|github_pat_|glpat-|npm_|AIza|[sr]k_(?:live|test)_|figd_|sk-|xox[abpr]-|xapp-|eyJ|AKIA)[A-Za-z0-9_-]{8,}/g;
+var TOKEN_FRAGMENT = /(?<![A-Za-z0-9])(?:(?:gh[pousr]_|github_pat_|glpat-|AIza|[sr]k_(?:live|test)_|figd_|sk-|xox[abpr]-|xapp-|eyJ|AKIA)[A-Za-z0-9_-]{8,}|npm_[A-Za-z0-9]{30,})/g;
 function redactSecretsStrict(str) {
   return redactSecrets(str).replace(TOKEN_FRAGMENT, (m) => `${m.slice(0, 4)}…`);
 }
-var digestOf = (secret) => createHash("sha256").update(secret).digest("hex").slice(0, 12);
 function findSecrets(value, where2 = "") {
   if (typeof value === "string") {
     const found = [];
-    const spans = [];
     for (const [kind, re] of SECRET_PATTERNS) {
       for (const m of value.matchAll(re)) {
-        spans.push([m.index, m.index + m[0].length]);
-        found.push({ where: where2, kind, masked: maskToken(kind, m[0]), digest: digestOf(m[0]) });
+        found.push({ where: where2, kind, masked: maskToken(kind, m[0]), digest: createHash("sha256").update(m[0]).digest("hex").slice(0, 12) });
       }
-    }
-    for (const m of value.matchAll(ASSIGNMENT)) {
-      const { key, value: secret } = m.groups;
-      const at2 = m.index + key.length;
-      if (!secretValue(secret) || spans.some(([a, b]) => at2 < b && a < at2 + secret.length)) continue;
-      found.push({ where: where2, kind: "assignment", masked: `${key.replace(/["'\s]/g, "")}…`, digest: digestOf(secret) });
     }
     return found;
   }
@@ -2781,7 +2788,7 @@ var CATALOG = Object.freeze([
     "critical",
     "A credential sits in an agent configuration or instruction file.",
     "Rotate the credential, remove it from the file and read it from the environment.",
-    "A known token pattern (GitHub, GitLab, npm, Google, Stripe, Slack, AWS, Figma, `sk-`, JWT, Bearer, private key) or a key=value secret (`password=…`, `API_KEY: …`) in settings, `.mcp.json` or an instruction file.",
+    "A known token pattern (GitHub, GitLab, npm, Google, Stripe, Slack, AWS, Figma, `sk-`, JWT, Bearer, private key) in settings, `.mcp.json` or an instruction file.",
     "Never, a revoked token included: the scanner cannot tell it from a live one."
   ),
   det(
@@ -3703,8 +3710,7 @@ var SECRET_NAMES = {
   aws: "AWS access key",
   jwt: "JSON Web Token",
   bearer: "Bearer token",
-  "private-key": "private key",
-  assignment: "secret in a key=value pair"
+  "private-key": "private key"
 };
 var LOCAL_ALLOW_SPRAWL = 20;
 var EDIT_HOOK_EVENTS = /* @__PURE__ */ new Set(["PreToolUse", "PostToolUse"]);

@@ -211,7 +211,7 @@ Severity critical, found by the scanner; effort S (under an hour, estimated).
 
 A credential sits in an agent configuration or instruction file.
 
-- **Signal:** A known token pattern (GitHub, GitLab, npm, Google, Stripe, Slack, AWS, Figma, `sk-`, JWT, Bearer, private key) or a key=value secret (`password=…`, `API_KEY: …`) in settings, `.mcp.json` or an instruction file.
+- **Signal:** A known token pattern (GitHub, GitLab, npm, Google, Stripe, Slack, AWS, Figma, `sk-`, JWT, Bearer, private key) in settings, `.mcp.json` or an instruction file.
 - **Fix:** Rotate the credential, remove it from the file and read it from the environment.
 - **When not to act:** Never, a revoked token included: the scanner cannot tell it from a live one.
 - **Why it matters:** [docs/semantics.md#pb015-secret-in-agent-config](../../../docs/semantics.md#pb015-secret-in-agent-config)

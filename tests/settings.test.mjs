@@ -445,12 +445,12 @@ test('findSecrets and redactSecrets: GitLab, npm, Google, Stripe, Slack app, JWT
 });
 
 test('redactSecretsStrict: a cut fragment of the new token formats is masked', () => {
-  for (const cut of [`glpat-${'x1'.repeat(5)}`, `npm_${'x1'.repeat(5)}`, `AIza${'x1'.repeat(5)}`, `sk_live_${'x1'.repeat(5)}`, `xapp-${'x1'.repeat(5)}`, `eyJ${'x1'.repeat(5)}`]) {
+  for (const cut of [`glpat-${'x1'.repeat(5)}`, `npm_${'x1'.repeat(15)}`, `AIza${'x1'.repeat(5)}`, `sk_live_${'x1'.repeat(5)}`, `xapp-${'x1'.repeat(5)}`, `eyJ${'x1'.repeat(5)}`]) {
     assert.equal(redactSecretsStrict(`a ${cut} b`).includes(cut), false, cut);
   }
 });
 
-test('findSecrets and redactSecrets: key=value secrets keep the key and mask the value only', () => {
+test('redactSecrets masks key=value secrets (the value only); findSecrets never reports them', () => {
   const cases = [
     ['DB_PASSWORD=hunter2hunter2', 'DB_PASSWORD=…'],
     ['export API_KEY="a1b2c3d4e5f6"', 'export API_KEY="…"'],
@@ -458,16 +458,28 @@ test('findSecrets and redactSecrets: key=value secrets keep the key and mask the
     ['secret: s3cr3tValue!', 'secret: …'],
     ['token=abc123def456 next', 'token=… next'],
     ['pwd=Passw0rd99', 'pwd=…'],
+    ['AWS_ACCESS_KEY=Ab12Cd34Ef56', 'AWS_ACCESS_KEY=…'],
+    ['private_key: Zq81mN0pLx', 'private_key: …'],
+    ['DB_PASS=Tr0ub4dor&3', 'DB_PASS=…'],
+    ['credentials=Xy7Kp2Lm9Qr', 'credentials=…'],
+    ['password=correcthorsebattery', 'password=…'],
+    ['secret: 834201957362', 'secret: …'],
   ];
   for (const [text, masked] of cases) {
     assert.equal(redactSecrets(text), masked, text);
-    const found = findSecrets(text, 'x');
-    assert.equal(found.length, 1, text);
-    assert.equal(found[0].kind, 'assignment', text);
-    assert.ok(!found[0].masked.match(/[0-9]{2}/), `${text}: ${found[0].masked}`);
+    assert.deepEqual(findSecrets(text, 'x'), [], `${text}: masking only, never a PB015 finding`);
   }
-  // a known token in an assignment is one finding, of its own kind
+  // a known token in an assignment is still found, as its own kind
   assert.deepEqual(findSecrets(`GITHUB_TOKEN=ghp_${'G1'.repeat(15)}`, 'x').map((f) => f.kind), ['github']);
+});
+
+test('redactSecrets masks the password of URL userinfo and of curl -u', () => {
+  assert.equal(redactSecrets('psql postgres://app:S3cretPw@db.local/app'), 'psql postgres://app:…@db.local/app');
+  assert.equal(redactSecrets('curl -u admin:hunter2 https://x.test'), 'curl -u admin:… https://x.test');
+  assert.equal(redactSecrets('curl --user "admin:hunter2" https://x.test'), 'curl --user "admin:…" https://x.test');
+  for (const text of ['https://example.test/a:b@c', 'postgres://app:${DB_PASSWORD}@db/app', 'docker run -u 1000:1000 img', 'git push -u origin main']) {
+    assert.equal(redactSecrets(text), text, text);
+  }
 });
 
 test('no false positives on ordinary prose, placeholders, references and paths', () => {
@@ -486,6 +498,11 @@ test('no false positives on ordinary prose, placeholders, references and paths',
     'A bearer of bad news.',
     'Authorization: Bearer ${TOKEN}',
     'The secret santa list is in secret-santa-2026.md',
+    '- users.reset_token: sha256-hex, expires in 1h',
+    '- sessions.token: uuid4-string',
+    'Counting uses token: claude-opus-5-5 by default.',
+    '`npm_config_registry` points at the mirror; export npm_package_version before release.',
+    'the bypass=on flag',
   ];
   for (const text of prose) {
     assert.equal(redactSecretsStrict(text), text, text);

@@ -32,9 +32,11 @@ export function chainOf(dir) {
 export const chainUp = (dir) => chainOf(dir).reverse();
 
 /**
- * An absolute path quoted for a hook command: forward slashes, in double quotes, which sh, bash, cmd and PowerShell all
- * read as one literal word. Null when the path holds a character one of them would still interpret inside double quotes
- * (`"`, `$`, a backtick, `%`, a backslash left after the conversion, or a control character): such a path is refused, never escaped.
+ * An absolute path quoted for a hook command: forward slashes, in double quotes, which the shells hooks run in (sh or
+ * bash on macOS and Linux; cmd or bash on Windows) read as one literal word. Null when the path holds a character one of
+ * them would still interpret inside double quotes (`"`, `$`, a backtick, `%`, a backslash left after the conversion, or a
+ * control character): such a path is refused, never escaped. PowerShell is not a target: it would also need `&` before
+ * a quoted program, as in verify's command.
  */
 export function quoteHookPath(abs) {
   const p = abs.replaceAll(sep, '/');

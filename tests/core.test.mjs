@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { listFiles, isIgnored, readText, readTextState } from '../src/files.mjs';
 import { scan } from '../src/scan.mjs';
+import { main } from '../cli/agent-setup.mjs';
 import { charCount, estimateTokens } from '../src/tokens.mjs';
 import { parseFrontmatter } from '../src/frontmatter.mjs';
 import { DEFAULTS, loadConfig } from '../src/config.mjs';
@@ -509,18 +510,22 @@ test('readText refuses a symlink that resolves outside the root and reads one th
   mkdirSync(join(outside, 'dir'));
   writeFileSync(join(outside, 'dir', 'x.md'), 'OUTSIDE-DIR\n');
   try {
-    symlinkSync(join(outside, 'secret.md'), join(root, 'link.md'));
-    symlinkSync(join(outside, 'dir'), join(root, 'linkdir'));
-    symlinkSync(join(root, 'docs', 'real.md'), join(root, 'alias.md'));
+    symlinkSync(join(outside, 'secret.md'), join(root, 'CLAUDE.md'));
+    mkdirSync(join(root, '.claude'));
+    symlinkSync(join(outside, 'dir'), join(root, '.claude', 'rules'));
+    symlinkSync(join(root, 'docs', 'real.md'), join(root, 'AGENTS.md'));
+    symlinkSync(join(outside, 'secret.md'), join(root, 'notes.md'));
   } catch (e) {
     if (e.code === 'EPERM') return; // Windows without symlink rights
     throw e;
   }
-  assert.equal(readText(root, 'link.md'), null);
-  assert.equal(readText(root, 'linkdir/x.md'), null);
-  assert.equal(readText(root, 'alias.md'), 'inside\n');
-  assert.deepEqual(readTextState(root, 'link.md'), { state: 'outside' });
-  assert.equal(readText(root, 'link.md', { within: null }), 'OUTSIDE-TEXT\n', 'personal files may live anywhere');
+  assert.equal(readText(root, 'CLAUDE.md'), null);
+  assert.equal(readText(root, '.claude/rules/x.md'), null);
+  assert.equal(readText(root, 'AGENTS.md'), 'inside\n', 'a link that stays inside is read');
+  assert.deepEqual(readTextState(root, 'CLAUDE.md'), { state: 'outside' });
+  assert.equal(readText(root, 'CLAUDE.md', { within: null }), 'OUTSIDE-TEXT\n', 'personal files may live anywhere');
+  assert.equal(readText(root, 'notes.md'), 'OUTSIDE-TEXT\n', 'a file that is not an instruction or settings file reads as before');
+  assert.equal(readText(root, 'notes.md', { within: root }), null, 'unless the caller holds it inside the root (an import)');
 });
 
 test('scan: an instruction file linked outside the repository is not read, is marked skipped and is counted', () => {
@@ -542,4 +547,41 @@ test('scan: an instruction file linked outside the repository is not read, is ma
   assert.deepEqual(app.startup.filter((f) => f.path === 'app/notes.md').map((f) => [f.status, f.skipReason]), [['skipped', 'outside-link']]);
   assert.equal(r.profile.linksOutside, 2);
   assert.ok(!r.findings.some((f) => f.id === 'PB007'), 'a refused link is not a broken pointer');
+});
+
+test('scan: only instruction and settings files are held inside the root; a workspace package reads its linked node_modules', () => {
+  const mono = makeRepo({
+    'node_modules/.pnpm/react@19.0.0/node_modules/react/package.json': '{"name":"react","version":"19.0.0"}',
+    'packages/web/package.json': '{"name":"web","dependencies":{"react":"^18.2.0"}}',
+    'packages/web/CLAUDE.md': '# Web\n\nThis app uses React 19 with server components.\n',
+  }, { git: false });
+  const outside = tempDir('agent-setup-outside-');
+  writeFileSync(join(outside, 'guide.md'), '# Guide\n');
+  const web = join(mono, 'packages', 'web');
+  try {
+    mkdirSync(join(web, 'node_modules'));
+    symlinkSync(join(mono, 'node_modules', '.pnpm', 'react@19.0.0', 'node_modules', 'react'), join(web, 'node_modules', 'react'));
+    symlinkSync(join(outside, 'guide.md'), join(web, 'guide.md'));
+  } catch (e) {
+    if (e.code === 'EPERM') return;
+    throw e;
+  }
+  const r = scan(web, { home: tempDir('agent-setup-home-') });
+  assert.deepEqual(r.findings.filter((f) => f.id === 'PB014'), [], 'React 19 is installed: no stale claim');
+  assert.equal(r.profile.linksOutside, 0, 'a linked dependency or document is not an instruction file');
+});
+
+test('explain shows why a file was skipped', () => {
+  const root = makeRepo({ 'README.md': 'x\n' }, { git: false });
+  const outside = tempDir('agent-setup-outside-');
+  writeFileSync(join(outside, 'CLAUDE.md'), '# Outside\n');
+  try {
+    symlinkSync(join(outside, 'CLAUDE.md'), join(root, 'CLAUDE.md'));
+  } catch (e) {
+    if (e.code === 'EPERM') return;
+    throw e;
+  }
+  let out = '';
+  assert.equal(main(['explain', '.', '--root', root, '--home', tempDir('agent-setup-home-')], { stdout: (s) => (out += s), stderr: () => {} }), 0);
+  assert.match(out, /\[skipped: outside-link\]/);
 });

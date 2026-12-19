@@ -1,7 +1,7 @@
 // Tool-use evidence from the user's local Claude Code transcripts (`~/.claude/projects/<slug>/*.jsonl`): which commands and
 // edits agents actually made in this project. Only `tool_use` blocks of Bash, Edit, Write and MultiEdit are read; user and
 // assistant prose, thinking and tool results never reach the output. Text is masked before it is cut: known token formats
-// and key=value secrets are masked; other secrets may not be.
+// and values of keys such as password, secret, token, api_key, private_key are masked; other secrets may not be.
 // Runtime imports: node:* and sibling modules only.
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';

@@ -19,7 +19,9 @@ import { inventory, normDir, showDir } from './scan.mjs';
 const STARTUP_VIA = { ancestor: 'session start', rule: 'session start (rule without paths)', personal: 'session start (personal)' };
 
 function entryOf(f, via, phase) {
-  return { path: f.path, reason: f.reason, chars: f.chars, tokens: f.tokens, status: f.status, via, phase };
+  const e = { path: f.path, reason: f.reason, chars: f.chars, tokens: f.tokens, status: f.status, via, phase };
+  if (f.skipReason !== undefined) e.skipReason = f.skipReason;
+  return e;
 }
 
 /**
@@ -89,7 +91,7 @@ function ruleMatches(rule, file) {
 }
 
 /**
- * `{startDir, target, kind, entries: {order, path, reason, chars, tokens, status, via, phase}[], label}`.
+ * `{startDir, target, kind, entries: {order, path, reason, chars, tokens, status, skipReason?, via, phase}[], label}`.
  * `phase` is `start` (loads at session start) or `touch` (loads on the first Read/Write/Edit that triggers it).
  * `status` is a LoadedFile status or `truncated` (then `chars`/`tokens` are what is delivered, `fullChars` the whole
  * file and `cutLine` the last delivered line on disk). `reason` is

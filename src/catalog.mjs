@@ -93,7 +93,7 @@ export const CATALOG = Object.freeze([
   det('PB015', 'secret-in-agent-config', 'critical',
     'A credential sits in an agent configuration or instruction file.',
     'Rotate the credential, remove it from the file and read it from the environment.',
-    'A known token pattern (GitHub, GitLab, npm, Google, Stripe, Slack, AWS, Figma, `sk-`, JWT, Bearer, private key) or a key=value secret (`password=…`, `API_KEY: …`) in settings, `.mcp.json` or an instruction file.',
+    'A known token pattern (GitHub, GitLab, npm, Google, Stripe, Slack, AWS, Figma, `sk-`, JWT, Bearer, private key) in settings, `.mcp.json` or an instruction file.',
     'Never, a revoked token included: the scanner cannot tell it from a live one.'),
   det('PB016', 'personal-permission-sprawl', 'low',
     'Permissions live only in one person\'s local settings, so every teammate approves the same commands again and the team has no shared policy.',

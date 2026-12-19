@@ -94,11 +94,23 @@ function resolvesOutside(abs, within) {
 }
 
 /**
- * `{state, text}` of `<root>/<rel>`: `ok` with the text (BOM stripped, CRLF → LF), `missing` (absent, not a file,
- * unreadable), `skipped` (larger than 4 MiB) or `outside`: a symlink resolves it outside `within` (default `root`), so it
- * is not read, and it is recorded for `takeLinksOutside`. `within: null` reads wherever the path leads (personal files).
+ * True for an instruction or settings file, whose text reaches the model or the report: `CLAUDE.md`, `CLAUDE.local.md`,
+ * `AGENTS.md`, `.mcp.json` and anything under a `.claude/` folder (rules, skills, settings). Only these are held inside the root
+ * by default; a manifest, a linked dependency in `node_modules` or the tool's own config read through a symlink as before.
  */
-export function readTextState(root, rel, { within = root } = {}) {
+export function isInstructionPath(rel) {
+  const parts = rel.replaceAll('\\', '/').split('/');
+  return ['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', '.mcp.json'].includes(parts.at(-1)) || parts.slice(0, -1).includes('.claude');
+}
+
+/**
+ * `{state, text}` of `<root>/<rel>`: `ok` with the text (BOM stripped, CRLF → LF), `missing` (absent, not a file,
+ * unreadable), `skipped` (larger than 4 MiB) or `outside`: a symlink resolves it outside `within`, so it is not read, and
+ * it is recorded for `takeLinksOutside`. `within` defaults to `root` for an instruction or settings file
+ * (`isInstructionPath`) and to null, read wherever the path leads, for every other file; the load model passes `root`
+ * for the files a repository instruction file imports.
+ */
+export function readTextState(root, rel, { within = isInstructionPath(rel) ? root : null } = {}) {
   const abs = join(root, rel);
   try {
     const st = statSync(abs);
@@ -115,8 +127,8 @@ export function readTextState(root, rel, { within = root } = {}) {
 }
 
 /**
- * File text with BOM stripped and CRLF → LF; null if missing, not a file, larger than 4 MiB, or a symlink that resolves
- * outside `within` (default `root`; see `readTextState`).
+ * File text with BOM stripped and CRLF → LF; null if missing, not a file, larger than 4 MiB, or an instruction or
+ * settings file that a symlink sends outside `within` (see `readTextState`).
  */
 export function readText(root, rel, opts) {
   const r = readTextState(root, rel, opts);

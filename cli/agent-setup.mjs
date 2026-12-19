@@ -61,8 +61,8 @@ Usage:
   agent-setup calibrate [root]
       Compare the estimate with the token count of the Anthropic API on the repository's CLAUDE.md, AGENTS.md and
       .claude/rules files. Needs ANTHROPIC_API_KEY; sends the text of those files to the API (known token formats and
-      key=value secrets are masked; other secrets may not be) and prints the ratio (model: $AGENT_SETUP_MODEL,
-      default ${DEFAULT_MODEL}).
+      values of keys such as password, secret, token, api_key, private_key are masked; other secrets may not be) and
+      prints the ratio (model: $AGENT_SETUP_MODEL, default ${DEFAULT_MODEL}).
   agent-setup verify [--model haiku] [--yes] [--write] [--keep] [--root dir]
       Re-measure the loading facts the scanner relies on, on your installed Claude Code: a few headless "claude -p"
       sessions on a synthetic repository in the user cache (a few cents on haiku, on your login; it asks first, needs
@@ -72,7 +72,9 @@ Usage:
   agent-setup sessions [root] [--since YYYY-MM-DD] [--max ${DEFAULT_MAX_SESSIONS}] [--out file] [--home dir]
       What agents actually did in this repository: the Bash commands and the Edit/Write/MultiEdit changes recorded in your
       local Claude Code transcripts (~/.claude/projects). Prints JSON, or writes it to --out. Never prints prose or tool
-      results; known token formats and key=value secrets are masked, other secrets may not be. --since keeps sessions modified on or after that day; --max keeps the newest sessions.
+      results; known token formats and values of keys such as password, secret, token, api_key, private_key are
+      masked; other secrets may not be. --since keeps sessions modified on or after that day; --max keeps the newest
+      sessions.
   agent-setup backup <file>... [--root dir]
       Before an apply: copy the named files (paths relative to --root, default: the current directory) to
       .agent-setup/backups/<id>/ with a manifest of SHA-256 hashes, and print the id. A file that does not exist yet is
@@ -240,7 +242,7 @@ function cmdExplain(args, out) {
   if (r.entries.length === 0) lines.push('  (nothing)');
   const w = Math.max(4, ...r.entries.map((e) => e.path.length));
   for (const e of r.entries) {
-    lines.push(`  ${String(e.order).padStart(2)}  ${e.reason.padEnd(13)} ${fmt(e.tokens).padStart(8)} tok  ${e.path.padEnd(w)}  ${e.status === 'ok' ? '' : `[${e.status}] `}${e.via}`);
+    lines.push(`  ${String(e.order).padStart(2)}  ${e.reason.padEnd(13)} ${fmt(e.tokens).padStart(8)} tok  ${e.path.padEnd(w)}  ${e.status === 'ok' ? '' : `[${e.status}${e.skipReason ? `: ${e.skipReason}` : ''}] `}${e.via}`);
   }
   const sum = (phase) => r.entries.filter((e) => e.phase === phase && DELIVERED.has(e.status)).reduce((n, e) => n + e.tokens, 0);
   if (r.kind === 'dir') {
@@ -349,7 +351,7 @@ async function cmdCalibrate(args, out) {
   const samples = pickSamples(root);
   if (samples.length === 0) throw new CalibrateError(NO_FILES, 'input');
   const model = process.env.AGENT_SETUP_MODEL || DEFAULT_MODEL;
-  out.stderr(`agent-setup: sending the text of ${samples.length} instruction ${samples.length === 1 ? 'file' : 'files'} to the Anthropic API for counting (known token formats and key=value secrets masked; other secrets may not be), model ${safeText(model, { oneLine: true })}.\n`);
+  out.stderr(`agent-setup: sending the text of ${samples.length} instruction ${samples.length === 1 ? 'file' : 'files'} to the Anthropic API for counting (known token formats and values of keys such as password, secret, token, api_key, private_key masked; other secrets may not be), model ${safeText(model, { oneLine: true })}.\n`);
   const r = await calibrate(samples, { apiKey, model });
   const w = Math.max(4, ...r.samples.map((s) => safeText(s.path, { oneLine: true }).length));
   const lines = ['file'.padEnd(w) + '  estimated   counted'];

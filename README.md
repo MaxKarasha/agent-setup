@@ -200,8 +200,8 @@ until the text it is about changes.
 
 The CLI sends nothing anywhere, with two exceptions you have to invoke. `agent-setup calibrate`, run with
 `ANTHROPIC_API_KEY` set, sends the 10 largest instruction files (`CLAUDE.md` and `AGENTS.md` at any depth, and
-`.claude/rules`) to the Anthropic API's token-counting endpoint; known token formats and key=value secrets are masked
-first, other secrets may not be. `agent-setup verify` runs
+`.claude/rules`) to the Anthropic API's token-counting endpoint; known token formats and values of keys such as
+password, secret, token, api_key, private_key are masked first; other secrets may not be. `agent-setup verify` runs
 headless Claude Code sessions that send the model its synthetic repository, its probe prompts, the scratch folder's
 path and your user-level instructions (`~/.claude/CLAUDE.md`, `~/.claude/rules`), which load in any session; nothing
 from your repository. Your user settings, with their hooks and plugins, are left out with `--setting-sources
@@ -222,7 +222,7 @@ does. It asks first. Consent (b) lets it read your local session history (`~/.cl
 broke, and your personal layer for team rules that live only there, summarised by kind and never quoted; without it,
 the skill scans with an empty `--home`, so not even the sizes of personal files are read. `agent-setup sessions`
 extracts only Bash commands and file edits from that history, never prose or tool results; known token formats and
-key=value secrets are masked, other secrets may not be.
+values of keys such as password, secret, token, api_key, private_key are masked; other secrets may not be.
 
 ## What it does not do
 

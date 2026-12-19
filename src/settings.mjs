@@ -97,63 +97,73 @@ const SECRET_PATTERNS = [
 
 const maskToken = (kind, text) => (kind === 'bearer' ? `${text.slice(0, text.search(/\s/))} …` : `${text.slice(0, 4)}…`);
 
-// `password=…`, `API_KEY: "…"`, `"apiKey": "…"`: a secret-like key, `=` or `:`, and a value of 8 or more characters.
-const ASSIGNMENT = /(?<![A-Za-z0-9])(?<key>[A-Za-z0-9_-]*?(?:password|passwd|pwd|api[_-]?key|secret|token)(?:[_-]?key)?["']?\s*[=:]\s*["']?)(?<value>[^\s"'`,;()]{8,})/gi;
+// Masking only, never a finding (PB015 stays on the token formats above): `password=…`, `DB_PASS: "…"`, `"apiKey": "…"`.
+// A key such as password, pass, secret, token, api_key, access_key, private_key or credentials (with an optional
+// `PREFIX_`), then `=` or `:`, then a value of 8 or more characters.
+const ASSIGNMENT = /(?<![A-Za-z0-9])(?<key>(?:[A-Za-z0-9]+[_.-])*(?<name>password|passwd|pwd|pass|api[_-]?key|access[_-]?key|private[_-]?key|secret|token|credentials?)(?:[_-]?key)?["']?\s*[=:]\s*["']?)(?<value>[^\s"'`,;()]{8,})/gi;
+// Keys that name nothing but a secret: their values may be letters only or digits only (12 or more characters).
+const EXPLICIT_SECRET = /^(?:password|passwd|pwd|pass|secret|private[_-]?key|access[_-]?key|credentials?)$/i;
 
 /**
- * True when an assigned value reads as a secret: letters and digits, and not a reference (`$VAR`, `${VAR}`, `<placeholder>`,
- * `%VAR%`), a URL or a file path. Prose such as "token: estimated" or "secret: docs/keys-v2.md" stays as it is.
+ * True when an assigned value reads as a secret: letters and digits (or, after an explicit secret key, 12 or more
+ * characters of either), and not a reference (`$VAR`, `${VAR}`, `<placeholder>`, `%VAR%`), a URL, a file path, or a
+ * lower-case name of several parts (`sha256-hex`, `uuid4-string`, `claude-opus-5-5`).
  */
-function secretValue(v) {
-  return /[0-9]/.test(v) && /[A-Za-z]/.test(v) && !/^[$<{%[]/.test(v) && !v.includes('://') && !/^(?:\.{0,2}\/|~\/)/.test(v) && !/\.[A-Za-z]{1,5}$/.test(v);
+function secretValue(v, name) {
+  if (/^[$<{%[]/.test(v) || v.includes('://') || /^(?:\.{0,2}\/|~\/)/.test(v) || /\.[A-Za-z]{1,5}$/.test(v)) return false;
+  if (/^[a-z0-9]+(?:[-_.][a-z0-9]+)+$/.test(v)) return false;
+  if (/[0-9]/.test(v) && /[A-Za-z]/.test(v)) return true;
+  return EXPLICIT_SECRET.test(name) && v.length >= 12;
 }
 
+// The password of URL userinfo (`scheme://user:pass@host`) and of `curl -u user:pass`: masking only.
+const URL_PASSWORD = /(?<keep>\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:)(?<value>[^\s/@]+)(?=@)/gi;
+const CURL_USER = /(?<keep>\bcurl\b[^\n]*?\s(?:-u|--user)(?:\s+|=)["']?[^\s:"']+:)(?<value>[^\s"']+)/g;
+const isReference = (v) => /^[$<{%]/.test(v);
+
 /**
- * `str` with every known token replaced by its first four characters and `…`, and the value of every key=value secret
- * by `…` (the key stays). Everything the module returns about rules and commands goes through this. Other secrets,
- * such as a bare password with no key before it, are not recognised.
+ * `str` with every known token replaced by its first four characters and `…`, and by `…` the value of a key=value
+ * secret (the key stays) and the password of URL userinfo or `curl -u`. Everything the module returns about rules and
+ * commands goes through this. Other secrets, such as a bare password with no key before it, are not recognised.
  */
 export function redactSecrets(str) {
   let out = String(str);
   for (const [kind, re] of SECRET_PATTERNS) out = out.replace(re, (m) => maskToken(kind, m));
-  return out.replace(ASSIGNMENT, (m, key, value) => (secretValue(value) ? `${key}…` : m));
+  out = out.replace(ASSIGNMENT, (m, ...args) => {
+    const { key, name, value } = args.at(-1);
+    return secretValue(value, name) ? `${key}…` : m;
+  });
+  for (const re of [URL_PASSWORD, CURL_USER]) out = out.replace(re, (m, ...args) => (isReference(args.at(-1).value) ? m : `${args.at(-1).keep}…`));
+  return out;
 }
 
-// A known token prefix followed by 8 or more token characters: shorter than a full secret (a cut piece of one) still counts.
-const TOKEN_FRAGMENT = /(?<![A-Za-z0-9])(?:gh[pousr]_|github_pat_|glpat-|npm_|AIza|[sr]k_(?:live|test)_|figd_|sk-|xox[abpr]-|xapp-|eyJ|AKIA)[A-Za-z0-9_-]{8,}/g;
+// A known token prefix followed by 8 or more token characters (30 or more after `npm_`, so `npm_config_registry` stays
+// readable): shorter than a full secret (a cut piece of one) still counts.
+const TOKEN_FRAGMENT = /(?<![A-Za-z0-9])(?:(?:gh[pousr]_|github_pat_|glpat-|AIza|[sr]k_(?:live|test)_|figd_|sk-|xox[abpr]-|xapp-|eyJ|AKIA)[A-Za-z0-9_-]{8,}|npm_[A-Za-z0-9]{30,})/g;
 
 /**
  * `redactSecrets`, plus any fragment that starts like a token (`ghp_`, `github_pat_`, `glpat-`, `npm_`, `AIza`, `sk_live_`,
- * `figd_`, `sk-`, `xoxb-`, `xapp-`, `eyJ`, `AKIA`) and continues for 8 or more token characters. A safety net for text
- * that was cut before it was redacted.
+ * `figd_`, `sk-`, `xoxb-`, `xapp-`, `eyJ`, `AKIA`) and continues for 8 or more token characters (30 after `npm_`). A
+ * safety net for text that was cut before it was redacted.
  */
 export function redactSecretsStrict(str) {
   return redactSecrets(str).replace(TOKEN_FRAGMENT, (m) => `${m.slice(0, 4)}…`);
 }
 
-const digestOf = (secret) => createHash('sha256').update(secret).digest('hex').slice(0, 12);
-
 /**
- * Secrets in a string, or in every string inside an array or object: the known token formats and key=value secrets
- * (kind `assignment`; a known token in an assignment counts once, as its own kind). `where` labels the value
- * (`permissions.allow[3]` below an object). `masked` is what `redactSecrets` shows: the secret never appears in the result.
- * `digest` (first 12 hex digits of the secret's SHA-256) tells two secrets apart without revealing either.
+ * Secrets in a string, or in every string inside an array or object: the known token formats only (key=value secrets
+ * are masked by `redactSecrets` but never reported: prose such as "token: uuid4-string" looks the same). `where` labels
+ * the value (`permissions.allow[3]` below an object). `masked` is the first four characters and `…` (a Bearer token:
+ * "Bearer …"): the secret never appears in the result. `digest` (first 12 hex digits of its SHA-256) tells two
+ * secrets apart without revealing either.
  */
 export function findSecrets(value, where = '') {
   if (typeof value === 'string') {
     const found = [];
-    const spans = [];
     for (const [kind, re] of SECRET_PATTERNS) {
       for (const m of value.matchAll(re)) {
-        spans.push([m.index, m.index + m[0].length]);
-        found.push({ where, kind, masked: maskToken(kind, m[0]), digest: digestOf(m[0]) });
+        found.push({ where, kind, masked: maskToken(kind, m[0]), digest: createHash('sha256').update(m[0]).digest('hex').slice(0, 12) });
       }
-    }
-    for (const m of value.matchAll(ASSIGNMENT)) {
-      const { key, value: secret } = m.groups;
-      const at = m.index + key.length;
-      if (!secretValue(secret) || spans.some(([a, b]) => at < b && a < at + secret.length)) continue;
-      found.push({ where, kind: 'assignment', masked: `${key.replace(/["'\s]/g, '')}…`, digest: digestOf(secret) });
     }
     return found;
   }

@@ -32,8 +32,8 @@ First release.
   rules.
 - `ci/github-actions-verify.yml` and `ci/gitlab-ci-verify.yml`: run `verify` weekly with an API key, so the job fails
   when Claude Code starts loading differently. `verify` never asks for confirmation when `CI` is set.
-- `sessions`: Bash commands and edits from local Claude Code transcripts; known token formats and key=value secrets
-  are masked, other secrets may not be.
+- `sessions`: Bash commands and edits from local Claude Code transcripts; known token formats and values of keys such
+  as password, secret, token, api_key, private_key are masked; other secrets may not be.
 - `backup` and `revert`, with SHA-256 manifests; revert refuses to overwrite hand edits unless forced.
 - No write goes through a symlink: `measure`, `verify --write`, `backup` and `revert` refuse a target that is one.
   The scan does not read an instruction or settings file that a symlink sends outside the repository; it marks it
