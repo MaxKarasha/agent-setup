@@ -375,3 +375,97 @@ test('parseFrontmatter: quoted scalar may be followed by a comment; junk after i
   assert.match(parseFrontmatter('---\na: "x" y\n---\n').error, /after closing quote/);
   assert.match(parseFrontmatter('---\na: "x\n---\n').error, /unterminated/);
 });
+
+// --- frontmatter: valid YAML that real rules and skills use ------------------
+
+test('parseFrontmatter: multi-line flow list', () => {
+  const { data, error } = parseFrontmatter(
+    ['---', 'paths: [src/**/*.ts,', '  "docs/*.md",   # trailing note', '  other]', 'after: x', '---', ''].join('\n'),
+  );
+  assert.equal(error, null);
+  assert.deepEqual(data.paths, ['src/**/*.ts', 'docs/*.md', 'other']);
+  assert.equal(data.after, 'x');
+});
+
+test('parseFrontmatter: multi-line flow list with braces, a trailing comma and the bracket on its own line', () => {
+  const { data, error } = parseFrontmatter(
+    ['---', 'paths: [', '  "**/*.{ts,tsx}",', '  lib/**,', ']', '---', ''].join('\n'),
+  );
+  assert.equal(error, null);
+  assert.deepEqual(data.paths, ['**/*.{ts,tsx}', 'lib/**']);
+});
+
+test('parseFrontmatter: a multi-line flow list that never closes is an error', () => {
+  const r = parseFrontmatter('---\npaths: [a,\n  b\nname: x\n---\nBody\n');
+  assert.equal(r.data, null);
+  assert.match(r.error, /paths/);
+  assert.match(r.error, /not closed/);
+  assert.equal(r.body, 'Body\n');
+  assert.match(parseFrontmatter('---\npaths: [a, b] junk\n---\n').error, /paths/);
+});
+
+test('parseFrontmatter: block scalar header with indentation indicator and/or trailing comment', () => {
+  const { data, error } = parseFrontmatter(
+    [
+      '---',
+      'a: >- # note',
+      '  one',
+      '  two',
+      'b: |2',
+      '    indented',
+      '  flat',
+      'c: >2-',
+      '  x',
+      '  y',
+      'd: |+ # keep',
+      '  kept',
+      'e: |-2',
+      '  z',
+      'last: ok',
+      '---',
+      '',
+    ].join('\n'),
+  );
+  assert.equal(error, null);
+  assert.equal(data.a, 'one two');
+  assert.equal(data.b, '  indented\nflat\n');
+  assert.equal(data.c, 'x y');
+  assert.equal(data.d, 'kept\n');
+  assert.equal(data.e, 'z');
+  assert.equal(data.last, 'ok');
+});
+
+test('parseFrontmatter: multi-line double-quoted and single-quoted scalars fold lines', () => {
+  const { data, error } = parseFrontmatter(
+    [
+      '---',
+      'description: "First part,',
+      '  second part with \\"quotes\\"',
+      '',
+      '  after a blank line" # note',
+      "single: 'it''s",
+      "  folded'",
+      'next: 1',
+      '---',
+      '',
+    ].join('\n'),
+  );
+  assert.equal(error, null);
+  assert.equal(data.description, 'First part, second part with "quotes"\nafter a blank line');
+  assert.equal(data.single, "it's folded");
+  assert.equal(data.next, 1);
+});
+
+test('parseFrontmatter: multi-line plain scalar folds indented continuation lines', () => {
+  const { data, error } = parseFrontmatter(
+    ['---', 'description: Use when reviewing', '  a pull request', '  for style', 'name: demo', '---', ''].join('\n'),
+  );
+  assert.equal(error, null);
+  assert.equal(data.description, 'Use when reviewing a pull request for style');
+  assert.equal(data.name, 'demo');
+});
+
+test('parseFrontmatter: still an error: indented line with no key above it, unterminated multi-line quote', () => {
+  assert.match(parseFrontmatter('---\n  stray: 1\n---\n').error, /indentation/);
+  assert.match(parseFrontmatter('---\na: "open\n  never closed\nb: 1\n---\n').error, /a:/);
+});

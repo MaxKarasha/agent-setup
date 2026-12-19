@@ -1,9 +1,12 @@
 // Frontmatter parser for the YAML subset Claude Code skills, rules and agents use.
-// Supported: plain / quoted scalars, booleans, numbers, null, `>` `>-` `|` `|-` (and `+`)
-// block scalars, block lists, flow lists. A nested mapping (e.g. `hooks:`) is skipped:
-// its key is present with value null. Runtime imports: none.
+// Supported: plain / quoted scalars (also spread over several lines), booleans, numbers, null,
+// `>` and `|` block scalars with chomping and indentation indicators and a trailing comment,
+// block lists, flow lists (also spread over several lines). A nested mapping (e.g. `hooks:`)
+// is skipped: its key is present with value null. Runtime imports: none.
 
 const KEY = /^([A-Za-z0-9_.-]+):(?:\s+(.*)|\s*)$/;
+// `>` or `|`, then chomping and indentation indicators in either order, then an optional comment.
+const BLOCK_HEADER = /^[>|](?:[1-9][+-]?|[+-][1-9]?)?(?:\s+#.*)?$/;
 
 function fail(error, body) {
   return { data: null, body, error };
@@ -24,6 +27,38 @@ function commentStart(s) {
     }
   }
   return -1;
+}
+
+/** Index of the closing quote of the quoted scalar that starts `s`, or -1 while it is still open. */
+function quoteEnd(s) {
+  const q = s[0];
+  for (let i = 1; i < s.length; i++) {
+    if (q === '"' && s[i] === '\\') i++;
+    else if (s[i] === q) {
+      if (q === "'" && s[i + 1] === "'") i++;
+      else return i;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Join continuation lines the way YAML folds multi-line flow scalars: surrounding whitespace is
+ * trimmed, a line break becomes one space, each blank line becomes a newline.
+ */
+function foldLines(first, rest) {
+  let out = first.trimEnd();
+  let blanks = 0;
+  for (const line of rest) {
+    const t = line.trim();
+    if (t === '') {
+      blanks++;
+      continue;
+    }
+    out += (blanks ? '\n'.repeat(blanks) : ' ') + t;
+    blanks = 0;
+  }
+  return out;
 }
 
 /** Decode a quoted scalar at the start of `s`; anything after the closing quote must be blank or a comment. */
@@ -91,6 +126,42 @@ function splitFlow(inner) {
   return parts;
 }
 
+/**
+ * Text of a flow list that may continue on the following lines: whole-line and trailing comments
+ * are dropped, line breaks become spaces. Returns the text and how many extra lines it used.
+ */
+function gatherFlow(first, more) {
+  let depth = 0;
+  let quote = null;
+  let text = '';
+  let used = -1;
+  let line = first;
+  for (;;) {
+    used++;
+    let kept = line;
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (quote) {
+        if (c === '\\' && quote === '"') i++;
+        else if (c === quote) quote = null;
+      } else if (c === '"' || c === "'") {
+        if (i === 0 || /[\s,[{]/.test(line[i - 1])) quote = c;
+      } else if (c === '[' || c === '{') {
+        depth++;
+      } else if (c === ']' || c === '}') {
+        depth--;
+      } else if (c === '#' && (i === 0 || /\s/.test(line[i - 1]))) {
+        kept = line.slice(0, i);
+        break;
+      }
+    }
+    text += (text === '' ? '' : ' ') + kept.trim();
+    if (depth <= 0 && !quote) return { text, used };
+    if (used >= more.length) return { text, used: more.length }; // never closed: flowList reports it
+    line = more[used];
+  }
+}
+
 function flowList(value) {
   let s = value.trim();
   const cut = commentStart(s);
@@ -108,11 +179,12 @@ function flowList(value) {
 function blockScalar(header, lines) {
   const style = header[0]; // '>' folded, '|' literal
   const chomp = header.includes('-') ? 'strip' : header.includes('+') ? 'keep' : 'clip';
+  const explicit = /[1-9]/.exec(header); // indentation indicator, relative to the top-level key
   let used = 0;
   while (used < lines.length && (lines[used].trim() === '' || /^\s/.test(lines[used]))) used++;
   const block = lines.slice(0, used);
   const firstText = block.find((l) => l.trim() !== '');
-  const indent = firstText ? /^ */.exec(firstText)[0].length : 0;
+  const indent = explicit ? Number(explicit[0]) : firstText ? /^ */.exec(firstText)[0].length : 0;
   const rows = block.map((l) => (l.trim() === '' ? '' : l.slice(Math.min(indent, /^ */.exec(l)[0].length))));
   while (rows.length && rows[rows.length - 1] === '') rows.pop();
   let text;
@@ -167,8 +239,8 @@ export function parseFrontmatter(input) {
     const key = m[1];
     const rest = (m[2] ?? '').trim();
     try {
-      if (/^[>|][+-]?$/.test(rest)) {
-        const { value, used } = blockScalar(rest, fm.slice(i + 1));
+      if (BLOCK_HEADER.test(rest)) {
+        const { value, used } = blockScalar(rest.split(/\s/)[0], fm.slice(i + 1));
         data[key] = value;
         i += used;
       } else if (rest === '' || rest[0] === '#') {
@@ -196,9 +268,25 @@ export function parseFrontmatter(input) {
           data[key] = null;
         }
       } else if (rest[0] === '[') {
-        data[key] = flowList(rest);
+        const { text: flow, used } = gatherFlow(rest, fm.slice(i + 1));
+        data[key] = flowList(flow);
+        i += used;
+      } else if (rest[0] === '"' || rest[0] === "'") {
+        let used = 0;
+        let value = rest;
+        while (quoteEnd(value) === -1 && i + 1 + used < fm.length) {
+          used++;
+          value = foldLines(rest, fm.slice(i + 1, i + 1 + used));
+        }
+        data[key] = unquote(value);
+        i += used;
       } else {
-        data[key] = scalar(rest);
+        const more = [];
+        while (i + 1 + more.length < fm.length && /^\s+\S/.test(fm[i + 1 + more.length]) && !fm[i + 1 + more.length].trim().startsWith('#')) {
+          more.push(fm[i + 1 + more.length]);
+        }
+        data[key] = scalar(more.length ? foldLines(rest, more) : rest);
+        i += more.length;
       }
     } catch (e) {
       return fail(`line ${lineNo}: ${key}: ${e.message}`, body);

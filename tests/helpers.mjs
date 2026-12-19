@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -13,11 +13,35 @@ export function materializeNoGit(name) {
   return dir;
 }
 
-/** Copy tests/fixtures/<name> to a fresh temp dir, `git init` and stage everything. */
-export function materialize(name) {
-  const dir = materializeNoGit(name);
+/** `git init` and stage everything in `dir`. */
+export function gitInit(dir) {
   const opts = { cwd: dir, stdio: 'ignore' };
   execFileSync('git', ['init', '-q'], opts);
   execFileSync('git', ['add', '-A'], opts);
+}
+
+/** Copy tests/fixtures/<name> to a fresh temp dir, `git init` and stage everything. */
+export function materialize(name) {
+  const dir = materializeNoGit(name);
+  gitInit(dir);
+  return dir;
+}
+
+/** Temp dir holding `files` ({relPath: text}); git-initialised and staged unless `git` is false. */
+export function makeRepo(files, { git = true } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'agent-setup-repo-'));
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(join(dir, rel, '..'), { recursive: true });
+    writeFileSync(join(dir, rel), text);
+  }
+  if (git) gitInit(dir);
+  return dir;
+}
+
+/** The `bloated` fixture plus `web/huge.bin` (5 MiB), which is generated here and never committed. */
+export function materializeBloated() {
+  const dir = materializeNoGit('bloated');
+  writeFileSync(join(dir, 'web', 'huge.bin'), Buffer.alloc(5 * 1024 * 1024, 0x61));
+  gitInit(dir);
   return dir;
 }
