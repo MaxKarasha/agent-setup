@@ -4,7 +4,8 @@ import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const MAX_TEXT_BYTES = 4 * 1024 * 1024;
-const WALK_SKIP = new Set(['.git', 'node_modules']);
+// `.agent-setup` holds this tool's backups and logs: copies of instruction files there are not the repository's own.
+const WALK_SKIP = new Set(['.git', 'node_modules', '.agent-setup']);
 
 function git(root, args) {
   return execFileSync('git', args, {
@@ -23,8 +24,9 @@ function isGitRepo(root) {
   }
 }
 
+/** NUL-separated git output as paths, without those inside a WALK_SKIP folder (git lists untracked `.agent-setup/` files). */
 function splitZ(out) {
-  return out.split('\0').filter(Boolean);
+  return out.split('\0').filter((f) => f && !f.split('/').some((s) => WALK_SKIP.has(s)));
 }
 
 function exists(root, rel) {
@@ -49,8 +51,8 @@ function walk(root, dir, out) {
 
 /**
  * Inventory of files under `root`, POSIX-style relative paths.
- * In a git work tree: `tracked` = `git ls-files`, `all` = tracked + untracked-not-ignored.
- * Otherwise: `all` = every file found by walking (skipping .git and node_modules), `tracked` is empty.
+ * In a git work tree: `tracked` = `git ls-files`, `all` = tracked + untracked-not-ignored, both without `.agent-setup/`.
+ * Otherwise: `all` = every file found by walking (skipping .git, node_modules and .agent-setup), `tracked` is empty.
  */
 export function listFiles(root) {
   if (isGitRepo(root)) {

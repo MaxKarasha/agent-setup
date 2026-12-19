@@ -67,7 +67,7 @@ import { execFileSync } from "node:child_process";
 import { lstatSync, readdirSync, readFileSync as readFileSync2, statSync } from "node:fs";
 import { join as join2 } from "node:path";
 var MAX_TEXT_BYTES = 4 * 1024 * 1024;
-var WALK_SKIP = /* @__PURE__ */ new Set([".git", "node_modules"]);
+var WALK_SKIP = /* @__PURE__ */ new Set([".git", "node_modules", ".agent-setup"]);
 function git(root, args) {
   return execFileSync("git", args, {
     cwd: root,
@@ -84,7 +84,7 @@ function isGitRepo(root) {
   }
 }
 function splitZ(out) {
-  return out.split("\0").filter(Boolean);
+  return out.split("\0").filter((f) => f && !f.split("/").some((s) => WALK_SKIP.has(s)));
 }
 function exists(root, rel) {
   try {
@@ -304,7 +304,7 @@ import { existsSync as existsSync3, readdirSync as readdirSync3, statSync as sta
 import { join as join5 } from "node:path";
 
 // src/paths.mjs
-var EXCLUDED_DIRS = /* @__PURE__ */ new Set(["node_modules", "vendor", "dist", "build", ".git"]);
+var EXCLUDED_DIRS = /* @__PURE__ */ new Set(["node_modules", "vendor", "dist", "build", ".git", ".agent-setup"]);
 var isExcluded = (rel) => rel.split("/").some((s) => EXCLUDED_DIRS.has(s));
 var dirOf = (rel) => rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";
 var showDir = (d) => d === "" ? "." : d;

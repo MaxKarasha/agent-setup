@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { backup } from '../src/backup.mjs';
 import { CATALOG } from '../src/catalog.mjs';
 import { BASELINE_FILE, check, DEFAULT_ENFORCE, gate, modeOf } from '../src/check.mjs';
 import { formatGithub, formatGitlab, formatSarif, formatText } from '../src/formats.mjs';
@@ -625,4 +626,18 @@ test('the snippets and the repository workflow run the checks the brief names', 
   assert.equal(PACKAGE.devDependencies.esbuild, '0.28.2', 'esbuild is pinned to an exact version');
   assert.equal(PACKAGE.scripts.build, 'node tools/build.mjs');
   assert.deepEqual(Object.keys(PACKAGE.dependencies ?? {}), []);
+});
+
+test('a backup under .agent-setup/ adds no findings: the working folder is not part of the inventory', () => {
+  const big = `# Rules\n\n${Array.from({ length: 1200 }, (_, i) => `- Rule ${i}: keep the build green and the API stable.`).join('\n')}\n`;
+  assert.ok(big.length > 60 * 1024);
+  for (const git of [true, false]) {
+    const root = makeRepo({ 'CLAUDE.md': big }, { git });
+    const first = run(root, { updateBaseline: true });
+    assert.equal(first.exitCode, 0);
+    backup(root, ['CLAUDE.md']);
+    const after = run(root);
+    assert.deepEqual([after.errors, after.warnings], [[], []], `git: ${git}`);
+    assert.equal(after.baselined, first.baselined, `git: ${git}`);
+  }
 });

@@ -2,8 +2,8 @@
 // Runtime imports: node:* only.
 import { sep } from 'node:path';
 
-/** Directories whose contents are dependencies or build output, never the repository's own code. */
-export const EXCLUDED_DIRS = new Set(['node_modules', 'vendor', 'dist', 'build', '.git']);
+/** Directories whose contents are dependencies, build output or this tool's working folder, never the repository's own code. */
+export const EXCLUDED_DIRS = new Set(['node_modules', 'vendor', 'dist', 'build', '.git', '.agent-setup']);
 
 /** True when any segment of `rel` is an excluded directory. */
 export const isExcluded = (rel) => rel.split('/').some((s) => EXCLUDED_DIRS.has(s));
