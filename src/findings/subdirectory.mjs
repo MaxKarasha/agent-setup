@@ -156,18 +156,22 @@ function ancestorImportFindings(core) {
         const listed = imports.slice(0, MAX_LISTED).map((i) => i.path);
         const more = imports.length > MAX_LISTED ? ` and ${imports.length - MAX_LISTED} more` : '';
         // The documented bridge: the file only forwards to the AGENTS.md next to it, so below it nothing of the shared instructions is left.
-        const bridge = imports.some((i) => isAgentsMdBridge(file, i.path)) && ownChars(text) <= BRIDGE_MAX_OWN_CHARS;
+        const forwardsAgentsMd = imports.some((i) => isAgentsMdBridge(file, i.path)) && ownChars(text) <= BRIDGE_MAX_OWN_CHARS;
+        const bridge = forwardsAgentsMd && all.length === 1; // the label is for a file whose only import is AGENTS.md
         const area = areaOf(file);
         const whose = area === '' ? 'the root instructions' : `the instructions of ${area}`;
+        const others = imports.length - 1;
         out.push(finding('PB028', {
           file,
           line: imports[0].line ?? lineOf(text, /@/),
           key: `${file}|${dir}`,
           message: bridge
             ? `${file} is a bridge to AGENTS.md; sessions started in ${dir} get none of ${whose} (measured: AGENTS.md is not loaded for a session started below the importing file).`
-            : `${file} imports ${plural(imports.length, 'file')}, but sessions started in ${dir} do not receive them: Claude Code did not load the imports of an ancestor CLAUDE.md for a session started below it (measured on 2.1.353, 5 runs).`,
-          evidence: `${file}: ${listed.join(', ')}${more}; start directory ${dir}${bridge ? `; the file holds ${ownChars(text)} characters besides the imports` : ''}`,
-          severity: bridge ? 'high' : 'medium',
+            : forwardsAgentsMd
+              ? `${file} imports AGENTS.md and also ${plural(others, 'other file')}, and has almost no text of its own; sessions started in ${dir} get none of ${whose} (measured: imports of an ancestor CLAUDE.md are not loaded for a session started below it).`
+              : `${file} imports ${plural(imports.length, 'file')}, but sessions started in ${dir} do not receive them: Claude Code did not load the imports of an ancestor CLAUDE.md for a session started below it (measured on 2.1.353, 5 runs).`,
+          evidence: `${file}: ${listed.join(', ')}${more}; start directory ${dir}${forwardsAgentsMd ? `; the file holds ${ownChars(text)} characters besides the imports` : ''}`,
+          severity: forwardsAgentsMd ? 'high' : 'medium',
         }));
       }
     }

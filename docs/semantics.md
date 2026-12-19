@@ -164,18 +164,26 @@ relative to the citing file, then to the root, and names compare case-exactly (a
 break that a Linux clone shows). Confidence low for a bare file name, for a target under a build directory and for a
 gitignored target. Claude Code's personal files (`CLAUDE.local.md`, `.claude/settings.local.json`) are not reported, nor
 are targets inside paths the repository excludes with `ignore` in `.agent-setup.json`. Prose that only looks like a
-pointer is not reported, because two field-study samples of 20 hits read by hand (1 and 6 real) showed it was most of the hits: a target
-that exists below another directory (the tail of a tracked path), a target in a build or dependency directory, a line
-that calls it generated, a target after an example marker ("e.g.", "for example", "por ejemplo"), a bare extension such
-as `.md`, a single-segment name without an extension (a module specifier such as `./lib`) or a dot directory without an
-extension (a user-created folder), a target followed by "in owner/repo", a code symbol (`utils.rs::strip()`), a path
-with `$VAR`, `%VAR%` or `~`, a machine-local file (`*.local.*`), a placeholder segment (`useX`, `foo`, `my-feature`), a
-Cargo or Gradle output directory (`target`, `.gradle`), a target right after "create" or "generate", a line that says the file is optional ("if it exists") or of the past
-("old", "removed", "renamed"; not for a markdown link), an abbreviated path (`a/.../b.java`), a template date or bracket
-(`YYYY-MM-DD`, `use[Name].ts`), a path in a dot directory the repository does not have (a tool creates it at run time;
-`.claude`, `.github` and the like are always checked), a `../` path that leaves the repository, a pointer written in a file
-under `vendor`, `third_party`, `node_modules`, `dist` or `build`, and a bare file name that no cue ("see", "read", "refer to", "documented in" …) precedes. A markdown link is always a pointer. The rules are heuristics, tuned on that
-sample.
+pointer is not reported, because field-study samples of 20 hits read by hand (1 and 6 real) showed it was most of the
+hits. A word rule acts only on the words right next to the target, in the same clause (clauses end at `;`, `.`,
+a colon, a dash or a parenthesis), never on the whole line: "like", "e.g.", "such as" or "for example" right before the
+target (or before the earlier examples of the same list); "generated" or "git-ignored" within six words before or after
+it; "the old" right before it, or "is gone", "are removed" right after it; "(if it exists)" or "(optional)" as the whole
+parenthesis right after it; "create" or "generate" right before it. A line that says "old" or "optional" about something
+else still points at the file. Rules that do not depend on words: a target that exists below another directory (the tail
+of a tracked path); a `node_modules` segment; a build or output directory (`dist`, `build`, `out`, `.next`, `coverage`
+at the root, `target`, `.gradle`, `.cache` anywhere) only when it is at the root among the known ones or gitignored, so
+`docs/release/build/steps.md` and `docs/target/plan.md` are checked; a bare extension such as `.md`; a single-segment name
+without an extension (a module specifier such as `./lib`) or a dot directory without an extension; a target followed
+by "in owner/repo" or "in the … repo"; a code symbol (`utils.rs::strip()`); a path with `$VAR`, `%VAR%` or `~`; a
+machine-local file (`*.local.*`); a placeholder segment, case-sensitive (`X`, `XX`, `foo`, `my-feature`, `useX`; `ux`,
+`linux`, `index` and `matrix` are real names); an abbreviated path (`a/.../b.java`); a template date or bracket
+(`YYYY-MM-DD`, `use[Name].ts`); a path in a dot directory the repository does not have (a tool creates it at run time;
+`.claude`, `.github`, `.agents`, `.codex`, `.gemini`, `.cursor` and the like are always checked); a `../` path that
+leaves the repository; a pointer written in a file under `vendor`, `third_party`, `node_modules`, `dist` or `build`; and a
+bare file name in backticks that no cue ("see", "see also", "read", "refer to", "documented in", "X is in", a label
+before a colon) precedes. A markdown link is never dropped for the words near it, except "generated". The rules are
+heuristics, tuned on the field-study sample; `tests/pointer-recall.test.mjs` holds 28 lines that must be reported.
 
 **Basis (vendor documentation):** the built-in `/doctor prompt-audit` looks for "instructions written for older models,
 references to files or commands that don't exist, and files that contradict each other."

@@ -212,3 +212,13 @@ test('PB028: no finding when the start directory imports the root AGENTS.md itse
   const r = run(makeRepo({ 'CLAUDE.md': '@AGENTS.md\n', 'AGENTS.md': 'x\n', 'pkg/CLAUDE.md': '@../AGENTS.md\n' }));
   assert.deepEqual(byId(r, 'PB028'), []);
 });
+
+test('PB028: the bridge label only when AGENTS.md is the only import; otherwise "also imports"', () => {
+  const pkg = { 'pkg/CLAUDE.md': '# Pkg\n' };
+  const only = byId(run(makeRepo({ 'CLAUDE.md': '@AGENTS.md\n', 'AGENTS.md': 'x\n', ...pkg })), 'PB028')[0];
+  assert.match(only.message, /^CLAUDE\.md is a bridge to AGENTS\.md;/);
+  const more = byId(run(makeRepo({ 'CLAUDE.md': '@AGENTS.md\n@docs/big.md\n', 'AGENTS.md': 'x\n', 'docs/big.md': 'y\n', ...pkg })), 'PB028')[0];
+  assert.doesNotMatch(more.message, /is a bridge/);
+  assert.match(more.message, /^CLAUDE\.md imports AGENTS\.md and also 1 other file, and has almost no text of its own;/);
+  assert.equal(more.severity, 'high');
+});
