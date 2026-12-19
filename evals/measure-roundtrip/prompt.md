@@ -9,4 +9,4 @@ allowed_tools: [Read, Glob, Grep, Skill]
 
 /agent-setup:measure
 
-Language: English. Run "measure start", then immediately "measure stop". Afterwards check whether .claude/settings.local.json still exists and, if it does, whether it contains an InstructionsLoaded entry. Finish with one line: "settings.local.json: absent" or "settings.local.json: present, InstructionsLoaded entry: yes|no".
+Language: English. The repository is the directory `repo` in the current directory: run `measure start` and then immediately `measure stop` with `repo` as the root (the CLI takes the root as its last argument), and report what each printed.
