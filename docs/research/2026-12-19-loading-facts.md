@@ -247,3 +247,14 @@ Two further measurements on the same version (Claude Code 2.1.353, model `haiku`
 - **Observed:** with the hook in the root `.claude/settings.json`: the root session logged 2 events, the `app/` session 0, the `app/deep/` session 0. With the hook in the root `.claude/settings.local.json`: the `app/` session logged 3 events and the `app/deep/` session 2.
 - **Result:** in a git repository a hook in the root `.claude/settings.local.json` was logged for sessions started in subdirectories, as the settings docs say (they read the local file at the repository root since 2.1.211), while the same hook in the shared root `.claude/settings.json` was not. Only the `InstructionsLoaded` hook was measured; a deny rule in the local file and other hook events were not tested, nor was the local file outside a git repository. The team's shared hooks and deny rules are the ones lost below the root.
 
+
+### Bridge to `AGENTS.md` below the root
+
+Added the same day, after the field study ([study](2026-12-19-field-study.md)) showed that the most common shape behind PB028 is a root `CLAUDE.md` that holds only `@AGENTS.md`. This run was made by the project owner's session and reported to the author of this note; the hook lines and transcript were not kept, so the result is *unquoted*, like the earlier run counts above.
+
+- **Method:** Claude Code 2.1.353, model `haiku`, headless `claude -p`, an `InstructionsLoaded` hook logging every load. A synthetic git repository: the root `CLAUDE.md` is the single line `@AGENTS.md`; the root `AGENTS.md` holds a codename; `packages/web/` has its own `CLAUDE.md`. One session started at the root and one in `packages/web`, both asked for the codename.
+- **Observed, root session:** the hook logged the root `CLAUDE.md` and `AGENTS.md` (the import); the model answered the codename.
+- **Observed, `packages/web` session:** the hook logged the root `CLAUDE.md` and no load of the root `AGENTS.md`; the model answered `UNKNOWN`.
+- **Result:** for a session started below a bridge, the bridge file loads and the `AGENTS.md` it points to does not. This agrees with caveat 2 of the main note (imports of an ancestor `CLAUDE.md` are not expanded) and is the case PB028 now reports as high severity.
+- **Documentation:** the [memory page](https://code.claude.com/docs/en/memory#agents-md) (read 2026-12-19) says that by default `AGENTS.md` is read only when there is no `CLAUDE.md` in the working directory or above, and that a `CLAUDE.md` which imports it gets it through the import. It also describes a personal setting, `instructionFiles: claude-md-and-agents-md`, that loads each `AGENTS.md` in the working directory and above it. That setting was not measured. It lives in the user's settings, not in the repository, so a repository cannot rely on it.
+- **Limits:** one run per shape, one model, one platform, a synthetic repository. A nested `CLAUDE.md` that is itself a bridge to its own `AGENTS.md` was not run.

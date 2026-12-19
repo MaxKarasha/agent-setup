@@ -882,10 +882,10 @@ function splitGlobs(value) {
 }
 function ruleGlobs(data) {
   const v = data?.paths;
-  let list = null;
-  if (Array.isArray(v)) list = v.filter((x) => x !== null && x !== "").map(String);
-  else if (typeof v === "string") list = splitGlobs(v);
-  return list && list.length > 0 ? list : null;
+  let list2 = null;
+  if (Array.isArray(v)) list2 = v.filter((x) => x !== null && x !== "").map(String);
+  else if (typeof v === "string") list2 = splitGlobs(v);
+  return list2 && list2.length > 0 ? list2 : null;
 }
 function readRules(root, dir) {
   const rels = [];
@@ -1179,10 +1179,10 @@ function covers(g, s) {
   if (familyOf(g.tool) !== familyOf(s.tool)) return false;
   return g.spec === null || s.spec !== null && specCovers(g.spec, s.spec, PATH_TOOLS.has(g.tool));
 }
-var rulesOf = (settings, list) => {
-  const raw = settings?.permissions?.[list];
+var rulesOf = (settings, list2) => {
+  const raw = settings?.permissions?.[list2];
   if (!Array.isArray(raw)) return [];
-  const sources = settings?.sources?.[list];
+  const sources = settings?.sources?.[list2];
   const out = [];
   raw.forEach((r, i) => {
     if (typeof r === "string") out.push({ ...parseRule(r), source: sources?.[i] ?? null });
@@ -1193,16 +1193,16 @@ function mergePermissions(shared, local) {
   const permissions = { allow: [], ask: [], deny: [] };
   const sources = { allow: [], ask: [], deny: [] };
   for (const [source, settings] of [["shared", shared], ["local", local]]) {
-    for (const list of Object.keys(permissions)) {
-      for (const rule of Array.isArray(settings?.permissions?.[list]) ? settings.permissions[list] : []) {
-        permissions[list].push(rule);
-        sources[list].push(source);
+    for (const list2 of Object.keys(permissions)) {
+      for (const rule of Array.isArray(settings?.permissions?.[list2]) ? settings.permissions[list2] : []) {
+        permissions[list2].push(rule);
+        sources[list2].push(source);
       }
     }
   }
   return { permissions, sources };
 }
-var where = (list, r) => r.source ? `${list} (${r.source})` : list;
+var where = (list2, r) => r.source ? `${list2} (${r.source})` : list2;
 function settingsGotchas(settings) {
   const out = [];
   const allow = rulesOf(settings, "allow");
@@ -1221,11 +1221,11 @@ function settingsGotchas(settings) {
       gotcha("allow-shadowed-by-ask", a.raw, `${q(a)} in ${where("allow", a)} never applies: ${q(k)} in ${where("ask", k)} covers it, so Claude Code still asks (deny > ask > allow).`);
     }
   }
-  for (const [list, rules] of [["allow", allow], ["ask", ask], ["deny", deny]]) {
+  for (const [list2, rules] of [["allow", allow], ["ask", ask], ["deny", deny]]) {
     for (const w of rules.filter((r) => r.tool === "Write")) {
       const e = rules.find((r) => r.tool === "Edit" && covers(r, w) && r.source === w.source);
       if (e) {
-        gotcha("edit-covers-write", w.raw, `${q(w)} in ${where(list, w)} is redundant: ${q(e)} already applies to every built-in tool that edits files, Write included.`);
+        gotcha("edit-covers-write", w.raw, `${q(w)} in ${where(list2, w)} is redundant: ${q(e)} already applies to every built-in tool that edits files, Write included.`);
       }
     }
   }
@@ -1788,8 +1788,8 @@ function maturity(scan2, { root = null, judged } = {}) {
     ["A measure or retro trace exists", agentDir === null ? null : existsSync3(join5(agentDir, "measure.json")) || retroTraces(agentDir).length > 0]
   ];
   const names = ["Instructions exist", "Start fits the budget, nothing truncated", "Rules have one tier and enforcement, decisions are findable", "Review and CI gate changes", "Measured and learning"];
-  const levels = [L1, L2, L3, L4, L5].map((list, i) => {
-    const checks = list.map(([name, pass]) => ({ name, pass }));
+  const levels = [L1, L2, L3, L4, L5].map((list2, i) => {
+    const checks = list2.map(([name, pass]) => ({ name, pass }));
     const passed = checks.filter((c) => c.pass === true).length;
     const total = checks.filter((c) => c.pass !== null).length;
     const reached = total === 0 ? null : passed * 100 >= total * REACH_PERCENT;
@@ -1990,7 +1990,7 @@ function cleanTarget(raw, { backticked, topLevel }) {
     }
     return t;
   }
-  if (NOT_A_PATH.test(t) || t.startsWith("@")) return null;
+  if (NOT_A_PATH.test(t) || t.startsWith("@") || /^\.[A-Za-z0-9]+$/.test(t)) return null;
   if (FILE_EXT.test(t) || t.startsWith("./") || t.startsWith("../")) return t;
   return t.includes("/") && topLevel.has(t.split("/")[0]) ? t : null;
 }
@@ -2621,7 +2621,7 @@ var CATALOG = Object.freeze([
     "high",
     "An `@import` in a startup file pulls a data file, a large document or history into every session.",
     "Replace the `@import` with a routing row that says when to read the file; keep `@import` for text the start file would hold anyway.",
-    "A startup file imports a non-prose file (YAML, JSON, CSV …), an archive or ADR record, or a file of 1,000 or more estimated tokens. High from 1,000 tokens, medium below.",
+    "A startup file imports a non-prose file (YAML, JSON, CSV …), an archive or ADR record, or a file of 1,000 or more estimated tokens. High from 1,000 tokens, medium below. A `CLAUDE.md` (or `.claude/CLAUDE.md`) that imports the `AGENTS.md` next to it is the documented bridge to a shared instruction file and is not reported; what that `AGENTS.md` imports is.",
     "The imported file is short prose that every session needs (commands, guardrails): importing it only splits the start file."
   ),
   det(
@@ -2675,7 +2675,7 @@ var CATALOG = Object.freeze([
     "medium",
     "An instruction file points to a file that does not exist in the repository.",
     "Fix the path or delete the line.",
-    "A markdown link, backticked path or `@import` in an instruction file resolves to nothing under the repository root. Targets inside paths excluded with `ignore` in `.agent-setup.json` are not reported.",
+    'A markdown link, backticked path or `@import` in an instruction file resolves to nothing under the repository root. Targets inside paths excluded with `ignore` in `.agent-setup.json` are not reported. Prose that only looks like a pointer is not reported either: a path that exists below another directory, a build or dependency directory, a line that calls the target generated, an example ("e.g."), a bare extension, a module specifier or user-created dot directory, a file of another repository ("in owner/repo"), and a bare file name in backticks with no cue to read it ("see", "in", "refer to").',
     "The target is generated by a build step and the line says so."
   ),
   det(
@@ -2853,9 +2853,9 @@ var CATALOG = Object.freeze([
     "PB027",
     "guardrail-lost-in-subdirectory",
     "high",
-    "The shared root `.claude/settings.json` has deny rules or hooks, but a session started in a subdirectory with its own `CLAUDE.md` runs without them.",
+    "The shared root `.claude/settings.json` has deny rules or hooks, but a session started in a subdirectory with its own `CLAUDE.md` runs without them. High when deny rules or hooks that can block are lost; low when only other hooks (trackers, loggers, `PostToolUse` checks) are.",
     "Repeat the guardrails in `<dir>/.claude/settings.json`; for bans that must hold everywhere use managed settings. These remedies are not measured.",
-    "The root shared `.claude/settings.json` has `permissions.deny` entries or hook events and a start directory below the root (its own `CLAUDE.md`, or a `startDirs` entry) has a shared `.claude/settings.json` that lacks some of them. One finding per start directory. The root `settings.local.json` is not a source: it applied in the measurement. Deny rules are not counted when `facts.sharedDenyApplyBelowRoot` is true, hook events not when `facts.sharedSettingsApplyBelowRoot` is true. Measured on Claude Code 2.1.353 for an `InstructionsLoaded` hook and a `Read` deny rule; other rule types untested.",
+    "The root shared `.claude/settings.json` has `permissions.deny` entries or hook events and a start directory below the root (its own `CLAUDE.md`, or a `startDirs` entry) has a shared `.claude/settings.json` that lacks some of them. One finding per start directory. Hook events that can block (`PreToolUse`, `UserPromptSubmit`, `Stop`, `PreCompact` and the others the hooks reference marks as blocking, plus `PermissionRequest`) and deny rules are guardrails: severity high. A finding that loses only other events (`PostToolUse`, `SessionStart`, `Notification` …) is severity low and says hooks, not guardrails. The root `settings.local.json` is not a source: it applied in the measurement. Deny rules are not counted when `facts.sharedDenyApplyBelowRoot` is true, hook events not when `facts.sharedSettingsApplyBelowRoot` is true. Measured on Claude Code 2.1.353 for an `InstructionsLoaded` hook and a `Read` deny rule; other rule types untested.",
     "The subdirectory is never a session start, or the team runs sessions only from the repository root."
   ),
   det(
@@ -2864,8 +2864,8 @@ var CATALOG = Object.freeze([
     "medium",
     "A `CLAUDE.md` at the root or in an ancestor directory holds `@imports`, but a session started in a subdirectory does not receive them.",
     "Put what the area needs in its own `CLAUDE.md`, or route to the document with a trigger row there.",
-    "A `CLAUDE.md` or `.claude/CLAUDE.md` at the root or in an ancestor of a start directory has `@imports` of existing files, and a start directory exists below it. One finding per importing file and start directory. Silent when `facts.ancestorImportsLoad` is true. Measured on Claude Code 2.1.353, 5 runs.",
-    "Nobody starts sessions in that subdirectory, or the imported text is also in the area's own `CLAUDE.md`."
+    "A `CLAUDE.md` or `.claude/CLAUDE.md` at the root or in an ancestor of a start directory has `@imports` of existing files, and a start directory exists below it. One finding per importing file and start directory. Silent when `facts.ancestorImportsLoad` is true. Severity high when the file is a bridge (it imports the `AGENTS.md` next to it and has at most about 200 characters of text of its own): below it none of the shared instructions arrive; medium otherwise. Measured on Claude Code 2.1.353, 5 runs; the bridge case once more with an `InstructionsLoaded` hook.",
+    "Nobody starts sessions in that subdirectory, the imported text is also in the area's own `CLAUDE.md`, or the user sets `instructionFiles` to `claude-md-and-agents-md` (the documentation says every `AGENTS.md` above the working directory then loads; not measured here)."
   ),
   llm(
     "PB101",
@@ -2984,7 +2984,7 @@ var BUILD_DIRS = /* @__PURE__ */ new Set(["dist", "build", "out", ".next", "cove
 var underBuildDir = (path) => typeof path === "string" && path.split("/").slice(0, -1).some((s) => BUILD_DIRS.has(s));
 var PROSE_EXT = /\.(?:md|mdx|markdown|txt)$/i;
 var ARCHIVE_DIR = /(?:^|\/)(?:archive|archived|handoffs?|old|deprecated)\//i;
-var permissionCount = (settings, list) => Array.isArray(settings?.permissions?.[list]) ? settings.permissions[list].length : 0;
+var permissionCount = (settings, list2) => Array.isArray(settings?.permissions?.[list2]) ? settings.permissions[list2].length : 0;
 function fingerprint(id, file, key) {
   return createHash2("sha1").update(`${id}|${file}|${key}`).digest("hex").slice(0, 12);
 }
@@ -3079,12 +3079,12 @@ function hitLines(hits) {
 function truncationFindings(core, cuts) {
   const out = [];
   const win = configuredWindow(core.config);
-  for (const [path, { chars, cuts: list }] of cuts) {
+  for (const [path, { chars, cuts: list2 }] of cuts) {
     const disk = readText(core.root, path) ?? "";
-    const main = list.find((c) => c.window === win);
+    const main = list2.find((c) => c.window === win);
     if (main) {
       const lines = hitLines(main.t.lostSafetyHits);
-      const other = list.find((c) => c !== main);
+      const other = list2.find((c) => c !== main);
       const line = lines.length ? lines[0].line : main.t.cutLine + 1;
       let message = `${path} is ${fmt(chars)} chars; on ${win}-window models Claude Code delivers only lines 1-${fmt(main.t.cutLine)}, so ${fmt(main.t.lostChars)} chars never reach the model`;
       message += lines.length ? `, including ${plural(lines.length, "safety rule line")}.` : ".";
@@ -3092,7 +3092,7 @@ function truncationFindings(core, cuts) {
       const evidence = lines.length ? `${path}:${lines[0].line}: ${quote(lineAt(disk, lines[0].line))} (past the cut at line ${main.t.cutLine}; limit ${fmt(main.limit)} chars)` : `${path}: ${fmt(chars)} chars delivered against a limit of ${fmt(main.limit)} (${win} window); cut after line ${main.t.cutLine}`;
       out.push(finding("PB003", { file: path, line, key: "truncation", message, evidence, severity: lines.length ? "critical" : "high" }));
     } else {
-      const c = list[0];
+      const c = list2[0];
       const lines = hitLines(c.t.lostSafetyHits);
       let message = `${path} is ${fmt(chars)} chars; on ${c.window}-window models Claude Code cuts it after line ${fmt(c.t.cutLine)} (limit ${fmt(c.limit)} chars) and ${fmt(c.t.lostChars)} chars are lost`;
       message += lines.length ? `, including ${plural(lines.length, "safety rule line")}.` : ".";
@@ -3102,6 +3102,10 @@ function truncationFindings(core, cuts) {
     }
   }
   return out;
+}
+function isAgentsMdBridge(importer, path) {
+  if (posix4.basename(importer) !== "CLAUDE.md") return false;
+  return path === joinPath(areaOf(importer), "AGENTS.md") || path === joinPath(dirOf(importer), "AGENTS.md");
 }
 function importFindings(core) {
   const out = [];
@@ -3126,6 +3130,7 @@ function importFindings(core) {
     for (const f of d.startup) {
       const key = `${f.importedBy}>${f.path}`;
       if (f.reason !== "import" || f.personal || f.status !== "ok" || seenEager.has(key)) continue;
+      if (isAgentsMdBridge(f.importedBy, f.path)) continue;
       const data = !PROSE_EXT.test(f.path);
       const history = recordPaths.has(f.path) || embedded.has(f.path) || ARCHIVE_DIR.test(f.path);
       const big = f.tokens >= BIG_IMPORT_TOKENS;
@@ -3305,6 +3310,55 @@ var PLACEHOLDER_AFTER_COLON = new RegExp(String.raw`:\s*${PLACEHOLDER2}${LINE_EN
 var PERSONAL_FILE = /(?:^|\/)(?:CLAUDE\.local\.md|\.claude\/settings\.local\.json)$/;
 var CODE_SPAN = /(`+)(.+?)\1(?!`)/g;
 var isBare = (target) => !target.replace(/^\.\//, "").includes("/");
+var GENERATED_WORDS = /\b(?:generated|auto-?generated|autogenerated|gitignored|git-ignored|build output|build artifacts?)\b|\bcreated (?:by|at build)\b|\bproduced by\b/i;
+var EXAMPLE_MARKER = /\b(?:e\.g\.|i\.e\.|for (?:example|instance)|such as|like|por ejemplo|zum Beispiel|наприклад|напр\.)|\bнапример\b/i;
+var OTHER_REPO = /^\W*\s+(?:in|from|of)\s+`?[\w.-]+\/[\w.-]+`?(?=[\s.,;:)]|$)/i;
+var READ_CUE = /\b(?:see|read|reads|refer(?:\s+to)?|consult|check|open|per|via|in|from|at|details?|documented|described|defined|listed|edit|update|modify|follow|copy|add\s+to|в|див(?:\.|итись)?|читай)\s*(?:the\s+|file\s+)?(?:\[[^\]]*\]\()?\W{0,3}$/i;
+function suffixIndex(files) {
+  const byLast = /* @__PURE__ */ new Map();
+  const add = (path) => {
+    const last = path.slice(path.lastIndexOf("/") + 1);
+    if (!byLast.has(last)) byLast.set(last, []);
+    byLast.get(last).push(path);
+  };
+  const dirs = /* @__PURE__ */ new Set();
+  for (const f of files.all) {
+    add(f);
+    let i = f.lastIndexOf("/");
+    while (i > 0) {
+      const d = f.slice(0, i);
+      if (dirs.has(d)) break;
+      dirs.add(d);
+      add(d);
+      i = d.lastIndexOf("/");
+    }
+  }
+  return byLast;
+}
+function existsBySuffix(index, target) {
+  const t = target.replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
+  if (t === "" || t.startsWith("../")) return false;
+  const last = t.slice(t.lastIndexOf("/") + 1);
+  return (index.get(last) ?? []).some((path) => path === t || path.endsWith(`/${t}`));
+}
+function proseReason(p, index) {
+  const t = p.target.replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
+  const text2 = p.lineText;
+  const at2 = text2.indexOf(p.target);
+  const before = at2 === -1 ? "" : text2.slice(0, at2);
+  const after = at2 === -1 ? "" : text2.slice(at2 + p.target.length);
+  const isLink = text2.includes(`](${p.target}`) || text2.includes(`](<${p.target}`);
+  if (underBuildDir(p.path ?? p.target) || BUILD_DIRS.has(t.split("/")[0])) return "build directory";
+  if (existsBySuffix(index, p.target)) return "exists below another directory";
+  if (GENERATED_WORDS.test(text2)) return "generated";
+  if (!isLink && EXAMPLE_MARKER.test(before)) return "example";
+  if (!isLink && OTHER_REPO.test(after.replace(/^[`)\]]*/, ""))) return "another repository";
+  const hasExt = /\.[A-Za-z0-9]+$/.test(t);
+  if (!hasExt && !t.includes("/")) return "module specifier or name";
+  if (!hasExt && t.startsWith(".")) return "user-created directory";
+  if (!isLink && isBare(p.target) && !READ_CUE.test(before)) return "file name in a sentence";
+  return null;
+}
 function adrIndex(adr) {
   const records = new Map(adr.records.filter((r) => !adr.embedded.some((e) => e.path === r.path)).map((r) => [r.path, r]));
   const embedded = new Set(adr.embedded.map((e) => e.path));
@@ -3315,12 +3369,15 @@ function pointerFindings(core) {
   const out = [];
   const adr = adrIndex(core.adr);
   const ignoredByConfig = ignoreMatcher(core.config?.ignore);
+  let index = null;
   for (const p of core.pointers) {
     const at2 = `${p.file}:${p.line}`;
     const evidence = `${at2}: ${quote(p.lineText)}`;
     if (PERSONAL_FILE.test(p.path ?? p.target)) continue;
     if ((p.status === "missing" || p.status === "unshared") && p.path !== null && ignoredByConfig(p.path)) continue;
     if (p.status === "missing") {
+      index ??= suffixIndex(core.files);
+      if (proseReason(p, index) !== null) continue;
       const low = isBare(p.target) || underBuildDir(p.path) || core.files.git && p.path && isIgnored(core.root, p.path);
       out.push(finding("PB007", {
         key: p.target,
@@ -3714,9 +3771,31 @@ function settingsFindings(core) {
 import { posix as posix5 } from "node:path";
 var MEMORY_FILES2 = ["CLAUDE.md", ".claude/CLAUDE.md"];
 var MAX_LISTED = 5;
+var BRIDGE_MAX_OWN_CHARS = 200;
 var below = (core) => core.startDirs.map((d) => d.dir).filter((d) => d !== "");
 var denyOf = (shared) => Array.isArray(shared?.permissions?.deny) ? [...new Set(shared.permissions.deny.filter((r) => typeof r === "string"))] : [];
 var sharedEvents = (core, dir) => new Set(core.hooks.filter((h) => h.startDir === dir && h.source === "shared").map((h) => h.event));
+var GUARDRAIL_EVENTS = /* @__PURE__ */ new Set([
+  "PreToolUse",
+  "PermissionRequest",
+  "UserPromptSubmit",
+  "UserPromptExpansion",
+  "PreSkillShellCommand",
+  "Stop",
+  "SubagentStop",
+  "TeammateIdle",
+  "TaskCreated",
+  "TaskCompleted",
+  "ConfigChange",
+  "PostToolBatch",
+  "PreCompact",
+  "PreModelSwitch",
+  "Elicitation",
+  "ElicitationResult",
+  "WorktreeCreate",
+  "WorktreeRemove"
+]);
+var list = (items) => items.length > 2 ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}` : items.join(" and ");
 function guardrailFindings(core) {
   const root = core.settings.find((s) => s.dir === "");
   if (!root) return [];
@@ -3735,7 +3814,14 @@ function guardrailFindings(core) {
     const lostDeny = rootDeny.filter((r) => !ownDeny.has(r));
     const lostEvents = rootEvents.filter((e) => !ownEvents.has(e));
     if (lostDeny.length === 0 && lostEvents.length === 0) continue;
-    const lost = [lostDeny.length ? plural(lostDeny.length, "deny rule") : null, lostEvents.length ? plural(lostEvents.length, "hook event") : null].filter(Boolean);
+    const lostGuard = lostEvents.filter((e) => GUARDRAIL_EVENTS.has(e));
+    const lostOther = lostEvents.filter((e) => !GUARDRAIL_EVENTS.has(e));
+    const guardrail = lostDeny.length > 0 || lostGuard.length > 0;
+    const lost = [
+      lostDeny.length ? plural(lostDeny.length, "deny rule") : null,
+      lostGuard.length ? plural(lostGuard.length, "blocking hook event") : null,
+      lostOther.length ? plural(lostOther.length, "other hook event") : null
+    ].filter(Boolean);
     const state = own?.sharedError ? "does not parse" : own?.shared === null || own === void 0 ? "absent" : "does not repeat them";
     const measured = lostDeny.some((r) => r.startsWith("Read(")) || lostEvents.includes("InstructionsLoaded");
     out.push(finding("PB027", {
@@ -3743,8 +3829,9 @@ function guardrailFindings(core) {
       line: lineOf(root.sharedText, lostDeny.length ? /"deny"\s*:/ : /"hooks"\s*:/),
       key: dir,
       confidence: measured ? "high" : "medium",
-      message: `Sessions started in ${dir} run without ${lost.join(" and ")} that ${root.sharedPath} defines: Claude Code reads the shared .claude/settings.json from the start directory only. Basis: measured on Claude Code 2.1.353 for an InstructionsLoaded hook and a Read deny rule; other rule types untested.`,
-      evidence: `${root.sharedPath}: ${plural(allDeny.length, "deny rule")}, ${plural(allEvents.length, "hook event")}${allEvents.length ? ` (${allEvents.join(", ")})` : ""}; ${own?.sharedPath ?? joinPath(dir, ".claude/settings.json")} ${state}; lost in ${showDir(dir)}: ${lostDeny.length} deny, ${lostEvents.length} hook ${lostEvents.length === 1 ? "event" : "events"}${lostEvents.length ? ` (${lostEvents.join(", ")})` : ""}${uncounted.length ? `; not counted, measured as applying below the root: ${uncounted.join(", ")}` : ""}`
+      severity: guardrail ? "high" : "low",
+      message: `Sessions started in ${dir} run without ${list(lost)} that ${root.sharedPath} defines: Claude Code reads the shared .claude/settings.json from the start directory only.${guardrail ? "" : " None of these events can block a tool call, a prompt or a stop, so this is a lost hook, not a lost guardrail."} Basis: measured on Claude Code 2.1.353 for an InstructionsLoaded hook and a Read deny rule; other rule types untested.`,
+      evidence: `${root.sharedPath}: ${plural(allDeny.length, "deny rule")}, ${plural(allEvents.length, "hook event")}${allEvents.length ? ` (${allEvents.join(", ")})` : ""}; ${own?.sharedPath ?? joinPath(dir, ".claude/settings.json")} ${state}; lost in ${showDir(dir)}: ${lostDeny.length} deny, ${lostGuard.length} blocking hook ${lostGuard.length === 1 ? "event" : "events"}${lostGuard.length ? ` (${lostGuard.join(", ")})` : ""}, ${lostOther.length} other hook ${lostOther.length === 1 ? "event" : "events"}${lostOther.length ? ` (${lostOther.join(", ")})` : ""}${uncounted.length ? `; not counted, measured as applying below the root: ${uncounted.join(", ")}` : ""}`
     }));
   }
   return out;
@@ -3767,6 +3854,10 @@ function importsOf(core, file) {
     imports.push({ path, line: lineMap[line - 1] ?? line });
   }
   return { text: text2, imports };
+}
+function ownChars(text2) {
+  const { text: injected } = stripHtmlCommentsMapped(text2);
+  return injected.replace(/(^|\s)@\S+/g, "$1").replace(/\s+/g, " ").trim().length;
 }
 function ownImports(core, dir, cache) {
   const have = /* @__PURE__ */ new Set();
@@ -3799,12 +3890,16 @@ function ancestorImportFindings(core) {
         if (imports.length === 0) continue;
         const listed = imports.slice(0, MAX_LISTED).map((i) => i.path);
         const more = imports.length > MAX_LISTED ? ` and ${imports.length - MAX_LISTED} more` : "";
+        const bridge = imports.some((i) => isAgentsMdBridge(file, i.path)) && ownChars(text2) <= BRIDGE_MAX_OWN_CHARS;
+        const area = areaOf(file);
+        const whose = area === "" ? "the root instructions" : `the instructions of ${area}`;
         out.push(finding("PB028", {
           file,
           line: imports[0].line ?? lineOf(text2, /@/),
           key: `${file}|${dir}`,
-          message: `${file} imports ${plural(imports.length, "file")}, but sessions started in ${dir} do not receive them: Claude Code did not load the imports of an ancestor CLAUDE.md for a session started below it (measured on 2.1.353, 5 runs).`,
-          evidence: `${file}: ${listed.join(", ")}${more}; start directory ${dir}`
+          message: bridge ? `${file} is a bridge to AGENTS.md; sessions started in ${dir} get none of ${whose} (measured: AGENTS.md is not loaded for a session started below the importing file).` : `${file} imports ${plural(imports.length, "file")}, but sessions started in ${dir} do not receive them: Claude Code did not load the imports of an ancestor CLAUDE.md for a session started below it (measured on 2.1.353, 5 runs).`,
+          evidence: `${file}: ${listed.join(", ")}${more}; start directory ${dir}${bridge ? `; the file holds ${ownChars(text2)} characters besides the imports` : ""}`,
+          severity: bridge ? "high" : "medium"
         }));
       }
     }

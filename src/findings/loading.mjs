@@ -8,7 +8,7 @@ import { extractImports, stripHtmlCommentsMapped, truncation } from '../loadmode
 import { proseLinesOf } from '../pointers.mjs';
 import { isMixedConcern } from '../globs.mjs';
 import { charCount } from '../tokens.mjs';
-import { dirOf, joinPath, showDir } from '../paths.mjs';
+import { areaOf, dirOf, joinPath, showDir } from '../paths.mjs';
 import { ARCHIVE_DIR, PROSE_EXT, finding, fmt, lineAt, lineOf, plural, quote } from './common.mjs';
 
 const BIG_IMPORT_TOKENS = 1000;
@@ -110,6 +110,16 @@ function truncationFindings(core, cuts) {
   return out;
 }
 
+/**
+ * True when `importer` is a `CLAUDE.md` (or `.claude/CLAUDE.md`) and `path` is the `AGENTS.md` that sits with it: the
+ * documented bridge that keeps one instruction file for several tools (https://code.claude.com/docs/en/memory#agents-md).
+ * Importing the instruction file itself is not an eager import of extra content.
+ */
+export function isAgentsMdBridge(importer, path) {
+  if (posix.basename(importer) !== 'CLAUDE.md') return false;
+  return path === joinPath(areaOf(importer), 'AGENTS.md') || path === joinPath(dirOf(importer), 'AGENTS.md');
+}
+
 function importFindings(core) {
   const out = [];
   const recordPaths = new Set(core.adr.records.map((r) => r.path));
@@ -134,6 +144,7 @@ function importFindings(core) {
     for (const f of d.startup) {
       const key = `${f.importedBy}>${f.path}`;
       if (f.reason !== 'import' || f.personal || f.status !== 'ok' || seenEager.has(key)) continue;
+      if (isAgentsMdBridge(f.importedBy, f.path)) continue;
       const data = !PROSE_EXT.test(f.path);
       const history = recordPaths.has(f.path) || embedded.has(f.path) || ARCHIVE_DIR.test(f.path);
       const big = f.tokens >= BIG_IMPORT_TOKENS;

@@ -58,7 +58,7 @@ function cleanTarget(raw, { backticked, topLevel }) {
     }
     return t;
   }
-  if (NOT_A_PATH.test(t) || t.startsWith('@')) return null;
+  if (NOT_A_PATH.test(t) || t.startsWith('@') || /^\.[A-Za-z0-9]+$/.test(t)) return null; // `.md` names an extension, not a file
   // Backticks are also used for MIME types, `and/or` and system paths, so a token without a known extension
   // counts only when it is explicitly relative or starts with a name that exists at the top of the repository.
   if (FILE_EXT.test(t) || t.startsWith('./') || t.startsWith('../')) return t;

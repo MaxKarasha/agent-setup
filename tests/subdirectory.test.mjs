@@ -29,7 +29,7 @@ test('subdir-traps: PB027 for services/api (2 deny, 1 hook event), none for serv
   const f = pb027[0];
   assert.equal(f.severity, 'high');
   assert.equal(f.file, '.claude/settings.json');
-  assert.match(f.message, /Sessions started in services\/api run without 2 deny rules and 1 hook event that \.claude\/settings\.json defines/);
+  assert.match(f.message, /Sessions started in services\/api run without 2 deny rules and 1 blocking hook event that \.claude\/settings\.json defines/);
   assert.match(f.message, /measured on Claude Code 2\.1\.353 for an InstructionsLoaded hook and a Read deny rule; other rule types untested/);
   assert.match(f.evidence, /2 deny rules, 1 hook event \(PreToolUse\)/);
   assert.match(f.evidence, /services\/api\/\.claude\/settings\.json absent/);
@@ -71,9 +71,9 @@ test('PB027: a partial copy still loses what it lacks; configured startDirs coun
   const pb027 = byId(run(root), 'PB027');
   assert.equal(pb027.length, 2);
   const pkg = pb027.find((f) => /started in pkg /.test(f.message));
-  assert.match(pkg.message, /without 1 deny rule and 1 hook event/);
-  assert.match(pkg.evidence, /lost in pkg: 1 deny, 1 hook event \(PostToolUse\)/);
-  assert.match(pb027.find((f) => /started in tools /.test(f.message)).message, /without 2 deny rules and 2 hook events/);
+  assert.match(pkg.message, /without 1 deny rule and 1 other hook event/);
+  assert.match(pkg.evidence, /lost in pkg: 1 deny, 0 blocking hook events, 1 other hook event \(PostToolUse\)/);
+  assert.match(pb027.find((f) => /started in tools /.test(f.message)).message, /without 2 deny rules, 1 blocking hook event and 1 other hook event/);
   assert.equal(byId(run(makeRepo({ 'CLAUDE.md': '# Root\n', '.claude/settings.json': settings(['Read(./a)'], ['PreToolUse']) })), 'PB027').length, 0);
 });
 
@@ -157,10 +157,58 @@ test('PB027: sharedDenyApplyBelowRoot drops the deny half, sharedSettingsApplyBe
   assert.match(hooksApply[0].evidence, /not counted, measured as applying below the root: hooks \(facts\.sharedSettingsApplyBelowRoot\)/);
   const denyApplies = byId(at({ sharedDenyApplyBelowRoot: true }), 'PB027');
   assert.equal(denyApplies.length, 1);
-  assert.match(denyApplies[0].message, /run without 1 hook event that/);
+  assert.match(denyApplies[0].message, /run without 1 blocking hook event that/);
   assert.match(denyApplies[0].evidence, /^\.claude\/settings\.json: 2 deny rules, 1 hook event/, 'the evidence still counts what the root defines');
   const both = at({ sharedSettingsApplyBelowRoot: true, sharedDenyApplyBelowRoot: true });
   assert.equal(byId(both, 'PB027').length, 0);
   assert.equal(byId(both, 'PB028').length, 2, 'PB028 does not depend on those facts');
   assert.equal(both.facts.sharedDenyApplyBelowRoot, true);
+});
+
+test('PB027: only blocking events and deny rules are guardrails; a tracker alone is a low finding about hooks', () => {
+  const repo = (deny, events) => makeRepo({ 'CLAUDE.md': '# Root\n', '.claude/settings.json': settings(deny, events), 'pkg/CLAUDE.md': '# Pkg\n' });
+  for (const event of ['PreToolUse', 'UserPromptSubmit', 'Stop', 'PermissionRequest']) {
+    const f = byId(run(repo([], [event])), 'PB027')[0];
+    assert.equal(f.severity, 'high', event);
+    assert.match(f.message, /run without 1 blocking hook event that/);
+  }
+  for (const event of ['PostToolUse', 'SessionStart', 'Notification', 'SubagentStart']) {
+    const f = byId(run(repo([], [event])), 'PB027')[0];
+    assert.equal(f.severity, 'low', event);
+    assert.match(f.message, /run without 1 other hook event that/);
+    assert.match(f.message, /a lost hook, not a lost guardrail/);
+    assert.doesNotMatch(f.message.replace('a lost hook, not a lost guardrail', ''), /guardrail/);
+  }
+  const mixed = byId(run(repo([], ['PostToolUse', 'PreToolUse'])), 'PB027')[0];
+  assert.equal(mixed.severity, 'high', 'one blocking event among the lost ones is enough');
+  assert.match(mixed.message, /1 blocking hook event and 1 other hook event/);
+  assert.equal(byId(run(repo(['Bash(rm:*)'], ['PostToolUse'])), 'PB027')[0].severity, 'high', 'a deny rule is a guardrail');
+});
+
+test('PB028: a CLAUDE.md that only bridges to its AGENTS.md is high and says the root instructions are lost', () => {
+  const r = run(makeRepo({ 'CLAUDE.md': '@AGENTS.md\n', 'AGENTS.md': '# Rules\n\nNever push to main.\n', 'pkg/CLAUDE.md': '# Pkg\n' }));
+  const f = byId(r, 'PB028');
+  assert.equal(f.length, 1);
+  assert.equal(f[0].severity, 'high');
+  assert.equal(f[0].message, 'CLAUDE.md is a bridge to AGENTS.md; sessions started in pkg get none of the root instructions (measured: AGENTS.md is not loaded for a session started below the importing file).');
+  assert.match(f[0].evidence, /^CLAUDE\.md: AGENTS\.md; start directory pkg; the file holds 0 characters besides the imports$/);
+});
+
+test('PB028: a bridge with a little text still counts; a file with real content, or an import of another file, stays medium', () => {
+  const pkg = { 'pkg/CLAUDE.md': '# Pkg\n' };
+  const small = byId(run(makeRepo({ 'CLAUDE.md': '# Claude\n\nSee below.\n\n@AGENTS.md\n', 'AGENTS.md': 'x\n', ...pkg })), 'PB028')[0];
+  assert.equal(small.severity, 'high');
+  const long = `# Claude\n\n${'Use the repository conventions and ask before large changes. '.repeat(6)}\n\n@AGENTS.md\n`;
+  const withText = byId(run(makeRepo({ 'CLAUDE.md': long, 'AGENTS.md': 'x\n', ...pkg })), 'PB028')[0];
+  assert.equal(withText.severity, 'medium');
+  assert.match(withText.message, /imports 1 file,/);
+  const other = byId(run(makeRepo({ 'CLAUDE.md': '@docs/conventions.md\n', 'docs/conventions.md': 'x\n', ...pkg })), 'PB028')[0];
+  assert.equal(other.severity, 'medium', 'a bridge to a file other than AGENTS.md is the ordinary case');
+  const nestedBridge = byId(run(makeRepo({ 'CLAUDE.md': '# Root\n', 'svc/CLAUDE.md': '@AGENTS.md\n', 'svc/AGENTS.md': 'x\n', 'svc/api/CLAUDE.md': '# Api\n' })), 'PB028')[0];
+  assert.match(nestedBridge.message, /^svc\/CLAUDE\.md is a bridge to AGENTS\.md; sessions started in svc\/api get none of the instructions of svc /);
+});
+
+test('PB028: no finding when the start directory imports the root AGENTS.md itself', () => {
+  const r = run(makeRepo({ 'CLAUDE.md': '@AGENTS.md\n', 'AGENTS.md': 'x\n', 'pkg/CLAUDE.md': '@../AGENTS.md\n' }));
+  assert.deepEqual(byId(r, 'PB028'), []);
 });

@@ -62,7 +62,11 @@ other numbers are not part of it, so a `keep` verdict survives edits that move l
 
 **Checks:** an `@import` in a file that loads at session start, whose target is a data file (anything that is not
 `.md`, `.mdx`, `.markdown` or `.txt`), an ADR record, an archive, or 1,000 or more estimated tokens. High from 1,000
-tokens, medium below.
+tokens, medium below. A `CLAUDE.md` or `.claude/CLAUDE.md` whose import target is the `AGENTS.md` next to it (or, for
+`.claude/CLAUDE.md`, in the repository directory it belongs to) is the bridge the documentation recommends for sharing
+one instruction file with other tools; it is not reported, however large the `AGENTS.md` is. Imports inside that
+`AGENTS.md` are still checked. In a field study of 60 public repositories 17 of 19 PB001 hits were this bridge and only 2
+imported another large document (see [the study](research/2026-12-19-field-study.md)).
 
 **Basis (vendor documentation):** "Imports help you organize a long file but don't reduce its context cost, because
 imported files load together with the CLAUDE.md that imports them." (https://code.claude.com/docs/en/memory)
@@ -99,7 +103,9 @@ For the rest, call Read on … with offset=101 and a limit." (loading facts, "La
 
 **Basis (vendor documentation, summary):** the research note summarises the memory page as: "nested CLAUDE.md and
 path-scoped rules over 40,000 chars (200K window) / 150,000–200,000 chars (1M) are truncated; Claude only gets the
-start." (https://code.claude.com/docs/en/memory)
+start." The page itself (read 2026-12-19) gives 40,000 characters on a 200K window, 200,000 on Claude Opus 4.6 and Sonnet 4.6
+with a 1M window, and 150,000 on later models, and says files that load on demand were not limited before Claude Code
+2.1.309. (https://code.claude.com/docs/en/memory#claude-ignores-the-end-of-my-subdirectory-claude-md)
 
 **Measured limits of this check:** startup files were not cut at 45,000 characters (fact d), so startup files are not
 checked for truncation. The cap was bracketed, not bisected: files between 50,016 and 223,525 characters were not
@@ -155,7 +161,14 @@ the repository) or an `@import` in an instruction file that resolves to nothing 
 relative to the citing file, then to the root, and names compare case-exactly (a case-insensitive disk would hide a
 break that a Linux clone shows). Confidence low for a bare file name, for a target under a build directory and for a
 gitignored target. Claude Code's personal files (`CLAUDE.local.md`, `.claude/settings.local.json`) are not reported, nor
-are targets inside paths the repository excludes with `ignore` in `.agent-setup.json`.
+are targets inside paths the repository excludes with `ignore` in `.agent-setup.json`. Prose that only looks like a
+pointer is not reported, because a field study (20 hits read by hand, 1 real) showed it was most of the hits: a target
+that exists below another directory (the tail of a tracked path), a target in a build or dependency directory, a line
+that calls it generated, a target after an example marker ("e.g.", "for example", "por ejemplo"), a bare extension such
+as `.md`, a single-segment name without an extension (a module specifier such as `./lib`) or a dot directory without an
+extension (a user-created folder), a target followed by "in owner/repo", and a bare file name in backticks that no cue
+("see", "read", "in", "refer to" …) precedes. A markdown link is always a pointer. The rules are heuristics, tuned on that
+sample.
 
 **Basis (vendor documentation):** the built-in `/doctor prompt-audit` looks for "instructions written for older models,
 references to files or commands that don't exist, and files that contradict each other."
@@ -391,7 +404,16 @@ load model lists them) has a shared `.claude/settings.json` that does not repeat
 text, hooks by event name. One finding per start directory; its evidence names the root file, how many deny rules and
 hook events that directory lost and the event names; hook commands are never quoted. The root `settings.local.json` is
 not a source: a hook in it was logged for subdirectory sessions. A directory's own local settings are not read either:
-they are one developer's, not the team's. Only command hooks count; prompt and http hooks are not. Severity high.
+they are one developer's, not the team's. Only command hooks count; prompt and http hooks are not. Deny rules and hook
+events that can block are guardrails: `PreToolUse`, `UserPromptSubmit`, `UserPromptExpansion`, `PreSkillShellCommand`,
+`Stop`, `SubagentStop`, `TeammateIdle`, `TaskCreated`, `TaskCompleted`, `ConfigChange`, `PostToolBatch`, `PreCompact`,
+`PreModelSwitch`, `Elicitation`, `ElicitationResult`, `WorktreeCreate`, `WorktreeRemove` (the "Can block" column of the
+exit-code table in the [hooks reference](https://code.claude.com/docs/en/hooks), read 2026-12-19) and `PermissionRequest`
+(it decides through its `decision` object). `PostToolUse` is not on the list: the tool has already run, so the hook can
+report but not stop it. A start directory that loses a deny rule or a blocking event gets severity high. One that loses
+only other events (`PostToolUse`, `SessionStart`, `Notification`, `InstructionsLoaded` …) gets severity low and wording
+that says "hook", not "guardrail". Which events can block is the vendor's table, not a measurement of this project; it
+lives in one constant (`GUARDRAIL_EVENTS`).
 Confidence is high when the lost set includes a `Read(...)` deny rule or an `InstructionsLoaded` hook event (the kinds
 measured) and medium otherwise. Default mode `warn`. A `keep` verdict or `off` mode on PB027 also silences the PB022
 report of the same gap, because PB022 never repeats a gap the root's edit hook leaves in a subdirectory. Deny rules are not
@@ -419,10 +441,12 @@ not in PB022.
 **Checks:** a `CLAUDE.md` or `.claude/CLAUDE.md` at the root or in an ancestor directory of a start directory has
 `@imports` of files that exist in the repository (a missing target is [PB007](#pb007-broken-pointer); personal and
 outside-repository targets are not counted), and that start directory is below it. One finding per importing file and
-start directory; the evidence lists up to five imported paths. A target the start directory's own `CLAUDE.md` files
+start directory; the evidence lists up to five imported paths. When the file is a bridge (it imports the `AGENTS.md`
+next to it and has at most 200 characters of its own text besides the imports) the message says so ("… is a bridge to
+AGENTS.md; sessions started in <dir> get none of the root instructions") and the severity is high. A target the start directory's own `CLAUDE.md` files
 already import (directly or through their imports) is dropped, since it arrives there anyway; with nothing left there
 is no finding. Silent when `facts.ancestorImportsLoad` is true.
-Severity medium, default mode `warn`.
+Severity medium, high for the bridge; default mode `warn`.
 
 **Basis (vendor documentation):** `@path` imports are expanded when the file that contains them loads
 (https://code.claude.com/docs/en/memory). That page does not state what happens to an ancestor's imports when the
@@ -430,7 +454,10 @@ session starts below it, so this finding rests on the measurement.
 
 **Measured (Claude Code 2.1.353, 5 runs):** `@imports` inside an ancestor `CLAUDE.md` did not load for a session
 started in a subdirectory, while the ancestor file itself did (loading facts, caveat 2). The load model encodes this as
-`facts.ancestorImportsLoad: false`.
+`facts.ancestorImportsLoad: false`. The bridge case was measured once more with the exact shape of the finding (loading
+facts, [addendum](research/2026-12-19-loading-facts.md#bridge-to-agentsmd-below-the-root)). The documentation describes a
+user setting, `instructionFiles: claude-md-and-agents-md`, under which every `AGENTS.md` above the working directory
+loads; it was not measured, and it is the user's, not the repository's, so the finding does not model it.
 
 **Remedy:** put what the area needs in its own `CLAUDE.md`, or route to the document with a trigger row there. The
 import mechanism itself is documented, so the remedy is not labelled unmeasured.
