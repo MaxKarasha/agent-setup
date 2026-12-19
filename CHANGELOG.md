@@ -1,0 +1,29 @@
+# Changelog
+
+## 0.1.0 (2026-12-19)
+
+First release.
+
+- `npx agent-setup`: scans a repository and writes a one-page HTML report (excess context in dollars with its
+  assumptions, context share, rules the agent may never see, maturity level, top proposals) plus a terminal summary.
+  `scan --out` writes the full JSON result.
+- Load model per start directory, built on behaviour measured on Claude Code 2.1.353: path rules and nested
+  `CLAUDE.md` load on Read and Write but not on Grep or Glob; lazy files are cut at about 150,000 chars on 1M-window
+  models (40,000 on 200K windows, per the docs); root `@imports` and the shared root `.claude/settings.json` do not
+  reach sessions started in a subdirectory (measured for an
+  `InstructionsLoaded` hook and a `Read` deny rule). See `docs/research/2026-12-19-loading-facts.md`.
+- 28 deterministic findings (PB001–PB028) and 12 model-judged ones (PB101–PB112), each documented in
+  `skills/audit/references/smells.md` with the behaviour it relies on in `docs/semantics.md`.
+- `explain <dir|file>`: what loads for a session started in a directory, or what touching a file adds.
+- `check`: the CI gate, also shipped as the single-file `dist/agent-setup-check.mjs`. Baseline without line numbers,
+  per-finding `off`/`warn`/`enforce`, `--min-level`, text, GitHub, GitLab Code Quality and SARIF output. Snippets in
+  `ci/`.
+- `validate-report`: checks that every finding of an audit report has evidence, conclusion, proposal, effect, cost,
+  alternatives including doing nothing, and confidence, and that every scan finding is covered.
+- `measure start|stop|status`: logs real loads with an `InstructionsLoaded` hook in `.claude/settings.local.json`.
+- `calibrate`: compares the token estimate with the Anthropic API's count (sends text only when run with a key).
+- `sessions`: Bash commands and edits from local Claude Code transcripts, secrets masked.
+- `backup` and `revert`, with SHA-256 manifests; revert refuses to overwrite hand edits unless forced.
+- Claude Code plugin with three skills, all `disable-model-invocation: true`: `/agent-setup:run`,
+  `/agent-setup:audit`, `/agent-setup:measure`.
+- `STANDARD.md` v0.1, eval cases in `evals/` with results, and a worked example in `examples/`.

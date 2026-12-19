@@ -44,3 +44,7 @@ jobs:
         run: node tools/gen-smells-doc.mjs --check
       - name: Vendored check bundle is current
         run: node tools/check-dist.mjs
+      - name: Versions agree
+        run: node tools/bump-version.mjs --check
+      - name: agent-setup check on this repository
+        run: node dist/agent-setup-check.mjs . --format github

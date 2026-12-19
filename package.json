@@ -24,7 +24,9 @@
     "ci",
     "pricing.json",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "NOTICE.md",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "test": "node tools/run-tests.mjs",
