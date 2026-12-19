@@ -1,0 +1,398 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MaxKarasha/agent-setup/schema/scan.schema.json",
+  "title": "agent-setup scan result",
+  "description": "Output of `agent-setup scan`. Paths are POSIX, relative to the scanned root. Token counts are estimates (label `estimated`); hook runs are measured.",
+  "type": "object",
+  "required": ["schemaVersion", "tool", "root", "generatedAt", "facts", "profile", "startDirs", "personal", "skills", "settings", "hooks", "hookRuns", "adr", "registry", "pointers", "drift", "interop", "overlap", "findings", "candidates"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "tool": {
+      "type": "object",
+      "required": ["name", "version"],
+      "properties": { "name": { "const": "agent-setup" }, "version": { "type": "string" } }
+    },
+    "root": { "const": "." },
+    "area": { "type": ["string", "null"] },
+    "generatedAt": { "type": "string" },
+    "facts": {
+      "type": "object",
+      "required": ["inheritDotClaudeFromAncestors", "grepTriggersPathRules", "globTriggersPathRules", "startupFilesTruncated", "ancestorImportsLoad", "git", "contextWindow", "truncationLimit", "truncationLimit200k"],
+      "properties": {
+        "inheritDotClaudeFromAncestors": { "type": "boolean" },
+        "grepTriggersPathRules": { "type": "boolean" },
+        "globTriggersPathRules": { "type": "boolean" },
+        "startupFilesTruncated": { "type": "boolean" },
+        "ancestorImportsLoad": { "type": "boolean" },
+        "git": { "type": "boolean" },
+        "contextWindow": { "type": "number" },
+        "truncationLimit": { "type": "number" },
+        "truncationLimit200k": { "type": "number" }
+      }
+    },
+    "profile": {
+      "type": "object",
+      "required": ["files", "locExact", "locByLang", "workspaces", "maxDepth", "contributors", "instructionChars", "areas", "class", "locLabel"],
+      "properties": {
+        "files": { "type": "integer" },
+        "locExact": { "type": "boolean" },
+        "locByLang": { "type": "object", "additionalProperties": { "type": "integer" } },
+        "workspaces": { "type": "integer" },
+        "maxDepth": { "type": "integer" },
+        "contributors": { "type": ["integer", "null"] },
+        "instructionChars": { "type": "integer" },
+        "areas": { "type": "integer" },
+        "class": { "enum": ["S", "M", "L", "XL"] },
+        "locLabel": { "$ref": "#/$defs/label" }
+      }
+    },
+    "startDirs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["dir", "startup", "total", "tracked", "budget", "pathRules", "lazy"],
+        "properties": {
+          "dir": { "type": "string" },
+          "startup": { "type": "array", "items": { "$ref": "#/$defs/loadedFile" } },
+          "total": { "$ref": "#/$defs/size" },
+          "tracked": { "$ref": "#/$defs/size" },
+          "budget": {
+            "type": "object",
+            "required": ["class", "limit", "tokens", "over", "label"],
+            "properties": {
+              "class": { "enum": ["S", "M", "L", "XL"] },
+              "limit": { "type": ["number", "null"] },
+              "tokens": { "type": "integer" },
+              "over": { "type": "boolean" },
+              "label": { "$ref": "#/$defs/label" }
+            }
+          },
+          "pathRules": { "type": "array", "items": { "$ref": "#/$defs/pathRule" } },
+          "lazy": { "type": "array", "items": { "$ref": "#/$defs/lazyArea" } }
+        }
+      }
+    },
+    "personal": { "type": "array", "items": { "$ref": "#/$defs/loadedFile" } },
+    "skills": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "path", "modelInvocable", "descChars", "tokens", "parseError"],
+        "properties": {
+          "name": { "type": "string" },
+          "path": { "type": "string" },
+          "modelInvocable": { "type": "boolean" },
+          "descChars": { "type": "integer" },
+          "tokens": { "type": "integer" },
+          "parseError": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "settings": {
+      "type": "object",
+      "required": ["shared", "local", "localAllowCount", "secrets", "gotchas"],
+      "properties": {
+        "shared": { "$ref": "#/$defs/settingsFile" },
+        "local": { "$ref": "#/$defs/settingsFile" },
+        "localAllowCount": { "type": "integer" },
+        "secrets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["file", "line", "kind", "masked", "tracked", "placeholder"],
+            "properties": {
+              "file": { "type": "string" },
+              "line": { "type": "integer" },
+              "kind": { "type": "string" },
+              "masked": { "type": "string" },
+              "tracked": { "type": "boolean" },
+              "placeholder": { "type": "boolean" }
+            }
+          }
+        },
+        "gotchas": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["kind", "rule", "detail"],
+            "properties": { "kind": { "type": "string" }, "rule": { "type": "string" }, "detail": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "hooks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["event", "matcher", "command", "source", "file", "line"],
+        "properties": {
+          "event": { "type": "string" },
+          "matcher": { "type": "string" },
+          "command": { "type": "string" },
+          "source": { "enum": ["shared", "local"] },
+          "file": { "type": "string" },
+          "line": { "type": ["integer", "null"] }
+        }
+      }
+    },
+    "hookRuns": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "required": ["command", "outChars", "outTokens", "exitCode", "timedOut", "outputTruncated", "label"],
+        "properties": {
+          "command": { "type": "string" },
+          "outChars": { "type": "integer" },
+          "outTokens": { "type": "integer" },
+          "exitCode": { "type": ["integer", "null"] },
+          "timedOut": { "type": "boolean" },
+          "outputTruncated": { "type": "boolean" },
+          "label": { "const": "measured" }
+        }
+      }
+    },
+    "adr": {
+      "type": "object",
+      "required": ["locations", "records", "embedded", "statusVocab", "decisionsView"],
+      "properties": {
+        "locations": { "type": "array", "items": { "type": "string" } },
+        "records": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "title", "status", "path", "line", "hasRejectedAlternatives"],
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" },
+              "status": { "type": ["string", "null"] },
+              "path": { "type": "string" },
+              "line": { "type": "integer" },
+              "hasRejectedAlternatives": { "type": "boolean" }
+            }
+          }
+        },
+        "embedded": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "count", "chars"],
+            "properties": { "path": { "type": "string" }, "count": { "type": "integer" }, "chars": { "type": "integer" } }
+          }
+        },
+        "statusVocab": { "type": "array", "items": { "type": "string" } },
+        "decisionsView": { "type": ["string", "null"] }
+      }
+    },
+    "registry": {
+      "type": "object",
+      "required": ["path", "rows", "issues"],
+      "properties": {
+        "path": { "type": ["string", "null"] },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "rule", "scope", "tier", "enforcedBy", "source", "line"],
+            "properties": {
+              "id": { "type": "string" },
+              "rule": { "type": "string" },
+              "scope": { "type": "string" },
+              "tier": { "type": "string" },
+              "enforcedBy": { "type": "string" },
+              "source": { "type": "string" },
+              "line": { "type": "integer" }
+            }
+          }
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["code", "id", "line", "detail"],
+            "properties": {
+              "code": { "enum": ["parse", "dup-id", "missing-adr", "inactive-adr", "missing-check"] },
+              "id": { "type": ["string", "null"] },
+              "line": { "type": "integer" },
+              "detail": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "pointers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["file", "line", "target", "path", "status", "overBroad", "archive", "targetChars", "targetTokens"],
+        "properties": {
+          "file": { "type": "string" },
+          "line": { "type": "integer" },
+          "target": { "type": "string" },
+          "path": { "type": ["string", "null"] },
+          "status": { "enum": ["ok", "unshared", "missing"] },
+          "overBroad": { "type": "boolean" },
+          "archive": { "enum": ["dir", "dated", null] },
+          "targetChars": { "type": ["integer", "null"] },
+          "targetTokens": { "type": ["integer", "null"] }
+        }
+      }
+    },
+    "drift": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "line", "name", "claimed", "actual"],
+        "properties": {
+          "path": { "type": "string" },
+          "line": { "type": "integer" },
+          "name": { "type": "string" },
+          "claimed": { "type": "integer" },
+          "actual": { "type": "integer" }
+        }
+      }
+    },
+    "interop": {
+      "type": "object",
+      "required": ["ruler", "rulesync", "generated", "agentsMdEffective"],
+      "properties": {
+        "ruler": { "type": "boolean" },
+        "rulesync": { "type": "boolean" },
+        "generated": { "type": "array", "items": { "type": "string" } },
+        "agentsMdEffective": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "overlap": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "line", "ruleText", "enforcedBy"],
+        "properties": {
+          "path": { "type": "string" },
+          "line": { "type": "integer" },
+          "ruleText": { "type": "string" },
+          "enforcedBy": { "type": "string" }
+        }
+      }
+    },
+    "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } },
+    "candidates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "file", "line", "detail"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^PB1\\d\\d$" },
+          "file": { "type": "string" },
+          "line": { "type": ["integer", "null"] },
+          "detail": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "label": { "enum": ["estimated", "calibrated", "measured"] },
+    "size": {
+      "type": "object",
+      "required": ["chars", "tokens", "label"],
+      "properties": { "chars": { "type": "integer" }, "tokens": { "type": "integer" }, "label": { "$ref": "#/$defs/label" } }
+    },
+    "loadedFile": {
+      "type": "object",
+      "required": ["path", "reason", "chars", "diskChars", "tokens", "lines", "personal", "status"],
+      "properties": {
+        "path": { "type": "string" },
+        "reason": { "enum": ["ancestor", "import", "rule", "skill-listing", "hook", "personal"] },
+        "chars": { "type": "integer" },
+        "diskChars": { "type": "integer" },
+        "tokens": { "type": "integer" },
+        "lines": { "type": "integer" },
+        "personal": { "type": "boolean" },
+        "status": { "enum": ["ok", "external", "personal", "skipped", "missing"] },
+        "importedBy": { "type": "string" },
+        "hop": { "type": "integer" },
+        "skipReason": { "enum": ["too-large", "max-hops"] }
+      }
+    },
+    "pathRule": {
+      "type": "object",
+      "required": ["path", "chars", "tokens", "globs", "matchCount", "matchShare", "mixedConcern", "parseError"],
+      "properties": {
+        "path": { "type": "string" },
+        "chars": { "type": "integer" },
+        "tokens": { "type": "integer" },
+        "globs": { "type": "array", "items": { "type": "string" } },
+        "matchCount": { "type": "integer" },
+        "matchShare": { "type": "number" },
+        "mixedConcern": { "type": "boolean" },
+        "parseError": { "type": ["string", "null"] }
+      }
+    },
+    "lazyArea": {
+      "type": "object",
+      "required": ["dir", "files", "chars", "tokens", "truncation"],
+      "properties": {
+        "dir": { "type": "string" },
+        "files": { "type": "array", "items": { "$ref": "#/$defs/loadedFile" } },
+        "chars": { "type": "integer" },
+        "tokens": { "type": "integer" },
+        "truncation": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "t", "window"],
+            "properties": {
+              "path": { "type": "string" },
+              "window": { "enum": ["1M", "200K"] },
+              "t": {
+                "type": "object",
+                "required": ["cutLine", "lostChars", "lostSafetyHits"],
+                "properties": {
+                  "cutLine": { "type": "integer" },
+                  "lostChars": { "type": "integer" },
+                  "lostSafetyHits": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["line", "word"],
+                      "properties": { "line": { "type": "integer" }, "word": { "type": "string" } }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "settingsFile": {
+      "type": "object",
+      "required": ["path", "present", "error", "allowCount", "askCount", "denyCount"],
+      "properties": {
+        "path": { "type": "string" },
+        "present": { "type": "boolean" },
+        "error": { "type": ["string", "null"] },
+        "allowCount": { "type": "integer" },
+        "askCount": { "type": "integer" },
+        "denyCount": { "type": "integer" },
+        "tracked": { "type": "boolean" }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "required": ["id", "smell", "severity", "confidence", "file", "line", "message", "evidence", "tokens", "label", "fingerprint"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^PB0\\d\\d$" },
+        "smell": { "type": "string" },
+        "severity": { "enum": ["critical", "high", "medium", "low"] },
+        "confidence": { "enum": ["high", "medium", "low"] },
+        "file": { "type": ["string", "null"] },
+        "line": { "type": ["integer", "null"] },
+        "message": { "type": "string", "minLength": 1 },
+        "evidence": { "type": "string", "minLength": 1 },
+        "tokens": { "type": ["integer", "null"] },
+        "label": { "$ref": "#/$defs/label" },
+        "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{12}$" }
+      }
+    }
+  }
+}

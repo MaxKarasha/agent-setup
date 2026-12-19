@@ -1,7 +1,7 @@
 // Pointers: references from an instruction file to other files, how broad their trigger is, whether the
 // target is an archive, and placeholder lines. Judging sizes and costs is the caller's job.
 // Runtime imports: node:* and sibling modules only.
-import { statSync } from 'node:fs';
+import { readdirSync, statSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { FENCE, stripHtmlCommentsMapped } from './loadmodel.mjs';
 import { dirOf } from './paths.mjs';
@@ -98,12 +98,26 @@ export function extractPointers(text, files) {
   return out;
 }
 
-function onDisk(root, rel) {
+/**
+ * True when `rel` exists under `root` with exactly this spelling. A case-insensitive file system (macOS, Windows) would
+ * also find `style.md` for `STYLE.md`, but a fresh clone on Linux would not, so every segment is compared by name.
+ */
+function onDiskExact(root, rel) {
   try {
-    return statSync(join(root, rel));
+    statSync(join(root, rel));
   } catch {
-    return null;
+    return false;
   }
+  let dir = '';
+  for (const seg of rel.split('/')) {
+    try {
+      if (!readdirSync(join(root, dir)).includes(seg)) return false;
+    } catch {
+      return false;
+    }
+    dir = dir ? `${dir}/${seg}` : seg;
+  }
+  return true;
 }
 
 function hasUnder(set, rel) {
@@ -112,33 +126,42 @@ function hasUnder(set, rel) {
   return false;
 }
 
-/** Status of one repository-relative path: a file, or a directory holding at least one file. */
+/** Status of one repository-relative path: a file, or a directory holding at least one file. Names compare case-exactly. */
 function statusOf(root, rel, files) {
   const shared = files.git ? files.tracked : files.all;
   if (shared.has(rel) || hasUnder(shared, rel)) return 'ok';
-  if (!files.git) return onDisk(root, rel) ? 'ok' : 'missing';
+  if (!files.git) return rel !== '' && onDiskExact(root, rel) ? 'ok' : 'missing';
   // In a git work tree anything that exists but is not tracked (untracked or ignored) is missing for a fresh clone.
-  return files.all.has(rel) || onDisk(root, rel) ? 'unshared' : 'missing';
+  return files.all.has(rel) || (rel !== '' && onDiskExact(root, rel)) ? 'unshared' : 'missing';
 }
 
 /**
- * Where a pointer leads. `ok`: the target exists and a fresh clone has it (tracked; outside git: present on disk).
- * `unshared`: it exists here but is untracked or gitignored. `missing`: it exists nowhere under `root`.
- * A relative target is tried against the directory of `fromFile`, then against the root; a leading `/` means the root.
- * `files` is `listFiles(root)`; `fromFile` is root-relative with `/`.
+ * Where a pointer leads: `{status, path}`. `status` is `ok` (the target exists and a fresh clone has it: tracked;
+ * outside git: present on disk), `unshared` (it exists here but is untracked or gitignored) or `missing` (it exists
+ * nowhere under `root`, or only with a different letter case). `path` is the root-relative target that gave the status
+ * (the first candidate when missing). A relative target is tried against the directory of `fromFile`, then against
+ * the root; a leading `/` means the root. `files` is `listFiles(root)`; `fromFile` is root-relative with `/`.
  */
-export function resolvePointer(root, fromFile, target, files) {
+export function resolvePointerPath(root, fromFile, target, files) {
   const t = target.replace(/\\/g, '/');
   const candidates = t.startsWith('/') ? [t.slice(1)] : [posix.join(dirOf(fromFile), t), t];
-  let best = 'missing';
+  let best = null;
+  let first = null;
   for (const raw of new Set(candidates)) {
     const rel = posix.normalize(raw).replace(/^(\.\/)+/, '').replace(/\/+$/, '');
     if (rel === '..' || rel.startsWith('../') || rel.startsWith('/')) continue;
-    const status = statusOf(root, rel === '.' ? '' : rel, files);
-    if (status === 'ok') return 'ok';
-    if (status === 'unshared') best = 'unshared';
+    const path = rel === '.' ? '' : rel;
+    first ??= path;
+    const status = statusOf(root, path, files);
+    if (status === 'ok') return { status, path };
+    if (status === 'unshared' && best === null) best = { status, path };
   }
-  return best;
+  return best ?? { status: 'missing', path: first };
+}
+
+/** Status of a pointer (`ok`, `unshared` or `missing`); see `resolvePointerPath`. */
+export function resolvePointer(root, fromFile, target, files) {
+  return resolvePointerPath(root, fromFile, target, files).status;
 }
 
 /** True when the line tells the agent to read something before any work: the trigger is wider than the content. */

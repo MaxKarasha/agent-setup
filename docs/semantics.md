@@ -1,0 +1,314 @@
+# Check semantics
+
+Each deterministic check (`PB0xx`) below says what it looks for and why that is a problem in Claude Code. The reason
+comes from one of three places, and each section says which:
+
+- **Vendor documentation**: a sentence from the Claude Code docs, quoted as recorded in
+  [docs/research/2026-12-19-external-research.md](research/2026-12-19-external-research.md) with its URL. Where the
+  research note summarises a page instead of quoting it, the section says "summary".
+- **Measured**: behaviour observed in headless Claude Code 2.1.353 sessions and recorded with evidence in
+  [docs/research/2026-12-19-loading-facts.md](research/2026-12-19-loading-facts.md).
+- **Project heuristic**: a rule of this project, mostly from the design spec
+  ([docs/superpowers/specs/2026-12-19-agent-setup-design.md](superpowers/specs/2026-12-19-agent-setup-design.md)).
+  Thresholds marked as heuristics are not vendor numbers; a repository can change them in `.agent-setup.json`.
+
+All token figures are estimates (Cyrillic characters ÷ 2.5, other characters ÷ 3.5). Character and line counts are
+exact. Hook output is measured only when the user passes `--run-hooks`.
+
+Every finding carries a `confidence`. Checks whose signal can misfire on legitimate text (keywords, dated file names,
+bare file names) report `medium` or `low`, as their sections say.
+
+## PB001 eager-import
+
+**Checks:** an `@import` in a file that loads at session start, whose target is a data file (anything that is not
+`.md`, `.mdx`, `.markdown` or `.txt`), an ADR record, an archive, or 1,000 or more estimated tokens. High from 1,000
+tokens, medium below.
+
+**Basis (vendor documentation):** "Imports help you organize a long file but don't reduce its context cost, because
+imported files load together with the CLAUDE.md that imports them." (https://code.claude.com/docs/en/memory)
+
+**Basis (measured):** the root `CLAUDE.md` import loaded at session start with `load_reason: include`. Imports of an
+ancestor `CLAUDE.md` did not load when the session started in a subdirectory, so the check follows imports only where
+they load (loading facts, caveat 2).
+
+**Heuristic part:** the 1,000-token line matches the spec's "high" severity (more than 1k tokens per session).
+
+## PB002 context-bloat
+
+**Checks:** a `CLAUDE.md`, or any file that loads at session start, with more than 200 lines (`claudeMdLineWarn`); a
+lazily loaded file over 30,000 characters (`lazyCharWarn`) that is not already cut (that is PB003).
+
+**Basis (vendor documentation):** "target under 200 lines per CLAUDE.md file. Longer files consume more context and
+reduce adherence." (https://code.claude.com/docs/en/memory)
+
+**Heuristic part:** the 30,000-character warning for lazy files is a project margin below the 40,000-character limit
+of 200K-window models (PB003).
+
+## PB003 truncation-loss
+
+**Checks:** a nested `CLAUDE.md`, a file it imports, or a path rule that is longer than the truncation limit. The model
+receives only whole lines up to the limit. Severity: high when cut at the limit of the configured window
+(`contextWindow`, default 1M → 150,000 characters), critical when a safety keyword (`git commit`, `push`, `add`,
+`checkout` or `reset`, never, do not, prod, secret, token, password, delete, drop, `--force`, and the Ukrainian
+equivalents) sits on a lost line, medium when
+only 200K-window models cut the file (40,000 characters). The message names the window.
+
+**Basis (measured):** "in 2.1.353 the lazy-file cap is about **150,000 characters** (cut at a line boundary), not
+40,000." A 300,000-character file arrived as 150,189 characters with the notice "Only the start of this file is shown.
+For the rest, call Read on … with offset=101 and a limit." (loading facts, "Lazy-file size limit").
+
+**Basis (vendor documentation, summary):** the research note summarises the memory page as: "nested CLAUDE.md and
+path-scoped rules over 40,000 chars (200K window) / 150,000–200,000 chars (1M) are truncated; Claude only gets the
+start." (https://code.claude.com/docs/en/memory)
+
+**Measured limits of this check:** startup files were not cut at 45,000 characters (fact d), so startup files are not
+checked for truncation. The cap was bracketed, not bisected: files between 50,016 and 223,525 characters were not
+measured.
+
+## PB004 late-safety-rule
+
+**Checks:** a loaded instruction file over 200 lines with a safety keyword (the PB003 list) after 70% of its lines,
+on a line that still reaches the model. Confidence medium: a keyword can sit in an example.
+
+**Basis (project heuristic):** the spec's position check, "safety/process keywords in the last 30% of a big file"
+(design spec §6.2). No vendor sentence states that position changes adherence; the related vendor statement is about
+length: "Longer files consume more context and reduce adherence." (https://code.claude.com/docs/en/memory)
+
+## PB005 over-broad-trigger
+
+**Checks:** a pointer line with an over-broad phrase ("before editing any file", "always read", "before any change",
+"before planning", and Ukrainian equivalents such as "перед будь-якою правкою") whose target exists and is over
+10,000 characters.
+
+**Basis (vendor guidance):** "A common myth is that you want to make these a central repository for every known
+practice… Instead, consider having a tree of files that can be loaded at the right time"
+(https://claude.dev/blog/the-new-rules-of-context-engineering-for-claude-5-generation-models).
+
+**Basis (project heuristic):** "Pointers to large documents route **by section** (\"SCSS → §6, stories → §10\"), never
+\"read X before any edit\"." (design spec §5.1). The 10,000-character threshold is a project heuristic.
+
+## PB006 over-loading
+
+**Checks:** a path rule that matches more than 30 tracked files and either uses a mixed-concern glob or matches at
+least half of the tracked files under the deepest literal directory of its globs. Confidence low unless the glob is
+mixed-concern and the rule is 500 estimated tokens or more: a small rule that loads often costs little.
+
+**Basis (measured):** a path rule loaded with `load_reason: path_glob_match` on Read and on Write of a matching file;
+Grep and Glob did not load it (loading facts, facts b and c). So the rule's cost follows how many files an agent
+reads or writes, which the match count approximates.
+
+**Heuristic part:** the 30-file and 50% thresholds are project heuristics.
+
+## PB007 broken-pointer
+
+**Checks:** a markdown link, a backticked path (with a known extension, `./`, `../`, or a first segment that exists in
+the repository) or an `@import` in an instruction file that resolves to nothing under the root. A target is tried
+relative to the citing file, then to the root, and names compare case-exactly (a case-insensitive disk would hide a
+break that a Linux clone shows). Confidence low for a bare file name, for a target under a build directory and for a
+gitignored target.
+
+**Basis (vendor documentation):** the built-in `/doctor prompt-audit` looks for "instructions written for older models,
+references to files or commands that don't exist, and files that contradict each other."
+(https://code.claude.com/docs/en/memory)
+
+## PB008 unshared-pointer
+
+**Checks:** a pointer whose target exists on this machine but is not tracked by git (untracked or gitignored). Targets
+under build output (`dist`, `build`, `out`, `.next`, `coverage`, `node_modules`) are skipped. Pointers in
+`CLAUDE.local.md` are not checked: a personal file may point at personal notes. Confidence low for a bare file name.
+
+**Basis (project heuristic):** "pointer resolution against `git ls-files` (missing targets, gitignored targets =
+\"not shared\")" (design spec §6.2). The fact behind it is git's, not Claude Code's: a file git does not track is not
+in anyone else's clone.
+
+## PB009 mixed-concern-glob
+
+**Checks:** a `paths:` glob whose last segment is `*.<ext>` for an extension that holds markup and logic together:
+`vue`, `svelte`, `astro`, `tsx`, `jsx`, `html`, `cshtml`, `razor`, `php`, `erb`, `cs`.
+
+**Basis (project heuristic):** "Path trigger only for single-concern files … **Never** for mixed-concern files (`*.vue`,
+`*.svelte`, `*.tsx` with CSS-in-JS, `*.cs` for layer rules): a logic change would pull style rules." (design spec §5.1)
+
+**Basis (measured):** path rules load on Read and Write of any matching file (loading facts), whatever the change is about.
+
+## PB010 broken-rule-frontmatter
+
+**Checks:** a `.claude/rules` file whose frontmatter does not parse.
+
+**Basis (vendor documentation, summary):** the research note summarises the memory page as: "`paths` is the only
+frontmatter field read; invalid YAML silently degrades to an always-loaded rule", and "Without `paths:` → loaded at
+launch (same cost as CLAUDE.md)." (https://code.claude.com/docs/en/memory)
+
+## PB011 history-in-context
+
+**Checks:** a file that loads at session start and is an ADR record, a document of embedded ADRs, or holds three or
+more ADR headings; or an over-broad pointer (PB005's phrases) to an ADR record, an ADR folder or a document of embedded
+ADRs. High from 1,000 estimated tokens, medium below.
+
+**Basis (project heuristic):** "Never `@import` reference material, data files, registries or history." (design spec §5.1)
+
+**Basis (vendor guidance):** the skill authoring guide says "Avoid time-sensitive information" and keeps old material in
+an "Old patterns" section (https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices).
+Thoughtworks warns that agents "consume context on outdated decision records"
+(https://www.thoughtworks.com/en-sg/radar/techniques/ai-driven-documentation-sprawl).
+
+## PB012 no-decisions-view
+
+**Checks:** three or more ADR files in a decisions folder and no index (`README.md`, `index.md`, `decisions.md` in the
+folder, or the rules index) that mentions at least half of them. Decisions embedded in one document are not checked:
+that document already reads as the list. Confidence medium.
+
+**Basis (project heuristic):** "A layout migration is proposed only when a measured finding needs a home (e.g. no
+current-decisions view exists at all), never as a finding by itself." (design spec §6.4). Any index format counts.
+
+## PB013 adr-status-inconsistent
+
+**Checks:** a record with no status among records that have one; a status outside proposed, accepted, rejected,
+deprecated, superseded (and their Ukrainian forms); "superseded by N" where N is not a record. A repository that never
+writes statuses is consistent and gets nothing.
+
+**Basis (project heuristic):** the MADR template uses the vocabulary "`status: proposed | rejected | accepted |
+deprecated | … | superseded by ADR-0123`" (https://raw.githubusercontent.com/adr/madr/develop/template/adr-template.md).
+A record without a readable status cannot be placed in a current-decisions view.
+
+## PB014 stale-cache
+
+**Checks:** an explicit "<Framework> <major>" claim (Nuxt, Vue, React, Next.js, Angular, TypeScript, Vite, .NET) in
+instruction prose whose major is not the one installed or declared for that directory. Ranges, lists, lines about
+migrations and negated mentions are skipped.
+
+**Basis (study, summary):** the research note records: "When CLAUDE.md contradicts the code, agents followed the stale
+file in 90.1% of choices, even after noticing the conflict." (https://arxiv.org/abs/2610.30571)
+
+## PB015 secret-in-agent-config
+
+**Checks:** a known credential pattern (GitHub `ghp_…`/`github_pat_…`, Slack `xox…`, AWS `AKIA…`, Figma `figd_…`, `sk-…`
+keys, a private key header) in `.claude/settings*.json`, `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md`, rule or skill
+files. The finding shows the first four characters and `…`; the secret itself never appears in any output. A line with
+a run of eight identical characters (`sk-xxxxxxxx…`) looks like a documentation placeholder and gets confidence low.
+
+**Basis (project heuristic):** a credential in a file that agents, tools and backups read is exposed whether or not
+git tracks it; a tracked one is published with the repository. There is no vendor sentence to quote here.
+
+## PB016 personal-permission-sprawl
+
+**Checks:** more than 20 allow rules in `.claude/settings.local.json` while `.claude/settings.json` has no allow and
+no deny rules.
+
+**Basis (vendor documentation, summary):** the research note summarises the best-practices page as: "`.claude/settings.json`
+committed (deny rules apply immediately; allow rules and hooks wait for workspace trust); `.claude/settings.local.json`
+and `~/.claude/settings.json` personal" (https://code.claude.com/docs/en/best-practices). Rules in the personal file
+reach nobody else.
+
+**Heuristic part:** the threshold of 20 is a project heuristic.
+
+## PB017 skill-listing-bloat
+
+**Checks:** a model-invocable skill whose description plus `when_to_use` is over 400 characters (`skillDescWarn`).
+
+**Basis (vendor documentation, summary):** "Description+`when_to_use` truncated at **1,536 chars** in the listing.
+**Listing budget = 1% of context window**; on overflow, descriptions of least-used skills are dropped (names stay)"
+(https://code.claude.com/docs/en/skills). The spec records: "name + description of every model-invocable skill are in
+context every turn … `disable-model-invocation: true` removes the cost." (design spec §3)
+
+**Heuristic part:** 400 characters is a project heuristic.
+
+## PB018 budget-exceeded
+
+**Checks:** for each start directory (the root and every directory with its own `CLAUDE.md`, or `startDirs`), the
+estimated tokens of committed files that load at session start against the class budget (S 2,000, M 3,500, L 5,000,
+XL 6,000). Personal files (`CLAUDE.local.md`, `~/.claude`) and the skill listing are reported separately and not
+counted. High when more than 20% over the budget; medium within that margin, which is the estimate's error.
+
+**Basis (vendor documentation, summary):** the feature comparison lists CLAUDE.md and rules without paths as loading at
+"session start" at the cost of "every request" (https://code.claude.com/docs/en/features-overview).
+
+**Heuristic part:** the budgets and the class thresholds are project heuristics.
+
+## PB019 registry-inconsistent
+
+**Checks:** rows of the rules index (`docs/rules/INDEX.md` or `rulesIndex`) with a duplicate id, a source ADR that
+has no record or is rejected, deprecated or superseded, or an "Enforced by" check found in no package.json script, CI
+file, shared hook command or file. A file without a rule table is not treated as a registry.
+
+**Basis (project heuristic):** "The scanner parses the table: every `Enforced by` check exists; every `Source` ADR
+exists and is accepted; no ID is duplicated" (design spec §5.3).
+
+## PB020 hook-output-heavy
+
+**Checks:** with `--run-hooks`, a SessionStart hook (matching `startup`) whose stdout is over 2,000 characters
+(`hookOutputWarn`, measured); without running anything, a SessionStart or UserPromptSubmit hook that `cat`s a file with
+no `head`, `tail` or `cut -c` (confidence medium).
+
+**Basis (vendor documentation, summary):** the feature comparison lists hooks as costing "zero unless output returned"
+(https://code.claude.com/docs/en/features-overview): the output is the cost.
+
+**Basis (measured):** project hooks are read from the start directory only (loading facts, caveat 1), so hooks are
+read from the root settings.
+
+**Heuristic part:** the 2,000-character threshold is a project heuristic.
+
+## PB021 init-fossil
+
+**Checks:** the root `CLAUDE.md` contains the `/init` header sentence ("This file provides guidance to Claude Code
+(claude.ai/code) when working with code in this repository"), git history has exactly one commit for it, and 20 or
+more commits followed. Confidence medium.
+
+**Basis (study, summary):** the smell study counts "Init Fossilization 24% (file has a single commit)"
+(https://arxiv.org/html/2606.15828).
+
+**Heuristic part:** the header sentence and the 20-commit margin are project heuristics that keep a freshly generated
+file out of the report.
+
+## PB022 no-edit-time-checks
+
+**Checks:** instruction files exist, a linter or formatter is configured (eslint, prettier, biome, stylelint, ruff,
+golangci, rubocop, clang-format, rustfmt, swiftlint, php-cs-fixer, or a `lint`/`format` package script), and the
+shared settings have no PreToolUse or PostToolUse hook. Confidence medium.
+
+**Basis (vendor documentation, summary):** "If you keep adding emphasis to a CLAUDE.md line and Claude still misses it,
+that's a sign the line belongs in a hook." (https://code.claude.com/docs/en/best-practices)
+
+## PB023 archive-cited-as-current
+
+**Checks:** a pointer to a file in `archive/`, `archived/`, `handoff(s)/`, `old/` or `deprecated/` (confidence
+medium), to a dated file `YYYY-MM-DD-*.md` (confidence low), or to an ADR record that is rejected, deprecated or
+superseded. A line that itself calls the target history ("superseded", "archived", "background", "legacy" …) is skipped.
+
+**Basis (project heuristic):** "nothing current may cite an archived hand-off or plan as still valid." (design spec §5.1)
+
+## PB024 placeholder-in-always-on
+
+**Checks:** `TODO`, `TBD`, `⚠️ TODO ⚠️` or `<fill …>` in a file that loads at session start, when it starts the line
+(after an optional list marker or checkbox), follows a colon, or is the whole line. Fenced blocks, inline code and
+HTML comments are ignored.
+
+**Basis (project heuristic):** "T1 files containing unfilled placeholders (`TODO`, `⚠️ TODO ⚠️`, `TBD`)" (design spec
+§6.2). Text in an always-on file is paid for on every request (PB018's basis).
+
+## PB025 adr-without-rejected-alternatives
+
+**Checks:** an ADR file (not a section embedded in a larger document) with no heading or bold label for alternatives
+("Alternatives", "Options considered", "Rejected options", "Альтернативи", "Варіанти"). Confidence medium.
+
+**Basis (project heuristic):** "a mandatory **Rejected alternatives** section (each with the reason; without it the
+record degrades into a worse changelog)" (design spec §5.4). A practitioner report in the research notes that
+"Rejected Alternatives" stops the agent re-suggesting declined options
+(https://www.andrewconnell.com/articles/architecture-decision-records-ai-agents/).
+
+## PB026 settings-gotcha
+
+**Checks:** across `.claude/settings.json` and `.claude/settings.local.json`: an allow rule fully covered by a deny or
+ask rule; a `Write(…)` rule next to an `Edit(…)` rule that already covers it; a settings file that does not parse; a
+`settings.local.json` that git tracks.
+
+**Basis (project heuristic):** the check applies Claude Code's permission precedence, deny before ask before allow,
+and treats `Edit` rules as covering every built-in tool that edits files, as implemented in `src/settings.mjs`. The
+research notes do not quote the vendor sentence for this precedence, so none is quoted here.
+
+## Model-judged smells
+
+`PB101`–`PB112` are not computed by the scanner. The scanner lists `candidates` (config overlap for PB111, pointer
+lines without a trigger for PB108, large sections of always-on files for PB106), and the `audit` skill judges them
+with the model, quoting the evidence line. Their definitions are in
+[skills/audit/references/smells.md](../skills/audit/references/smells.md).

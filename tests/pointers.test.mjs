@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { listFiles } from '../src/files.mjs';
 import { locales } from '../src/locales/index.mjs';
-import { extractPointers, isArchivePointer, isOverBroad, placeholders, resolvePointer } from '../src/pointers.mjs';
+import { extractPointers, isArchivePointer, isOverBroad, placeholders, resolvePointer, resolvePointerPath } from '../src/pointers.mjs';
 import { materialize, materializeNoGit, makeRepo, ROOT } from './helpers.mjs';
 
 const FIXTURE = join(ROOT, 'tests', 'fixtures', 'pointers');
@@ -151,6 +151,24 @@ test('resolvePointer: untracked file is unshared, relative target resolves from 
   assert.equal(resolvePointer(root, 'pkg/CLAUDE.md', 'docs/shared.md', files), 'ok', 'root-relative fallback');
   assert.equal(resolvePointer(root, 'pkg/CLAUDE.md', 'draft.md', files), 'unshared');
   assert.equal(resolvePointer(root, 'pkg/CLAUDE.md', 'nope.md', files), 'missing');
+});
+
+test('resolvePointer: a name that differs only in letter case is missing, also on a case-insensitive disk', () => {
+  const root = makeRepo({ 'CLAUDE.md': '', 'docs/Style.md': 'x' });
+  const files = listFiles(root);
+  assert.equal(resolvePointer(root, 'CLAUDE.md', 'docs/Style.md', files), 'ok');
+  assert.equal(resolvePointer(root, 'CLAUDE.md', 'docs/style.md', files), 'missing');
+  assert.equal(resolvePointer(root, 'CLAUDE.md', 'Docs/Style.md', files), 'missing');
+  const plain = makeRepo({ 'CLAUDE.md': '', 'docs/Style.md': 'x' }, { git: false });
+  assert.equal(resolvePointer(plain, 'CLAUDE.md', 'docs/style.md', listFiles(plain)), 'missing');
+});
+
+test('resolvePointerPath: the resolved path comes with the status', () => {
+  const root = makeRepo({ 'pkg/CLAUDE.md': '', 'pkg/local.md': '', 'docs/shared.md': '' });
+  const files = listFiles(root);
+  assert.deepEqual(resolvePointerPath(root, 'pkg/CLAUDE.md', 'local.md', files), { status: 'ok', path: 'pkg/local.md' });
+  assert.deepEqual(resolvePointerPath(root, 'pkg/CLAUDE.md', 'docs/shared.md', files), { status: 'ok', path: 'docs/shared.md' });
+  assert.deepEqual(resolvePointerPath(root, 'pkg/CLAUDE.md', 'nope.md', files), { status: 'missing', path: 'pkg/nope.md' });
 });
 
 test('resolvePointer: outside git every existing file is ok', () => {

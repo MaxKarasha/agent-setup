@@ -1,0 +1,173 @@
+#!/usr/bin/env node
+// agent-setup command line. `scan`, `explain` and `version` read the repository and never write into it, except the
+// `--out` file the user names. Exit codes: 0 done, 1 unexpected failure, 2 usage or configuration error.
+// Runtime imports: node:* and ../src only.
+import { mkdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import { CONFIG_FILE, ConfigError } from '../src/config.mjs';
+import { scan, VERSION } from '../src/scan.mjs';
+import { explain } from '../src/explain.mjs';
+import { SEVERITIES } from '../src/catalog.mjs';
+
+const USAGE = `agent-setup ${VERSION}: audit how a repository's Claude Code instructions load into context.
+
+Usage:
+  agent-setup scan [root] [--out file] [--run-hooks] [--start dir]... [--area dir]
+      Scan a repository (default: the current directory) and print the JSON result, or write it to --out.
+      --run-hooks  run the SessionStart hooks of .claude/settings.json to measure their output
+                   (this executes commands from the repository: pass it only if you trust them)
+      --start dir  start directory to model (repeatable); default: the root and every directory with a CLAUDE.md
+      --area dir   scan one area only: its start directory and the findings inside it
+      --home dir   read the personal layer (~/.claude) from dir instead of the home directory
+  agent-setup explain <dir|file> [--root dir] [--start dir] [--json]
+      What loads for a session started in <dir>, or what touching <file> adds to a session started in --start
+      (default: the root). <dir|file> is relative to --root (default: the current directory).
+  agent-setup version
+      Print the version.
+
+All token numbers are estimated.`;
+
+class UsageError extends Error {}
+
+const fmt = (n) => Number(n).toLocaleString('en-US');
+
+function parse(args, options) {
+  try {
+    return parseArgs({ args, options, allowPositionals: true, strict: true });
+  } catch (e) {
+    throw new UsageError(e.message);
+  }
+}
+
+function requireDir(path, what) {
+  let st;
+  try {
+    st = statSync(path);
+  } catch {
+    throw new UsageError(`${what} ${path} does not exist`);
+  }
+  if (!st.isDirectory()) throw new UsageError(`${what} ${path} is not a directory`);
+}
+
+function cmdScan(args, out) {
+  const { values, positionals } = parse(args, {
+    out: { type: 'string' },
+    'run-hooks': { type: 'boolean', default: false },
+    start: { type: 'string', multiple: true },
+    area: { type: 'string' },
+    home: { type: 'string' },
+  });
+  if (positionals.length > 1) throw new UsageError(`scan takes one root, got ${positionals.length}`);
+  const root = resolve(positionals[0] ?? '.');
+  requireDir(root, 'root');
+  const result = scan(root, {
+    runHooks: values['run-hooks'],
+    startDirs: values.start ?? null,
+    area: values.area ?? null,
+    home: values.home ? resolve(values.home) : homedir(),
+  });
+  const json = `${JSON.stringify(result, null, 2)}\n`;
+  if (!values.out) {
+    out.stdout(json);
+    return 0;
+  }
+  const file = resolve(values.out);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, json);
+  const counts = SEVERITIES.map((s) => [s, result.findings.filter((f) => f.severity === s).length]).filter(([, n]) => n > 0);
+  const detail = counts.length ? ` (${counts.map(([s, n]) => `${n} ${s}`).join(', ')})` : '';
+  out.stdout(`agent-setup: wrote ${values.out}: ${result.findings.length} findings${detail}, class ${result.profile.class}\n`);
+  return 0;
+}
+
+function cmdExplain(args, out) {
+  const { values, positionals } = parse(args, {
+    root: { type: 'string' },
+    start: { type: 'string' },
+    json: { type: 'boolean', default: false },
+    home: { type: 'string' },
+  });
+  if (positionals.length !== 1) throw new UsageError('explain takes exactly one <dir|file>');
+  const root = resolve(values.root ?? '.');
+  requireDir(root, 'root');
+  const r = explain(root, positionals[0], { startDir: values.start ?? '', home: values.home ? resolve(values.home) : homedir() });
+  if (values.json) {
+    out.stdout(`${JSON.stringify(r, null, 2)}\n`);
+    return 0;
+  }
+  const lines = [
+    r.kind === 'dir'
+      ? `A session started in ${r.startDir} loads, in order:`
+      : `Touching ${r.target} in a session started in ${r.startDir} adds:`,
+  ];
+  if (r.entries.length === 0) lines.push('  (nothing)');
+  const w = Math.max(4, ...r.entries.map((e) => e.path.length));
+  for (const e of r.entries) {
+    lines.push(`  ${String(e.order).padStart(2)}  ${e.reason.padEnd(13)} ${fmt(e.tokens).padStart(8)} tok  ${e.path.padEnd(w)}  ${e.status === 'ok' ? '' : `[${e.status}] `}${e.via}`);
+  }
+  const total = r.entries.filter((e) => ['ok', 'personal', 'external'].includes(e.status)).reduce((n, e) => n + e.tokens, 0);
+  lines.push(`Total: ${fmt(total)} tokens (estimated).`);
+  out.stdout(`${lines.join('\n')}\n`);
+  return 0;
+}
+
+/**
+ * No command. Task 11 turns this into `scan . --html agent-setup-report.html` plus the terminal summary;
+ * until the HTML report exists it prints the usage.
+ */
+function cmdDefault(out) {
+  out.stdout(`${USAGE}\n`);
+  return 0;
+}
+
+export function main(argv, out = { stdout: (s) => process.stdout.write(s), stderr: (s) => process.stderr.write(s) }) {
+  const [command, ...args] = argv;
+  try {
+    switch (command) {
+      case undefined:
+        return cmdDefault(out);
+      case 'scan':
+        return cmdScan(args, out);
+      case 'explain':
+        return cmdExplain(args, out);
+      case 'version':
+      case '--version':
+      case '-v':
+        out.stdout(`${VERSION}\n`);
+        return 0;
+      case 'help':
+      case '--help':
+      case '-h':
+        out.stdout(`${USAGE}\n`);
+        return 0;
+      default:
+        throw new UsageError(`unknown command "${command}"`);
+    }
+  } catch (e) {
+    if (e instanceof ConfigError) {
+      out.stderr(`agent-setup: invalid ${CONFIG_FILE}: ${e.reason}\n`);
+      return 2;
+    }
+    if (e instanceof UsageError) {
+      out.stderr(`agent-setup: ${e.message}\nRun "agent-setup --help" for usage.\n`);
+      return 2;
+    }
+    out.stderr(`agent-setup: ${e?.stack ?? e}\n`);
+    return 1;
+  }
+}
+
+/** True when this file is the entry point, also through the symlink npm puts in node_modules/.bin. */
+function isEntry() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isEntry()) process.exitCode = main(process.argv.slice(2));
