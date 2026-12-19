@@ -48,6 +48,15 @@ test('binary file inside the plugin is rejected', () => {
   assert.ok(validatePlugin(dir).includes('binary file not allowed: skills/run/logo.png'));
 });
 
+test('the listing icon .claude-plugin/icon.png is the one binary file allowed', () => {
+  const dir = pluginCopy();
+  writeFileSync(join(dir, '.claude-plugin', 'icon.png'), 'x');
+  writeFileSync(join(dir, '.claude-plugin', 'other.png'), 'x');
+  const errors = validatePlugin(dir);
+  assert.ok(!errors.some((e) => e.includes('icon.png')));
+  assert.ok(errors.includes('binary file not allowed: .claude-plugin/other.png'));
+});
+
 test('README under 40 words is rejected', () => {
   const dir = pluginCopy();
   writeFileSync(join(dir, 'README.md'), '# Tiny\n\nToo short.\n');

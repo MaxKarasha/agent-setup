@@ -1,6 +1,9 @@
 {
   "name": "agent-setup",
   "owner": { "name": "Maksym Karasha" },
+  "metadata": {
+    "description": "agent-setup: measures how a repository's Claude Code instructions load into context and proposes evidence-backed changes."
+  },
   "plugins": [
     {
       "name": "agent-setup",
