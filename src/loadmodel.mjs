@@ -21,7 +21,7 @@ const RULES_DEPTH = 5;
 
 // --- imports -------------------------------------------------------------------
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+export const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const IMPORT = /(?<![^\s(["'])@([^\s()[\]]+)/g;
 
 /** Imports written as `@path`, outside fenced blocks and inline code. `line` is 1-based. */
