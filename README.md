@@ -33,9 +33,6 @@ different set of instructions in front of each session, and four things decide w
 | Developer | `npx @maxkarasha/agent-setup explain <dir>` or an `InstructionsLoaded` hook: did the rule reach your session at all? |
 | Tech lead, architect | `agent-setup check` in CI and the [five tiers](#set-up-a-repository-so-every-agent-gets-the-same-rules) below |
 
-`npx @maxkarasha/agent-setup` works after the 0.1.0 release on npm; until then, run `node cli/agent-setup.mjs` from a clone
-([try it](#try-it-on-a-repository)).
-
 ## What gets lost
 
 Each of these was observed in headless sessions of Claude Code 2.1.353 on macOS (model `haiku`), with the evidence
@@ -174,8 +171,8 @@ changes nothing in your pipeline until you copy the next version of the file.
 ## Try it on a repository
 
 ```sh
-npx @maxkarasha/agent-setup        # after the 0.1.0 release on npm
-node cli/agent-setup.mjs           # from a clone, until then
+npx @maxkarasha/agent-setup        # from npm
+node cli/agent-setup.mjs           # from a clone
 ```
 
 The npm package is `@maxkarasha/agent-setup`: npm refused the unscoped name as too close to an existing package. The
@@ -243,7 +240,7 @@ without its frontmatter; files a skill reads while it runs come on top.
 
 ## The plugin
 
-After the 0.1.0 release, in Claude Code:
+In Claude Code:
 
 ```
 /plugin marketplace add MaxKarasha/agent-setup
@@ -325,8 +322,7 @@ few of the patterns for itself ([.claude/CLAUDE.md](.claude/CLAUDE.md), [docs/de
 ## Status
 
 0.1.0: the scan, the HTML report, `explain`, the CI check, `verify`, `sessions`, `calibrate`, the audit and measure
-skills, backups and revert. Commands that fetch from npm or GitHub (`npx @maxkarasha/agent-setup`, `/plugin marketplace add`,
-`npx github:MaxKarasha/agent-setup#v0.1.0`) work after the 0.1.0 release; until then, use a clone. Planned: 0.2 adds
+skills, backups and revert. On npm as `@maxkarasha/agent-setup`. Planned: 0.2 adds
 `generate`, `map`, `review` and `retro`; 0.3 adds `bootstrap` for new repositories. See [CHANGELOG.md](CHANGELOG.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 MIT licence. Adapted third-party material is credited in [NOTICE.md](NOTICE.md).
