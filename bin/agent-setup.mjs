@@ -3,9 +3,9 @@
 // `--out` and `--html` files the user names, and the baseline of `check --update-baseline` or `--prune`. With `--html` one compact history file (the trend of the report) goes to
 // the user's cache (`$AGENT_SETUP_CACHE_DIR`, `$XDG_CACHE_HOME/agent-setup`, `~/.cache/agent-setup`, or
 // `%LOCALAPPDATA%\agent-setup`), never into the repository. With no command it runs `scan . --html agent-setup-report.html`.
-// Exit codes: 0 done, 1 unexpected failure (or a failed `check`), 2 usage or configuration error.
+// Exit codes: 0 done, 1 unexpected failure (or a failed `check`, or a report with errors), 2 usage, configuration or input file error.
 // Runtime imports: node:* and ../src only.
-import { mkdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -16,6 +16,7 @@ import { appendHistory, historyRecord, readHistory, renderHtml, stripControls } 
 import { renderSummary } from '../src/summary.mjs';
 import { REPORT_FILE, scan, VERSION } from '../src/scan.mjs';
 import { explain } from '../src/explain.mjs';
+import { isScanResult, validateReport } from '../src/report.mjs';
 import { runCheck } from '../src/check-cli.mjs';
 import { SEVERITIES } from '../src/catalog.mjs';
 import { fmt } from '../src/findings/common.mjs';
@@ -40,12 +41,18 @@ Usage:
   agent-setup check [root] [--update-baseline] [--prune] [--min-level n] [--format text|github|gitlab|sarif] [--out file]
       The CI gate: exit 1 on a new enforced finding (or a maturity level below n), no model involved.
       Run "agent-setup check --help" for the flags; ci/ holds copy-paste snippets for GitHub Actions and GitLab CI.
+  agent-setup validate-report <report.json> [--scan <scan.json>]
+      Check an audit report (.agent-setup/report.json): every finding has evidence, a conclusion, a proposal, an effect,
+      a cost, alternatives including "do nothing", and a confidence. With --scan, every scan finding must be covered.
+      One error per line on stdout; exit 0 valid, 1 errors, 2 a file is missing or not JSON.
   agent-setup version
       Print the version.
 
 All token numbers are estimated.`;
 
 class UsageError extends Error {}
+/** A file the user named cannot be used as input (missing, unreadable, not JSON). */
+class InputError extends Error {}
 /** A file the user asked for cannot be written (no permission, read-only disk …). */
 class WriteError extends Error {}
 
@@ -191,6 +198,42 @@ function cmdExplain(args, out) {
   return 0;
 }
 
+/** Reads `path` as JSON; the error names the file and the reason, never the content. */
+function readJson(path, what) {
+  let text;
+  try {
+    text = readFileSync(path, 'utf8').replace(/^\uFEFF/, '');
+  } catch (e) {
+    const why = { ENOENT: 'it does not exist', EISDIR: 'it is a directory', EACCES: 'permission denied', EPERM: 'permission denied' }[e.code] ?? e.code ?? 'unreadable';
+    throw new InputError(`cannot read the ${what} ${stripControls(path)} (${why})`);
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new InputError(`the ${what} ${stripControls(path)} is not valid JSON`);
+  }
+}
+
+function cmdValidateReport(args, out) {
+  const { values, positionals } = parse(args, { scan: { type: 'string' } });
+  if (positionals.length !== 1) throw new UsageError('validate-report takes exactly one <report.json>');
+  if (values.scan === '') throw new UsageError('--scan needs a file name');
+  const report = readJson(positionals[0], 'report');
+  let scanResult = null;
+  if (values.scan !== undefined) {
+    scanResult = readJson(values.scan, 'scan file');
+    if (!isScanResult(scanResult)) throw new InputError(`the scan file ${stripControls(values.scan)} is not a scan result (no findings list); create it with "agent-setup scan --out <file>"`);
+  }
+  const errors = validateReport(report, scanResult);
+  if (errors.length > 0) {
+    out.stdout(`${errors.join('\n')}\n`);
+    return 1;
+  }
+  const n = report.findings.length;
+  out.stdout(`agent-setup: ${stripControls(positionals[0])} is valid (${n} ${n === 1 ? 'finding' : 'findings'}${scanResult ? `, all ${scanResult.findings.length} scan findings covered` : ''}).\n`);
+  return 0;
+}
+
 /** No command: `scan . --html agent-setup-report.html` plus the terminal summary. */
 function cmdDefault(out) {
   return cmdScan(['.', '--html', REPORT_FILE], out);
@@ -208,6 +251,8 @@ export function main(argv, out = { stdout: (s) => process.stdout.write(s), stder
         return cmdExplain(args, out);
       case 'check':
         return runCheck(args, out);
+      case 'validate-report':
+        return cmdValidateReport(args, out);
       case 'version':
       case '--version':
       case '-v':
@@ -224,6 +269,10 @@ export function main(argv, out = { stdout: (s) => process.stdout.write(s), stder
   } catch (e) {
     if (e instanceof ConfigError) {
       out.stderr(`agent-setup: invalid ${CONFIG_FILE}: ${e.reason}\n`);
+      return 2;
+    }
+    if (e instanceof InputError) {
+      out.stderr(`agent-setup: ${e.message}\n`);
       return 2;
     }
     if (e instanceof WriteError) {
