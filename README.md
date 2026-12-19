@@ -28,12 +28,12 @@ different set of instructions in front of each session, and four things decide w
 
 | Role | Start with |
 |---|---|
-| CEO, CTO | `npx agent-setup`: one HTML page with what each start directory loads, what it loses, and what instructions cost, every assumption printed |
+| CEO, CTO | `npx @maxkarasha/agent-setup`: one HTML page with what each start directory loads, what it loses, and what instructions cost, every assumption printed |
 | Product owner, PM | a working agreement in the repository, so every agent ends a reply with what it did not verify ([step 5](#set-up-a-repository-so-every-agent-gets-the-same-rules)) |
-| Developer | `npx agent-setup explain <dir>` or an `InstructionsLoaded` hook: did the rule reach your session at all? |
+| Developer | `npx @maxkarasha/agent-setup explain <dir>` or an `InstructionsLoaded` hook: did the rule reach your session at all? |
 | Tech lead, architect | `agent-setup check` in CI and the [five tiers](#set-up-a-repository-so-every-agent-gets-the-same-rules) below |
 
-`npx agent-setup` works after the 0.1.0 release on npm; until then, run `node cli/agent-setup.mjs` from a clone
+`npx @maxkarasha/agent-setup` works after the 0.1.0 release on npm; until then, run `node cli/agent-setup.mjs` from a clone
 ([try it](#try-it-on-a-repository)).
 
 ## What gets lost
@@ -127,7 +127,7 @@ evidence behind each step.
 
 ## Facts go stale? Re-measure them
 
-These facts come from one Claude Code version, and the scanner relies on them. `npx agent-setup verify` re-measures
+These facts come from one Claude Code version, and the scanner relies on them. `npx @maxkarasha/agent-setup verify` re-measures
 them on the version you have installed: it writes a small synthetic repository to your user cache (not the system temp
 dir), runs four headless `claude -p` sessions on `haiku` with hooks that log what loads and whether a root deny rule
 holds, and prints each probe with what the scanner expects, what was observed and whether they match. It asks first;
@@ -141,7 +141,7 @@ above it.
 
 Run it weekly in CI: the job fails when Claude Code starts loading differently, so you know before your checks mislead
 you. [ci/github-actions-verify.yml](ci/github-actions-verify.yml) and
-[ci/gitlab-ci-verify.yml](ci/gitlab-ci-verify.yml) install Claude Code from npm and run `npx agent-setup verify --yes
+[ci/gitlab-ci-verify.yml](ci/gitlab-ci-verify.yml) install Claude Code from npm and run `npx @maxkarasha/agent-setup verify --yes
 --model haiku` with an `ANTHROPIC_API_KEY` secret, about half a cent a run on `haiku`. The sessions get the synthetic
 repository and the probe prompts, nothing from yours, and the fixture goes to the runner's `~/.cache`, not `/tmp`.
 Verify never asks for confirmation when `CI` is set, so it needs `--yes` there.
@@ -174,9 +174,12 @@ changes nothing in your pipeline until you copy the next version of the file.
 ## Try it on a repository
 
 ```sh
-npx agent-setup        # after the 0.1.0 release on npm
-node cli/agent-setup.mjs   # from a clone, until then
+npx @maxkarasha/agent-setup        # after the 0.1.0 release on npm
+node cli/agent-setup.mjs           # from a clone, until then
 ```
+
+The npm package is `@maxkarasha/agent-setup`: npm refused the unscoped name as too close to an existing package. The
+command it installs, the plugin and the tool are all called `agent-setup`.
 
 It needs Node 20 or newer, writes one file, `agent-setup-report.html`, in the current directory, and changes nothing
 else in the repository. The page shows the findings with their evidence and proposals, the rules the agent may never
@@ -322,7 +325,7 @@ few of the patterns for itself ([.claude/CLAUDE.md](.claude/CLAUDE.md), [docs/de
 ## Status
 
 0.1.0: the scan, the HTML report, `explain`, the CI check, `verify`, `sessions`, `calibrate`, the audit and measure
-skills, backups and revert. Commands that fetch from npm or GitHub (`npx agent-setup`, `/plugin marketplace add`,
+skills, backups and revert. Commands that fetch from npm or GitHub (`npx @maxkarasha/agent-setup`, `/plugin marketplace add`,
 `npx github:MaxKarasha/agent-setup#v0.1.0`) work after the 0.1.0 release; until then, use a clone. Planned: 0.2 adds
 `generate`, `map`, `review` and `retro`; 0.3 adds `bootstrap` for new repositories. See [CHANGELOG.md](CHANGELOG.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 

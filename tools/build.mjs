@@ -17,7 +17,7 @@ export async function bundle(outfile = DIST) {
     name: 'inline-package',
     setup(b) {
       b.onLoad({ filter: /[\\/]src[\\/]package\.mjs$/ }, () => ({
-        contents: `export const PACKAGE = ${JSON.stringify({ name: pkg.name, version: pkg.version, homepage: pkg.homepage })};\n`,
+        contents: `export const PACKAGE = ${JSON.stringify({ name: pkg.name, cli: Object.keys(pkg.bin)[0], version: pkg.version, homepage: pkg.homepage })};\n`,
         loader: 'js',
       }));
     },

@@ -572,3 +572,17 @@ test('CLI: a file name that is too long fails with a clear message naming the fl
   assert.match(res.stderr, /^agent-setup: cannot write the --html file x+\.html \(file name too long\)/);
   assert.doesNotMatch(res.stderr, /\n\s+at /);
 });
+
+test('commands in the report: npx uses the scoped npm package, the plugin keeps its own name', () => {
+  const { root, result } = scanned('drift');
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  assert.equal(pkg.name, '@maxkarasha/agent-setup');
+  assert.deepEqual(Object.keys(pkg.bin), ['agent-setup']);
+  const html = renderHtml(result, { cost: DEFAULTS.cost, prices: PRICING, root });
+  assert.ok(html.includes('/plugin install agent-setup@agent-setup'));
+  assert.ok(html.includes('<code>npx @maxkarasha/agent-setup check</code>'));
+  assert.ok(!html.includes('npx agent-setup'));
+  assert.ok(!html.includes('@maxkarasha/agent-setup@@'));
+  const text = renderSummary(result, DEFAULTS.cost, { prices: PRICING, root, htmlPath: 'r.html' });
+  assert.ok(text.includes('`npx @maxkarasha/agent-setup check`'));
+});

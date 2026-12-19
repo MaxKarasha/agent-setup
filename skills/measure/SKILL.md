@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 Measure what sessions load in this repository. Loads are `measured`; token numbers stay `estimated`.
 
-Run the CLI as `npx agent-setup measure …`, or `node "${CLAUDE_PLUGIN_ROOT}/cli/agent-setup.mjs" measure …` from the
+Run the CLI as `npx @maxkarasha/agent-setup measure …`, or `node "${CLAUDE_PLUGIN_ROOT}/cli/agent-setup.mjs" measure …` from the
 installed plugin.
 
 1. Before writing any prose into the repository, ask once which language to use, and write it in that language.

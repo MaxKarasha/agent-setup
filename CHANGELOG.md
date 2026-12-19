@@ -2,9 +2,9 @@
 
 ## 0.1.0 (2026-12-19)
 
-First release.
+First release. The npm package is `@maxkarasha/agent-setup`; the command it installs is `agent-setup`.
 
-- `npx agent-setup`: scans a repository and writes a one-page HTML report (excess context in dollars with its
+- `npx @maxkarasha/agent-setup`: scans a repository and writes a one-page HTML report (excess context in dollars with its
   assumptions, context share, rules the agent may never see, maturity level, top proposals) plus a terminal summary.
   `scan --out` writes the full JSON result.
 - Load model per start directory, built on behaviour measured on Claude Code 2.1.353: path rules and nested
