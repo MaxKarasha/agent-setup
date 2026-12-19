@@ -33,6 +33,9 @@ different set of instructions in front of each session, and four things decide w
 | Developer | `npx agent-setup explain <dir>` or an `InstructionsLoaded` hook: did the rule reach your session at all? |
 | Tech lead, architect | `agent-setup check` in CI and the [five tiers](#set-up-a-repository-so-every-agent-gets-the-same-rules) below |
 
+`npx agent-setup` works after the 0.1.0 release on npm; until then, run `node cli/agent-setup.mjs` from a clone
+([try it](#try-it-on-a-repository)).
+
 ## What gets lost
 
 Each of these was observed in headless sessions of Claude Code 2.1.353 on macOS (model `haiku`), with the evidence
@@ -68,7 +71,7 @@ behaviour each relies on.
 
 ## In the wild
 
-![60 popular repositories with CLAUDE.md: 52 of 60 have at least one finding; a linter without an edit hook in 35, an @AGENTS.md bridge at the root in 23, an over-long instruction file in 16, long skill descriptions in 14, a root start over budget in 12, a subdirectory session that gets no root instruction in 8, shared hooks lost below the root in 2](docs/images/02-field.svg)
+![60 popular repositories with CLAUDE.md: 52 of 60 have at least one finding; a linter without an edit hook in 35, an over-long instruction file in 16, long skill descriptions in 14, a root start over budget in 12, a subdirectory session that gets no root instruction in 8, shared hooks lost below the root in 2](docs/images/02-field.svg)
 
 We scanned 60 popular public repositories that ship Claude Code instructions
 ([field study](docs/research/2026-12-19-field-study.md)). 23 of them (38%) have a root `CLAUDE.md` that only imports
