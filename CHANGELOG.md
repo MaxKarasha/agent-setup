@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 (2026-12-19)
+
+- The plugin moved to `plugin/` and holds only Markdown, JSON and its icon, so it can be listed in the Claude
+  Directory. Its skills run the CLI as `npx --yes @maxkarasha/agent-setup@0.2.0` instead of the copy that used to ship
+  inside the plugin: the first run downloads it from npm and needs Node 20 or newer. Installing, the skill names and the
+  commands are unchanged; `.claude-plugin/marketplace.json` now points to `./plugin`.
+- `agent-setup paths` prints where the installed CLI keeps the files a team copies into its repository (the
+  single-file CI check, the CI snippets, the JSON schemas). The audit uses it to set up the CI check.
+- The npm package is `@maxkarasha/agent-setup` (npm refused the unscoped name); the HTML report's plugin install line
+  and the SARIF tool name keep `agent-setup`.
+
 ## 0.1.0 (2026-12-19)
 
 First release. The npm package is `@maxkarasha/agent-setup`; the command it installs is `agent-setup`.
@@ -13,7 +24,7 @@ First release. The npm package is `@maxkarasha/agent-setup`; the command it inst
   reach sessions started in a subdirectory (measured for an
   `InstructionsLoaded` hook and a `Read` deny rule). See `docs/research/2026-12-19-loading-facts.md`.
 - 28 deterministic findings (PB001–PB028) and 12 model-judged ones (PB101–PB112), each documented in
-  `skills/audit/references/smells.md` with the behaviour it relies on in `docs/semantics.md`.
+  `plugin/skills/audit/references/smells.md` with the behaviour it relies on in `docs/semantics.md`.
 - Paths a repository excludes with `ignore` in `.agent-setup.json` are left out of the scan, and pointers into them
   are not reported as broken or unshared.
 - `explain <dir|file>`: what loads for a session started in a directory, or what touching a file adds.

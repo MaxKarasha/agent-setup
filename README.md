@@ -62,7 +62,7 @@ documentation.
 
 Other checks cover what is documented but easy to miss: a rule file whose frontmatter does not parse loads in every
 session (PB010), an `@import` pulls a data file into every session (PB001), a pointer leads to a file that does not
-exist or exists only on the author's machine (PB007, PB008). The [smell catalog](skills/audit/references/smells.md)
+exist or exists only on the author's machine (PB007, PB008). The [smell catalog](plugin/skills/audit/references/smells.md)
 lists all 28 deterministic checks, and [docs/semantics.md](docs/semantics.md) cites the documented or measured
 behaviour each relies on.
 
@@ -264,6 +264,10 @@ the files, writes `.agent-setup/report.json` and a Markdown report, and applies 
 `/agent-setup:measure` adds one `InstructionsLoaded` hook to `.claude/settings.local.json`, logs what real sessions
 load, and later removes exactly that hook. `/agent-setup:run` looks at the repository and routes to one of them.
 
+The plugin is the [`plugin/`](plugin/) folder and holds Markdown only. Its skills run the CLI from npm, pinned to the
+release the plugin was built with (`npx --yes @maxkarasha/agent-setup@<version>`): the first run downloads it, and it
+needs Node 20 or newer and access to the npm registry.
+
 No finding exists because a repository lacks this project's layout. Each proposal carries its evidence (file and line,
 a number from the scan), the conclusion, the proposed edit, its effect, its cost, the alternatives including doing
 nothing, and a confidence; `agent-setup validate-report` rejects a report that drops any of them. Before each edit the
@@ -273,7 +277,8 @@ until the text it is about changes.
 
 ## Privacy
 
-The CLI sends nothing anywhere, with two exceptions you have to invoke. `agent-setup calibrate`, run with
+The plugin's skills download the pinned CLI release from npm on first use; after that, the CLI sends nothing anywhere,
+with two exceptions you have to invoke. `agent-setup calibrate`, run with
 `ANTHROPIC_API_KEY` set, sends the 10 largest instruction files (`CLAUDE.md` and `AGENTS.md` at any depth, and
 `.claude/rules`) to the Anthropic API's token-counting endpoint; known token formats and values of keys such as
 password, secret, token, api_key, private_key are masked first; other secrets may not be. `agent-setup verify` runs
@@ -321,8 +326,9 @@ few of the patterns for itself ([.claude/CLAUDE.md](.claude/CLAUDE.md), [docs/de
 
 ## Status
 
-0.1.0: the scan, the HTML report, `explain`, the CI check, `verify`, `sessions`, `calibrate`, the audit and measure
-skills, backups and revert. On npm as `@maxkarasha/agent-setup`. Planned: 0.2 adds
-`generate`, `map`, `review` and `retro`; 0.3 adds `bootstrap` for new repositories. See [CHANGELOG.md](CHANGELOG.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+0.2.0: the scan, the HTML report, `explain`, the CI check, `verify`, `sessions`, `calibrate`, `paths`, the audit and
+measure skills, backups and revert; the plugin is Markdown only and runs the CLI from npm. On npm as
+`@maxkarasha/agent-setup`. Planned next: `generate`, `map`, `review` and `retro`; after them, `bootstrap` for new
+repositories. See [CHANGELOG.md](CHANGELOG.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 MIT licence. Adapted third-party material is credited in [NOTICE.md](NOTICE.md).

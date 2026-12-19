@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Renders skills/audit/references/smells.md from the catalog in src/catalog.mjs.
+// Renders plugin/skills/audit/references/smells.md from the catalog in src/catalog.mjs.
 // `--check` exits 1 when the committed file differs from what the catalog renders. Runtime imports: node:* and src/.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { CATALOG, EFFORTS } from '../src/catalog.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export const SMELLS_DOC = 'skills/audit/references/smells.md';
+export const SMELLS_DOC = 'plugin/skills/audit/references/smells.md';
 const SEMANTICS = '../../../docs/semantics.md';
 
 const cell = (s) => s.replace(/\|/g, '\\|');

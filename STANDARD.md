@@ -23,8 +23,8 @@ Code (four headless sessions, a few cents on haiku) and prints which still hold.
 | Grep and Glob did not load path-scoped rules or nested `CLAUDE.md`; only Read and Write of a matching file did | measured ([facts b, c](docs/research/2026-12-19-loading-facts.md#the-four-facts)) | Anything needed to *find* code (where X lives, naming) is absent from sessions that only search: questions, planning, review. |
 | A lazily loaded file over about 150,000 chars was cut at a line boundary, and the model got a notice that only the start is shown | measured ([size limit](docs/research/2026-12-19-loading-facts.md#lazy-file-size-limit)); the [docs](https://code.claude.com/docs/en/memory) give 40,000 on 200K windows, 200,000 for Opus 4.6 and Sonnet 4.6 on a 1M window, 150,000 for later 1M-window models | Rules past the cut never arrive. |
 | Startup files were delivered whole up to 45,000 chars; larger ones were not tested | measured ([fact d](docs/research/2026-12-19-loading-facts.md#the-four-facts)) | A big root file is paid in full in every session; the budget, not truncation, limits it. |
-| `@imports` inside an ancestor `CLAUDE.md` did not load for a session started in a subdirectory | measured ([caveat 2](docs/research/2026-12-19-loading-facts.md#the-four-facts)) | Content moved into imports "to keep the root small" is missing for everyone who starts in a package directory. Reported as [PB028](skills/audit/references/smells.md#pb028-ancestor-import-lost). |
-| The shared root `.claude/settings.json` did not apply to sessions started in a subdirectory: neither its `InstructionsLoaded` hook nor its `Read` deny rule. A hook in the root `.claude/settings.local.json` was logged for those sessions in a git repository (`InstructionsLoaded` hook only; a local deny rule was not tested) | measured ([caveat 1](docs/research/2026-12-19-loading-facts.md#the-four-facts), [deny](docs/research/2026-12-19-loading-facts.md#root-permissionsdeny-does-not-protect-sessions-started-in-a-subdirectory), [shared vs local](docs/research/2026-12-19-loading-facts.md#shared-versus-local-settings-in-subdirectory-sessions)); matches the [settings docs](https://code.claude.com/docs/en/settings#keep-personal-settings-out-of-a-repository) | Teams put guardrails in the shared file, so the team's hooks and deny rules are the ones lost below the root. Other hook events and Bash or Edit deny rules were not measured. Reported as [PB027](skills/audit/references/smells.md#pb027-guardrail-lost-in-subdirectory). |
+| `@imports` inside an ancestor `CLAUDE.md` did not load for a session started in a subdirectory | measured ([caveat 2](docs/research/2026-12-19-loading-facts.md#the-four-facts)) | Content moved into imports "to keep the root small" is missing for everyone who starts in a package directory. Reported as [PB028](plugin/skills/audit/references/smells.md#pb028-ancestor-import-lost). |
+| The shared root `.claude/settings.json` did not apply to sessions started in a subdirectory: neither its `InstructionsLoaded` hook nor its `Read` deny rule. A hook in the root `.claude/settings.local.json` was logged for those sessions in a git repository (`InstructionsLoaded` hook only; a local deny rule was not tested) | measured ([caveat 1](docs/research/2026-12-19-loading-facts.md#the-four-facts), [deny](docs/research/2026-12-19-loading-facts.md#root-permissionsdeny-does-not-protect-sessions-started-in-a-subdirectory), [shared vs local](docs/research/2026-12-19-loading-facts.md#shared-versus-local-settings-in-subdirectory-sessions)); matches the [settings docs](https://code.claude.com/docs/en/settings#keep-personal-settings-out-of-a-repository) | Teams put guardrails in the shared file, so the team's hooks and deny rules are the ones lost below the root. Other hook events and Bash or Edit deny rules were not measured. Reported as [PB027](plugin/skills/audit/references/smells.md#pb027-guardrail-lost-in-subdirectory). |
 | Sessions whose working directory was in a system temp directory loaded no project `CLAUDE.md`, `CLAUDE.local.md` or rules; an earlier run on the same version did load them | measured on macOS ([addendum](docs/research/2026-12-19-loading-facts.md#sessions-in-a-system-temp-dir-load-no-project-instructions)); Linux `/tmp` and CI runners untested | A CI job that clones into `mktemp -d` and runs `claude -p` may work without the project's instructions. |
 
 Starting sessions at the root avoids rows 4 and 5. Where people start in `services/billing/`, an area's own
@@ -77,7 +77,7 @@ A team that rejects a proposal records a `keep` verdict with its reason in `.age
 finding's fingerprint: the first 12 hex characters of SHA-1 over `id|file|key`, where the key is the finding's
 identity inside the file. For scanner findings that is the pointer target, the glob, the registry row and issue, or a
 digest of the secret; for model-judged findings it is the section heading, the rule's line, the legacy identifier or
-`review-step` ([report template](skills/audit/references/report-template.md)). Line numbers and the numbers in a
+`review-step` ([report template](plugin/skills/audit/references/report-template.md)). Line numbers and the numbers in a
 message are not part of it, so moving a line or growing a file does not re-raise a dismissed finding; changing that
 target, glob, row, heading or line does. CI stays deterministic: the verdicts are data, and no model runs in the
 pipeline.
@@ -98,7 +98,7 @@ relies on the agent matching its trigger, and how reliably it does is not measur
 single-concern glob fits.
 
 The routing table has a fixed shape, and a pointer to a large document routes by section rather than "read X before
-any edit" ([PB005](skills/audit/references/smells.md#pb005-over-broad-trigger)):
+any edit" ([PB005](plugin/skills/audit/references/smells.md#pb005-over-broad-trigger)):
 
 ```markdown
 | File | What it is | When to read |
@@ -110,9 +110,9 @@ any edit" ([PB005](skills/audit/references/smells.md#pb005-over-broad-trigger)):
 ```
 
 These four rows cost 24 to 40 tokens each by the estimate above (82 to 137 chars ÷ 3.5). A row without the "When to
-read" column is reported as a [blind reference](skills/audit/references/smells.md#pb108-blind-reference). No current
+read" column is reported as a [blind reference](plugin/skills/audit/references/smells.md#pb108-blind-reference). No current
 file cites an archived plan or hand-off as still valid
-([PB023](skills/audit/references/smells.md#pb023-archive-cited-as-current)).
+([PB023](plugin/skills/audit/references/smells.md#pb023-archive-cited-as-current)).
 
 ## Rule registry
 
@@ -127,7 +127,7 @@ file cites an archived plan or hand-off as still valid
 Scope is globs, a topic tag, or both. "Enforced by" names a check, `review` or `human`. Source is an ADR, an
 incident, or `convention`. Detail and examples live in topic files under stable anchors and cite the rule ID. The
 registry lives in `docs/`, because in `.claude/rules/` without `paths:` it would load in every session. The scanner
-reports [PB019](skills/audit/references/smells.md#pb019-registry-inconsistent) for a duplicate ID, a source ADR that
+reports [PB019](plugin/skills/audit/references/smells.md#pb019-registry-inconsistent) for a duplicate ID, a source ADR that
 has no record or is rejected, deprecated or superseded, and an "Enforced by" check found in no `package.json` script,
 CI file, shared hook command or file: a rule that claims enforcement by a lint task nobody kept.
 
@@ -149,7 +149,7 @@ decisions" view that, in the research, no ADR tool provides: adr-tools and log4b
 not. T1 holds one revisit line, "To change or work against a rule with an ADR source, read that ADR first", so history
 loads only on that path. Thoughtworks lists agents that "consume context on outdated decision records" under Caution
 ([external research §4](docs/research/2026-12-19-external-research.md#4-adr-practices)); the scanner reports decision
-history that loads at startup as [PB011](skills/audit/references/smells.md#pb011-history-in-context), high from 1,000
+history that loads at startup as [PB011](plugin/skills/audit/references/smells.md#pb011-history-in-context), high from 1,000
 estimated tokens (a project threshold). Records embedded in one large document (`## ADR-0042: …` headings) are
 detected by heading, and the audit proposes a generated decisions view before any extraction to files.
 
@@ -176,7 +176,7 @@ Each area's CLAUDE.md (its L1) loads on the first Read or Write inside it.
 ```
 
 A backticked path in a map that no longer exists is reported as
-[PB007](skills/audit/references/smells.md#pb007-broken-pointer). Symbols and area coverage are not checked in v0.1.
+[PB007](plugin/skills/audit/references/smells.md#pb007-broken-pointer). Symbols and area coverage are not checked in v0.1.
 
 ## When instructions and code disagree
 
@@ -191,10 +191,10 @@ projects). The sentence that was measured:
 The same sentence makes the agent copy the old pattern during an intentional migration. So a rule that deliberately
 departs from existing code says so: "Old code in `src/legacy/` extends `BaseService`; new code uses plain functions
 (R-031)." Without that marker the dominant pattern wins
-([PB109](skills/audit/references/smells.md#pb109-legacy-pattern-unmarked)). A variant that asks which is current
+([PB109](plugin/skills/audit/references/smells.md#pb109-legacy-pattern-unmarked)). A variant that asks which is current
 trades autonomy for not guessing; it is not measured. The scanner also compares a "<framework> <major>" claim in
 instruction prose (Vue, React, Next.js, Nuxt, Angular, TypeScript, Vite, .NET) with the version installed or
-declared for that directory ([PB014](skills/audit/references/smells.md#pb014-stale-cache)).
+declared for that directory ([PB014](plugin/skills/audit/references/smells.md#pb014-stale-cache)).
 
 ## Budgets
 
@@ -214,7 +214,7 @@ across 18 models even one distractor in the context lowered accuracy ([external 
 A workspace is a directory below the root with a project manifest (`package.json`, `*.csproj`, `go.mod`,
 `Cargo.toml`, `pyproject.toml`, `pom.xml`, Gradle), outside fixtures, examples and test folders. The budget counts,
 per start directory, the estimated tokens of committed files that load at session start; personal files and the skill
-listing are reported separately. Over budget is [PB018](skills/audit/references/smells.md#pb018-budget-exceeded):
+listing are reported separately. Over budget is [PB018](plugin/skills/audit/references/smells.md#pb018-budget-exceeded):
 high beyond 20% over, medium within that margin. The 20% is an assumed margin, not a measured error, and with
 tokenizers that count more than the estimate it is likely too small, so `check` only warns on PB018 unless a team
 pins budgets it measured.
@@ -252,7 +252,7 @@ file.
 ## Learning from sessions
 
 When a rule was broken in real sessions, the cause decides where it goes next, and only one of the three justifies a
-hook ([evidence.md](skills/audit/references/evidence.md)):
+hook ([evidence.md](plugin/skills/audit/references/evidence.md)):
 
 | Cause | What the agent had | Proposal |
 |---|---|---|
@@ -307,18 +307,18 @@ The exact rules are in [src/maturity.mjs](src/maturity.mjs).
 ## Patterns and smells
 
 The patterns are cards, signal → pattern → cost → effect → when not, in
-[pattern-cards.md](skills/audit/references/pattern-cards.md); a card's "when not" line wins over its signal. Findings
-use stable IDs from the [smell catalog](skills/audit/references/smells.md): PB0xx are deterministic, PB1xx are judged
+[pattern-cards.md](plugin/skills/audit/references/pattern-cards.md); a card's "when not" line wins over its signal. Findings
+use stable IDs from the [smell catalog](plugin/skills/audit/references/smells.md): PB0xx are deterministic, PB1xx are judged
 by the model from the scanner's candidates. The platform behaviour or measurement each deterministic check relies on
 is quoted in [docs/semantics.md](docs/semantics.md); true and false positive examples for each model-judged smell are
-in [judgement.md](skills/audit/references/judgement.md).
+in [judgement.md](plugin/skills/audit/references/judgement.md).
 
 ## What this standard does not claim
 
 Splitting a file is justified by context cost and relevance, not by adherence: a factorial study of 1,650 Claude Code
 sessions found no detectable effect of file size or instruction position on one simple rule
 ([external research §2][research-2]). Nothing here moves a rule up a file to make it stick.
-[PB004](skills/audit/references/smells.md#pb004-late-safety-rule) flags a guardrail in the last 30% of a lazily
+[PB004](plugin/skills/audit/references/smells.md#pb004-late-safety-rule) flags a guardrail in the last 30% of a lazily
 loaded file only when the file is past half of the size cap and not yet over it, because that tail is what the cap
 cuts first. Fixed
 instruction counts ("models follow 150 rules") have no support

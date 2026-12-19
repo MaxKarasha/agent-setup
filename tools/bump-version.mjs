@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// Sets one version in package.json, package-lock.json, .claude-plugin/plugin.json and .claude-plugin/marketplace.json,
-// then rebuilds dist/agent-setup-check.mjs so its banner and inlined version follow.
+// Sets one version in package.json, package-lock.json, plugin/.claude-plugin/plugin.json, .claude-plugin/marketplace.json
+// and the npm pin the skills run (`<package>@<version>` in plugin/**/*.md), then rebuilds dist/agent-setup-check.mjs so
+// its banner and inlined version follow.
 // Usage: node tools/bump-version.mjs <version>   set the version and rebuild
 //        node tools/bump-version.mjs --check     exit 1 when the manifests or the dist banner disagree
 // Only the "version" values change; the rest of each file keeps its formatting.
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -19,11 +20,32 @@ const BANNER = /^\/\/ agent-setup-check v(\S+?)\. /;
 const MANIFESTS = [
   { rel: 'package.json', read: (j) => j.version, keys: 1 },
   { rel: 'package-lock.json', read: (j) => (j.version === j.packages?.['']?.version ? j.version : `${j.version}/${j.packages?.['']?.version}`), keys: 2 },
-  { rel: '.claude-plugin/plugin.json', read: (j) => j.version, keys: 1 },
+  { rel: 'plugin/.claude-plugin/plugin.json', read: (j) => j.version, keys: 1 },
   { rel: '.claude-plugin/marketplace.json', read: (j) => j.plugins?.[0]?.version, keys: 1 },
 ];
 
-/** Version per source: one entry per manifest plus `dist` (the bundle banner). Missing files read as undefined. */
+const PLUGIN_REL = 'plugin';
+
+/** Markdown files under plugin/ (skills and the plugin README), absolute paths; none when the folder is absent. */
+function skillFiles(root) {
+  const out = [];
+  const walk = (dir) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith('.md')) out.push(p);
+    }
+  };
+  if (existsSync(join(root, PLUGIN_REL))) walk(join(root, PLUGIN_REL));
+  return out.sort();
+}
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const pinRe = (name) => new RegExp(`(${escapeRe(name)}@)(\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?)`, 'g');
+const packageName = (root) => JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).name;
+
+/** Version per source: one entry per manifest plus `dist` (the bundle banner) and `skills` (the npm pin in
+ * plugin/, present only when that folder is). Missing files read as undefined. */
 export function readVersions(root = ROOT) {
   const out = {};
   for (const { rel, read } of MANIFESTS) {
@@ -37,6 +59,12 @@ export function readVersions(root = ROOT) {
     out.dist = BANNER.exec(readFileSync(join(root, DIST_REL), 'utf8'))?.[1];
   } catch {
     out.dist = undefined;
+  }
+  const files = skillFiles(root);
+  if (files.length) {
+    const name = packageName(root);
+    const pins = new Set(files.flatMap((f) => [...readFileSync(f, 'utf8').matchAll(pinRe(name))].map((m) => m[2])));
+    out.skills = pins.size === 1 ? [...pins][0] : pins.size ? [...pins].sort().join('/') : undefined;
   }
   return out;
 }
@@ -57,6 +85,12 @@ export async function bumpVersion(version, root = ROOT) {
     const next = text.replace(/("version"\s*:\s*)"[^"]*"/g, (m, head) => (left-- > 0 ? `${head}"${version}"` : m));
     if (read(JSON.parse(next)) !== version) throw new Error(`${rel}: version not where expected`);
     updated.push([file, next]);
+  }
+  const name = packageName(root);
+  for (const file of skillFiles(root)) {
+    const text = readFileSync(file, 'utf8');
+    const next = text.replace(pinRe(name), (m, head) => `${head}${version}`);
+    if (next !== text) updated.push([file, next]);
   }
   for (const [file, next] of updated) writeFileSync(file, next);
   const { bundle } = await import('./build.mjs');

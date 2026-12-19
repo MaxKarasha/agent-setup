@@ -1,8 +1,8 @@
 # Text gate
 
 Every public text of agent-setup has to survive one objection from a reader who already runs Claude Code well: "this
-is obvious, everyone does it anyway". The gate applies to `STANDARD.md`, `skills/**/SKILL.md`,
-`skills/audit/references/*.md`, `README.md` and launch materials, and runs before each release that changes them.
+is obvious, everyone does it anyway". The gate applies to `STANDARD.md`, `plugin/skills/**/SKILL.md`,
+`plugin/skills/audit/references/*.md`, `README.md` and launch materials, and runs before each release that changes them.
 Each run leaves a record in `docs/review/<date>-gate-<version>.md`.
 
 ## Procedure
@@ -45,7 +45,7 @@ Give this to each reviewer as written.
 > `/doctor prompt-audit`, `/code-review`, and Anthropic's prompt-engineering best practices. You are paid to find
 > text that wastes a reader's time.
 >
-> The texts under review (in this folder): STANDARD.md, skills/*/SKILL.md, skills/audit/references/*.md
+> The texts under review (in this folder): STANDARD.md, plugin/skills/*/SKILL.md, plugin/skills/audit/references/*.md
 > (smells.md is generated from code: judge it, but mark its items `generated`). Background sources the texts cite:
 > docs/research/*.md, docs/semantics.md, and the code they describe.
 >

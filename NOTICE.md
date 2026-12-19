@@ -4,7 +4,7 @@ agent-setup is released under the MIT licence (see [LICENSE](LICENSE)).
 
 ## Adapted material
 
-[mattpocock/skills](https://github.com/mattpocock/skills), MIT licence. The skills in `skills/` (`run`, `audit`,
+[mattpocock/skills](https://github.com/mattpocock/skills), MIT licence. The skills in `plugin/skills/` (`run`, `audit`,
 `measure`) and their references are written with the techniques of its `writing-for-agents` skill: pointers that say
 when to read a file, leading words that name each part of an answer (*evidence*, *conclusion*, *proposal*), positive
 phrasing, and a completion criterion for every step. The planned `retro` mode (0.2) adapts that

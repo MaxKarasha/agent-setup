@@ -486,4 +486,4 @@ import mechanism itself is documented, so the remedy is not labelled unmeasured.
 `PB101`–`PB112` are not computed by the scanner. The scanner lists `candidates` (config overlap for PB111, pointer
 lines without a trigger for PB108, large sections of always-on files for PB106), and the `audit` skill judges them
 with the model, quoting the evidence line. Their definitions are in
-[skills/audit/references/smells.md](../skills/audit/references/smells.md).
+[plugin/skills/audit/references/smells.md](../plugin/skills/audit/references/smells.md).

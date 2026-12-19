@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Draws the plugin's listing icon, .claude-plugin/icon.png: a dark rounded square with three stacked bars of
+// Draws the plugin's listing icon, plugin/.claude-plugin/icon.png: a dark rounded square with three stacked bars of
 // decreasing width (the tiers: start, task, enforced). 512×512 RGBA (the plugin validator asks for 512 to 2,048 px),
 // 4×4 supersampled edges. node:* only. The check compares pixels, not bytes, since zlib output may differ between
 // Node versions.
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { deflateSync, inflateSync } from 'node:zlib';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export const ICON = join(ROOT, '.claude-plugin', 'icon.png');
+export const ICON = join(ROOT, 'plugin', '.claude-plugin', 'icon.png');
 
 const SIZE = 512;
 const SCALE = SIZE / 256; // the shapes below are drawn on a 256-unit grid
@@ -137,12 +137,12 @@ if (process.argv[1] && realpathSync(resolve(process.argv[1])) === realpathSync(f
       // not a PNG
     }
     if (!same) {
-      console.error('.claude-plugin/icon.png is missing or differs from tools/make-icon.mjs. Run "node tools/make-icon.mjs".');
+      console.error('plugin/.claude-plugin/icon.png is missing or differs from tools/make-icon.mjs. Run "node tools/make-icon.mjs".');
       process.exit(1);
     }
-    console.log('.claude-plugin/icon.png is current');
+    console.log('plugin/.claude-plugin/icon.png is current');
   } else {
     writeFileSync(ICON, png);
-    console.log(`wrote .claude-plugin/icon.png (${png.length} bytes)`);
+    console.log(`wrote plugin/.claude-plugin/icon.png (${png.length} bytes)`);
   }
 }
