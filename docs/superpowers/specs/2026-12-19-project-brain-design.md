@@ -19,6 +19,11 @@ project-brain is two things that ship together:
    generates a setup for a repo that has code but no agent instructions, and audits a repo that has both: measured
    numbers, findings with evidence, a prioritised fix plan, edits applied only to the items the user picks.
 
+Who it is for: CEOs, architects and tech leads who need a starting setup for an empty or existing repository that
+makes every developer's agent behave the same way, keeps AI spend predictable, and raises the share of agent work that
+lands without rework. The report therefore opens with an executive summary in money, context share and risk (6.9),
+and the detail follows for the engineers who apply it.
+
 Why now: teams report inconsistent agent behaviour across projects for exactly this reason; practices that work in
 real, large repositories (lazy area instructions, a SessionStart digest hook, drift checks for docs, per-area skills)
 are worth generalising; and an open standard plus articles teach the method beyond any one company.
@@ -56,6 +61,25 @@ Anti-goals (a failure even if it technically works)
 - Bootstrap that over-scaffolds: empty sections, placeholder rules, no-op instructions.
 - Silent edits. Nothing changes without the user picking it.
 - A map that goes stale silently or lists files the directory listing already shows.
+
+## 2a. Positioning (from `docs/research/2026-12-19-competitors.md`)
+
+Basic `CLAUDE.md` auditing (bloat, conflicts, stale references) is a commodity and partly native (`/doctor`,
+`/doctor prompt-audit`, `/context`, `/code-review`). The headline: **`/doctor` checks one session; this governs a
+team's repository.** What no tool found does, and this one must do well:
+- simulate what loads from each start directory, verified against real `InstructionsLoaded` events;
+- detect over-loading (a path rule or nested file that loads for far more files or tasks than its content serves), not
+  only rules that never load;
+- split decisions into current rules and history;
+- size the map by complexity class;
+- a rule registry that review checks only for changed paths, citing rule IDs;
+- a Claude-specific load check in GitHub and GitLab CI with a baseline;
+- an executive view of budget, risk and consistency, with measured before/after numbers (the market is full of
+  unmeasured "80% fewer tokens" claims; measured numbers are the edge).
+
+Not built, pointed to instead: schema linting breadth (agnix), a hook enforcement engine (ratchet, or plain hooks),
+multi-tool rule sync (ruler, rulesync: their source directories are treated as the source of truth), test or security
+readiness scoring.
 
 ## 3. Constraints and verified platform facts
 
@@ -107,7 +131,7 @@ Every pointer states its trigger (when to fetch), not only its target.
 
 | Tier | Loads | Cost | Holds |
 |---|---|---|---|
-| T1 Start | every session | paid every turn | what the project is, L0 map, commands, routing table of pointers-with-triggers, guardrails that must hold before any check could catch them (prod, secrets, destructive ops), the agent contract |
+| T1 Start | every session | paid every turn | what the project is and what it explicitly does not do (non-goals, one line each), L0 map, commands, routing table of pointers-with-triggers, guardrails that must hold before any check could catch them (prod, secrets, destructive ops), the agent contract |
 | T2 Task | on trigger: path (`.claude/rules` with `paths:`, nested `CLAUDE.md`) or type of work (pointer line, skill) | only when relevant | style rules, migration rules, domain knowledge, L1/L2 maps |
 | T3 Enforced | hooks, permissions, lint, types, tests, CI | zero context | every mechanical rule |
 | T4 Review | before commit/MR, reviewer with fresh context | reviewer's context, diff-scoped | judgement rules, selected per diff |
@@ -121,6 +145,15 @@ Trigger choice rules:
   (layout, spacing, colour, a `<style>` block) → read `docs/rules/style.md` §…".
 - Pointers to large documents route **by section** ("SCSS → §6, stories → §10"), never "read X before any edit".
 - Never `@import` reference material, data files, registries or history. `@import` only what T1 would hold anyway.
+- The routing table has a fixed shape: `File | What it is | When to read` (the trigger column is mandatory; a row
+  without a trigger is a blind reference).
+
+Second axis: **volatility**. Tiers decide *when* knowledge loads; volatility decides *where* it is stored. Stable
+(identity, non-goals), slow (map, rules), event-driven append-only (decisions) and per-session (current state, plans,
+hand-offs) live in separate files, so rarely-changing material is not re-edited every session next to fast-changing
+material (the most common cause of doc rot). Per-session state never lives in `CLAUDE.md` or rules; it lives in
+plans/hand-off files that are not loaded at start, and nothing current may cite an archived hand-off or plan as still
+valid.
 
 ### 5.2 Knowledge types and where they go
 
@@ -156,7 +189,8 @@ Trigger choice rules:
 ### 5.4 ADR model
 
 - Files: `docs/adr/NNNN-title.md`, MADR-style with front-matter `status: proposed | accepted | superseded by NNNN |
-  rejected`, and a **Confirmation** section naming the check or test that enforces it.
+  rejected`, a mandatory **Rejected alternatives** section (each with the reason; without it the record degrades into
+  a worse changelog), and a **Confirmation** section naming the check or test that enforces it.
 - Accepted ADRs are never edited, only superseded (Nygard, Fowler).
 - Each accepted ADR produces registry rows (its binding outcomes). Each rejected ADR may produce a "don't propose"
   line. The registry is the "current decisions" view no ADR standard provides.
@@ -170,7 +204,7 @@ Trigger choice rules:
 
 - **L0** (root `CLAUDE.md`, 10–20 lines): each area in one line: purpose, path, where its L1 lives.
 - **L1** (area `CLAUDE.md`, loads on first touch of the area): modules, entry points, shared building blocks to reuse,
-  the smallest verification command per area, area traps.
+  the smallest verification command per area ("how to verify this": run it before trusting the prose), area traps.
 - **L2** (module `CLAUDE.md`, only for complex modules): invariants, boundaries, "where to add X", traps.
 - Content rule (matklad `ARCHITECTURE.md`): purpose, boundaries, invariants (including absences), names of key
   files/types to search for. No file listings, dependency lists or layouts the directory shows (Anthropic best
@@ -216,6 +250,9 @@ The class also sets the analysis strategy (6.3) and the growth thresholds bootst
   entries and secrets inside them.
 - Project skills in `.claude/skills/`, model-invocable only when the agent must reach them alone; descriptions
   trigger-first, ≤ 400 chars. Rituals are user-invoked.
+- Several agents in one checkout (parallel windows, background agents): each works in its own git worktree, or, when
+  sharing a checkout, stages files by name, checks `git diff --cached --stat` before every commit and edits shared
+  files in place after re-reading them (never writes a whole file back from a stale copy).
 - Everything the team depends on lives in the repo, so behaviour does not depend on who installed the plugin:
   hooks call the repo's own linters, the CI check is a vendored single-file script (6.7).
 
@@ -227,7 +264,9 @@ The class also sets the analysis strategy (6.3) and the growth thresholds bootst
   scope matches the diff's paths and topics, loads only the referenced sections, checks the diff, reports findings by
   rule ID. Fresh context; the writer never loads the full rule set. Host-agnostic; CI recipe with `claude -p` for
   GitHub and GitLab. Complements built-in `/code-review`.
-- **CI (no LLM)**: `project-brain check` (the scanner in check mode): T1 budget per class, file size limits, broken
+- **CI (no LLM)**: `project-brain check` (the scanner in check mode). Baseline fingerprints use check ID + file +
+  normalised message, never line numbers, so unrelated edits do not churn it; `--prune` drops fixed entries. Rollout
+  mode per check in `.project-brain.json`: `off → warn → enforce`, so a team adopts the gate gradually. T1 budget per class, file size limits, broken
   pointers/paths/commands, registry consistency, map coverage, ADR status consistency, imports of data files. Fails
   on errors, warns otherwise, baseline file for legacy violations.
 - **Learning (T5)**: `/project-brain retro` moves recurring misses down the ladder.
@@ -273,16 +312,30 @@ Stdlib-only, one command, JSON out, validated against a published schema. It com
 - registry, ADR and map consistency (5.3–5.5); ADR detection inside large documents (`^#{2,4} ADR-\d+`);
 - position check: safety/process keywords in the last 30% of a big file;
 - over-broad trigger phrases ("before editing any file", "always read", "before planning");
-- glob suitability of `paths:` rules; YAML that fails to parse (rule silently becomes always-on);
+- glob suitability of `paths:` rules and **over-loading**: for each path rule and nested `CLAUDE.md`, how many tracked
+  files trigger it and what share of them its content concerns; YAML that fails to parse (rule silently becomes
+  always-on);
+- rules duplicated by tool config (a prose rule already enforced by tsconfig, eslint, editorconfig, prettier,
+  `.NET` analyzers): a dead rule, delete it;
 - cache drift: framework majors, counts, versions claimed in T1 vs `package.json`, lockfiles, project files;
 - settings: tracked vs local, one-off allow entries, secret-looking strings (reported masked);
+- personal startup cost reported separately: `~/.claude/CLAUDE.md`, `CLAUDE.local.md`, and auto memory
+  (`~/.claude/projects/<project>/memory/MEMORY.md`, first 200 lines or 25 KB load at start);
+- pointers from T1/T2 files into history (`archive/`, `handoffs/`, dated plans/specs, superseded ADRs) cited as current;
+- ADRs without a rejected-alternatives section; T1 files containing unfilled placeholders (`TODO`, `⚠️ TODO ⚠️`, `TBD`);
+- SessionStart hooks that print whole files without a size bound;
 - complexity profile and class.
 
 Keyword heuristics (over-broad triggers, safety words, ADR headings) ship as per-locale word lists, English and
 Ukrainian in v1, extensible by contributors. Token counts are estimates (Cyrillic chars ÷ 2.5, other ÷ 3.5, refined
 by the builder); when `ANTHROPIC_API_KEY` is present the scanner can calibrate with the token-counting API, and
 `measure` logs give real load events. Published numbers (case studies, articles) use calibrated or measured
-figures only. Severity thresholds keep a 20% margin over the estimate's error.
+figures only. Every number in a report is labelled `estimated`, `calibrated` or `measured`; an estimate is never
+shown as a live figure. The user can paste `/context` output as a baseline, and the report shows it beside the
+estimate.
+
+Every deterministic check cites the vendor documentation sentence it relies on in `docs/semantics.md` (one entry per
+check ID), so a finding can be traced to the platform behaviour that makes it a problem. Severity thresholds keep a 20% margin over the estimate's error.
 
 ### 6.3 Model judgement and scale
 
@@ -315,9 +368,32 @@ step, secret in agent config. Severity: **critical** (rule lost to truncation, s
 `.project-brain/report-YYYY-MM-DD.{md,json}` (gitignored by default; the user may commit it). Sections: profile and class,
 startup cost table (before and projected after), findings by severity, good practices found (keep them), ordered fix
 plan, pointers to built-ins worth running (`/doctor prompt-audit`), "not verified". The user picks items; the skill
-applies only those, then re-runs the scanner and shows the new numbers.
+applies only those, then re-runs the scanner and shows the new numbers. Division of judgement: the user decides
+whether and when to change; the tool decides what exactly to write and proposes it with its reasons and its own
+recommendation stated first; the user approves per item. The tool never hands specialised choices back as open
+questions ("which files do you want me to change?").
 
-### 6.7 What lands in the target repo
+### 6.7 Executive summary and cost model
+
+The report opens with one screen for a CEO, architect or tech lead:
+- **Money**: instruction tokens per turn × turns per session × sessions per developer per month × developers, priced
+  with prompt caching (one cache write per session start and per cache expiry, cache reads for the remaining turns),
+  before and after the fix plan. Inputs are asked once or taken from defaults stated in the report (model, team size,
+  sessions per day, turns per session); prices come from a dated `pricing.json` with its source URL
+  (platform.claude.com/docs/en/about-claude/pricing) that users can override. Subscription plans are shown as share of
+  usage limits, not dollars.
+- **Context share**: percent of the window the repo's instructions take at start and after first touch of each area,
+  and how many turns earlier auto-compaction arrives because of it.
+- **Risk**: rules the agent never sees (truncated, unshared, stale), hard rules with no enforcement, secrets.
+- **Consistency**: share of the team's behaviour defined in committed files versus personal config.
+- **Maturity level** L1–L5 (L1 instructions exist · L2 start fits budget, nothing truncated · L3 rules have one tier
+  and enforcement, decisions view exists · L4 review step and CI check gate merges · L5 measured with
+  `InstructionsLoaded`, retro loop in use); a level is reached when 80% of its checks pass. CI can gate on
+  `--min-level`.
+The money line is honest about scale: with caching, always-on instructions are cheap per turn; the larger costs are
+rules lost to truncation, earlier compaction and rework. The summary says so instead of inflating dollar figures.
+
+### 6.8 What lands in the target repo
 
 The plugin is needed to bootstrap, generate, audit and review; it is not needed for the repo to keep working.
 `bootstrap`/`generate`/`apply` write into the repo:
@@ -331,12 +407,15 @@ A plugin upgrade never changes a repo's CI result until the repo updates its pin
 Scanner language: Node ≥ 20 stdlib (architect's call): Node is present on every frontend CI image and wherever
 Claude Code was installed via npm; Python is absent on many .NET/Node CI images.
 
-### 6.8 Plugin repository
+### 6.9 Plugin repository
 
 `.claude-plugin/{plugin,marketplace}.json`, `skills/<mode>/{SKILL.md,references,scripts}`,
-`templates/` (bootstrap files per class and stack), `schema/report.schema.json`,
+`templates/` (bootstrap files per class and stack), `examples/` (a synthetic repository in a bloated "before" state
+and its "after" state with the report between them, the fastest way to understand the tool and the source of the
+README numbers), `schema/report.schema.json`,
 `tests/` (scanner unit tests on fixture repos), `evals/` (`claude plugin eval` cases: empty repo, small no-harness,
-bloated, mixed-concern globs, healthy repo with **no** findings as the negative case), `STANDARD.md` (the standard,
+bloated, mixed-concern globs, healthy repo with **no** findings as the negative case; every check has a fixture
+that deliberately fires it), a test proving `scan`/`audit` read-only paths never write into the target repo, `STANDARD.md` (the standard,
 the article backbone), `docs/`, CI on Linux/macOS/Windows, version-drift check, CHANGELOG, CONTRIBUTING, LICENSE
 (MIT), NOTICE for adapted third-party material (mattpocock/skills `writing-for-agents`, `retro`).
 
