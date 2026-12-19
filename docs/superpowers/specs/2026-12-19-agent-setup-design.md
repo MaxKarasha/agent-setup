@@ -1,4 +1,6 @@
-# project-brain: design
+# agent-setup: design
+
+> **agent-setup** analyzes your repository and proposes the agent setup that pays off.
 
 Date: 2026-12-19. Status: draft for maintainer approval.
 Evidence base: `docs/research/2026-12-19-external-research.md` (sourced). Validation on private repositories is kept
@@ -11,11 +13,11 @@ and the project's knowledge is either missing, scattered, or loaded wholesale in
 repeat across people; context fills with material the current task does not need (a 32k-token style guide for a
 one-line logic fix; 98 ADRs of history when only their outcomes bind the code).
 
-project-brain is two things that ship together:
+agent-setup is two things that ship together:
 
-1. **The Project Brain Standard**: a precise, evidence-backed model of where each kind of project knowledge lives in a
+1. **The Agent Setup Standard**: a precise, evidence-backed model of where each kind of project knowledge lives in a
    Claude Code repository, what triggers its loading, and what enforces it.
-2. **The `project-brain` plugin**: run by hand, never always-on. It bootstraps an empty repo to the standard,
+2. **The `agent-setup` plugin**: run by hand, never always-on. It bootstraps an empty repo to the standard,
    generates a setup for a repo that has code but no agent instructions, and audits a repo that has both: measured
    numbers, findings with evidence, a prioritised fix plan, edits applied only to the items the user picks.
 
@@ -28,7 +30,7 @@ Why now: teams report inconsistent agent behaviour across projects for exactly t
 real, large repositories (lazy area instructions, a SessionStart digest hook, drift checks for docs, per-area skills)
 are worth generalising; and an open standard plus articles teach the method beyond any one company.
 
-Success looks like: a team installs the plugin into any repo (empty or mature), runs `/project-brain`, and gets a
+Success looks like: a team installs the plugin into any repo (empty or mature), runs `/agent-setup`, and gets a
 setup where session start is small, task knowledge arrives when the task needs it, hard rules are enforced by code,
 judgement rules are checked at review, and the setup stays true to the code over time. Validation on real
 repositories proves it with measured before/after numbers.
@@ -62,7 +64,26 @@ Anti-goals (a failure even if it technically works)
 - Silent edits. Nothing changes without the user picking it.
 - A map that goes stale silently or lists files the directory listing already shows.
 
-## 2a. Positioning (from `docs/research/2026-12-19-competitors.md`)
+## 2a. Delivery: how businesses meet it
+
+Businesses react to a number about their own repository within minutes, a page they can forward to decision-makers,
+and zero risk. Delivery is a funnel; each step goes deeper than the last:
+
+| Step | Form | For | Gets |
+|---|---|---|---|
+| 1. Hook | `npx agent-setup` (npm CLI): no install, no Claude, no API key, read-only, nothing leaves the machine, ~30 s | any developer, asked by a CTO | terminal summary and `agent-setup-report.html`: a one-page executive report (estimated $/month of excess context with visible assumptions, context share, rules the agent never sees, maturity level, top five proposals), rendered deterministically without an LLM |
+| 2. Depth | Claude Code plugin, `/agent-setup:audit` | tech lead, architect | evidence → conclusions → proposals, apply only picked items, before/after |
+| 3. Retention | GitHub Action and GitLab CI template | platform team | the savings do not creep back; new problems surface in the MR |
+| 4. Trust | the Agent Setup Standard as a site (agent-setup.dev, later) | CTO, architects | pattern cards (signal → pattern → cost → when not), a calculator team size → $/month |
+| 5. Proof | "State of Agent Setups" (ten popular public setups) and measured case studies | everyone | data instead of "−80%" promises |
+
+Articles and talks end with one command: `npx agent-setup`. One message per role: CEO, "what excess context costs
+you and why agents behave differently per developer: one page, five minutes"; CTO/architect, "a standard that
+proposes, never imposes, every recommendation backed by evidence from your repo"; tech lead, "one day to make the
+whole team's agent work the same way, and a CI check that keeps it"; developer, "less noise, an agent that
+understands the task".
+
+## 2b. Positioning (from `docs/research/2026-12-19-competitors.md`)
 
 Basic `CLAUDE.md` auditing (bloat, conflicts, stale references) is a commodity and partly native (`/doctor`,
 `/doctor prompt-audit`, `/context`, `/code-review`). The headline: **`/doctor` checks one session; this governs a
@@ -110,7 +131,7 @@ Maintainer constraints
 - Claude Code only. English for repo, standard, skills. Before producing a report or generated prose, the tool asks
   which language to write it in.
 - Run by hand. No always-on cost when idle.
-- Public repository `MaxKarasha/project-brain`, its own marketplace (`.claude-plugin/marketplace.json`); engineering:
+- Public repository `MaxKarasha/agent-setup`, its own marketplace (`.claude-plugin/marketplace.json`); engineering:
   SemVer with a version-drift check, evals, tests, CI, CHANGELOG, CONTRIBUTING, NOTICE.
 - An independent plugin: no names, code, paths or numbers from any private repository appear here. Fixtures are
   synthetic. `.private/` is gitignored.
@@ -127,7 +148,7 @@ Maintainer constraints
 - **C. A standalone CLI calling the API.** Rejected: needs a key and separate billing, analysis happens outside the
   session the user wants to run it in. Its one valuable part (a CI gate) is covered by A's LLM-free check.
 
-## 5. The Project Brain Standard
+## 5. The Agent Setup Standard
 
 **Propose, don't impose.** The standard is a catalogue of patterns, not a checklist every repo must satisfy. Each
 pattern is written as a card: *problem signal → pattern → adoption cost → expected effect → when not to use it*. The
@@ -222,7 +243,7 @@ valid.
   files/types to search for. No file listings, dependency lists or layouts the directory shows (Anthropic best
   practices; studies show repository overviews do not help agents find files).
 - Freshness: the scanner checks every path and symbol named in maps exists, and every top-level directory of an
-  area is mentioned (coverage). Drafted by `/project-brain map` (one subagent per area), edited by a human, committed.
+  area is mentioned (coverage). Drafted by `/agent-setup map` (one subagent per area), edited by a human, committed.
 - Depth follows complexity class (5.7). S repos get no map beyond L0.
 
 ### 5.6 Code vs documentation conflicts
@@ -271,17 +292,17 @@ The class also sets the analysis strategy (6.3) and the growth thresholds bootst
 ### 5.9 Rule pipeline (review and CI)
 
 - **Edit time (T3)**: PostToolUse hook runs the formatter/linter on the changed file, prints only errors.
-- **Review (T4)**: `/project-brain review` launches a general subagent with the reviewer prompt kept in the skill's
+- **Review (T4)**: `/agent-setup review` launches a general subagent with the reviewer prompt kept in the skill's
   `references/` (no plugin `agents/` entry: an agent definition would put its description in every session). It reads the registry, selects rules whose
   scope matches the diff's paths and topics, loads only the referenced sections, checks the diff, reports findings by
   rule ID. Fresh context; the writer never loads the full rule set. Host-agnostic; CI recipe with `claude -p` for
   GitHub and GitLab. Complements built-in `/code-review`.
-- **CI (no LLM)**: `project-brain check` (the scanner in check mode). Baseline fingerprints use check ID + file +
+- **CI (no LLM)**: `agent-setup check` (the scanner in check mode). Baseline fingerprints use check ID + file +
   normalised message, never line numbers, so unrelated edits do not churn it; `--prune` drops fixed entries. Rollout
-  mode per check in `.project-brain.json`: `off → warn → enforce`, so a team adopts the gate gradually. T1 budget per class, file size limits, broken
+  mode per check in `.agent-setup.json`: `off → warn → enforce`, so a team adopts the gate gradually. T1 budget per class, file size limits, broken
   pointers/paths/commands, registry consistency, map coverage, ADR status consistency, imports of data files. Fails
   on errors, warns otherwise, baseline file for legacy violations.
-- **Learning (T5)**: `/project-brain retro` moves recurring misses down the ladder.
+- **Learning (T5)**: `/agent-setup retro` moves recurring misses down the ladder.
 
 ### 5.10 Agent contract (recommended T1 block)
 
@@ -296,7 +317,7 @@ Bootstrap offers these; audit reports their absence as a suggestion, not an erro
 
 ### 6.1 Entry and modes
 
-One user-invoked router skill `/project-brain` detects the repo state and picks a mode; each mode is also directly
+One user-invoked router skill `/agent-setup` detects the repo state and picks a mode; each mode is also directly
 invocable. All skills `disable-model-invocation: true`: zero idle cost.
 
 | State | Mode | Does |
@@ -306,10 +327,10 @@ invocable. All skills `disable-model-invocation: true`: zero idle cost.
 | code + instructions | `audit` | measures, finds, reports, applies picked fixes |
 | any | `map` | drafts/refreshes the hierarchical map |
 | any | `review` | diff-scoped rule review (5.9) |
-| any | `snapshot` (v0.2) | each developer, by consent, exports a redacted summary of their personal layer (sizes of personal `CLAUDE.md` and memory, counts of local rules, hooks and allow entries, enabled plugins; no content); the tech lead drops snapshots into `.project-brain/team/` and the audit reports how far setups diverge and what should move from personal to shared |
+| any | `snapshot` (v0.2) | each developer, by consent, exports a redacted summary of their personal layer (sizes of personal `CLAUDE.md` and memory, counts of local rules, hooks and allow entries, enabled plugins; no content); the tech lead drops snapshots into `.agent-setup/team/` and the audit reports how far setups diverge and what should move from personal to shared |
 | any | `retro` | adapted from `retro` in mattpocock/skills (MIT): proposes environment changes after a session, places each on the right tier (T5) |
 | any | `explain <dir or file>` | prints what loads from that start directory (or when that file is touched), in order, with the reason, size and source of each entry; the basis for discussing conclusions instead of trusting a report |
-| any | `measure start/stop` | temporarily adds an `InstructionsLoaded` logger to `.claude/settings.local.json`, logs to `.project-brain/loads.jsonl`; `stop` removes it and summarises what loaded, why, and how often |
+| any | `measure start/stop` | temporarily adds an `InstructionsLoaded` logger to `.claude/settings.local.json`, logs to `.agent-setup/loads.jsonl`; `stop` removes it and summarises what loaded, why, and how often |
 
 Before writing a report or any prose, every mode asks the output language once per run. Files generated into the
 target repo (`CLAUDE.md`, registry rows, rules, maps) are written in that language too; the plugin's own repo, skills
@@ -376,7 +397,7 @@ main agent. Each finding must carry evidence (file:line), a measured or estimate
 
 Model-judged findings follow a candidates → verdicts protocol: the scanner writes candidates, the model in the
 session judges each with a reason, the user accepts or rejects. A rejected proposal is stored with its reason in
-`.project-brain.json` (`verdicts: [{fingerprint, decision: 'keep', reason, by, date}]`) and is not raised again
+`.agent-setup.json` (`verdicts: [{fingerprint, decision: 'keep', reason, by, date}]`) and is not raised again
 until the evidence changes. CI stays deterministic and LLM-free; the team's decisions are respected, not re-argued
 on every run.
 
@@ -386,7 +407,7 @@ Audit judges measured outcomes, not conformance to this standard's file layout. 
 (adr-tools), log4brains, `docs/decisions`, or headings inside a large document, or a rule registry in another form, is
 healthy if the outcomes hold: current decisions are reachable without loading history, rules have one tier and one
 enforcement, startup fits the budget, nothing truncates. The scanner detects common ADR layouts; a repo can declare
-its own locations in `.project-brain.json` (`adrDir`, `rulesIndex`, `registries`, extra start directories). A
+its own locations in `.agent-setup.json` (`adrDir`, `rulesIndex`, `registries`, extra start directories). A
 layout migration is proposed only when a measured finding needs a home (e.g. no current-decisions view exists at
 all), never as a finding by itself. The negative eval case is a healthy repo with a non-standard layout.
 
@@ -394,14 +415,14 @@ all), never as a finding by itself. The negative eval case is a healthy repo wit
 
 Findings use stable IDs so reports, docs and articles share vocabulary. Base catalog from the published smell study
 (lint leakage, context bloat, skill leakage, conflicting instructions, init fossilization, blind references) plus
-project-brain smells: eager import, over-broad trigger, mixed-concern glob, history in context, truncation loss,
+agent-setup smells: eager import, over-broad trigger, mixed-concern glob, history in context, truncation loss,
 late safety rule, unenforced hard rule, double enforcement, stale cache, unshared pointer, map gap, missing review
 step, secret in agent config. Severity: **critical** (rule lost to truncation, stale rule contradicting code, secret),
 **high** (> 1k tokens per session wasted, hard rule unenforced), **medium**, **low**.
 
 ### 6.6 Report and apply
 
-`.project-brain/report-YYYY-MM-DD.{md,json}` (gitignored by default; the user may commit it). Sections: profile and class,
+`.agent-setup/report-YYYY-MM-DD.{md,json}` (gitignored by default; the user may commit it). Sections: profile and class,
 startup cost table (before and projected after), findings by severity, good practices found (keep them), ordered fix
 plan, pointers to built-ins worth running (`/doctor prompt-audit`), "not verified". The user picks items; the skill
 applies only those, then re-runs the scanner and shows the new numbers. Division of judgement: the user decides
@@ -410,7 +431,7 @@ recommendation stated first; the user approves per item. The tool never hands sp
 questions ("which files do you want me to change?").
 
 Safe edits: annotate rather than rewrite where a human's wording matters; before any apply, write a backup manifest
-(path, SHA-256, original content) to `.project-brain/backups/<timestamp>/`; `revert` restores it and refuses to
+(path, SHA-256, original content) to `.agent-setup/backups/<timestamp>/`; `revert` restores it and refuses to
 overwrite a file changed by hand since the apply. A test proves read-only modes never write into the target repo.
 Template updates (v0.3) use a three-way merge against the stored upstream base, staging conflicts instead of
 overwriting.
@@ -439,8 +460,8 @@ rules lost to truncation, earlier compaction and rework. The summary says so ins
 
 The plugin is needed to bootstrap, generate, audit and review; it is not needed for the repo to keep working.
 `bootstrap`/`generate`/`apply` write into the repo:
-- `.project-brain.json`: standard version pin, class, budgets, custom locations, baseline of accepted legacy findings;
-- `tools/project-brain-check.mjs`: the scanner's check mode as one vendored, dependency-free file with its version in
+- `.agent-setup.json`: standard version pin, class, budgets, custom locations, baseline of accepted legacy findings;
+- `tools/agent-setup-check.mjs`: the scanner's check mode as one vendored, dependency-free file with its version in
   a header; CI runs it with no network or install; the same check is also published to npm for convenience;
 - CI snippets for GitHub Actions and GitLab CI (both supported in v1); output formats `text`, `github` annotations,
   GitLab Code Quality JSON and SARIF (GitHub code scanning);
@@ -466,7 +487,8 @@ the article backbone), `docs/`, CI on Linux/macOS/Windows, version-drift check, 
 
 Decided: audit first, templates last, so bootstrap templates encode what was confirmed on real code.
 
-- **v0.1**: scanner, CI check (vendored script, GitHub + GitLab snippets), `audit` with apply, `measure`, STANDARD.md,
+- **v0.1**: scanner, npm CLI `agent-setup` (`scan` with the HTML executive report, `check`, `explain`), CI check
+  (vendored script, GitHub + GitLab snippets), `audit` with evidence from sessions and apply, `measure`, STANDARD.md,
   evals and fixtures for these.
 - **Validation**: the maintainer runs v0.1 on private repositories (outside this repo); learnings come back only as
   synthetic fixtures, calibrated thresholds and smell refinements.
@@ -494,7 +516,7 @@ Architect's calls (maintainer may override): registry in `docs/rules/INDEX.md` a
 MADR-style; T1 budgets per class as in 5.7; 30k-char lazy-file limit; reports gitignored by default; `measure` via a
 temporary local hook; smell IDs as listed.
 
-Architect's calls added after the builder check: outcomes over layout with `.project-brain.json` overrides; vendored
+Architect's calls added after the builder check: outcomes over layout with `.agent-setup.json` overrides; vendored
 check script with version pin; GitHub and GitLab CI in v1; no plugin `agents/` (review uses a prompt in references);
 `retro` included as a mode; generated repo files follow the per-run language; en+uk keyword lists; calibrated numbers
 for anything published; Node ≥ 20 stdlib scanner.
