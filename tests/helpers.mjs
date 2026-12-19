@@ -8,7 +8,15 @@ export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 const made = [];
 process.once('exit', () => {
-  for (const dir of made) rmSync(dir, { recursive: true, force: true });
+  // best effort: on Windows a child process (a hook from a timeout test) may still hold a directory, and a leftover
+  // temp dir must never fail the suite
+  for (const dir of made) {
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    } catch {
+      // ignored
+    }
+  }
 });
 
 /** Temp dir that is removed when the test process exits. */
