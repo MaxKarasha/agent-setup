@@ -408,7 +408,8 @@
         "evidence": { "type": "string", "minLength": 1 },
         "tokens": { "type": ["integer", "null"] },
         "label": { "$ref": "#/$defs/label" },
-        "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{12}$" }
+        "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{12}$" },
+        "importedPath": { "type": "string", "description": "PB001 only: the file the @import loads (file is the importer)." }
       }
     }
   }

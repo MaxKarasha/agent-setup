@@ -1,14 +1,13 @@
 // The terminal summary of the executive report: at most 20 plain lines (no colours) with the four numbers of the page
-// and the path of the HTML file last. Every line passes through `redactSecretsStrict`, and control characters
-// (ESC and the rest of C0/C1) from repository text are removed so a file name cannot drive the terminal. Runtime imports: sibling modules only.
+// and the path of the HTML file last. Every line passes through `safeText`: redacted, control characters (ESC and the
+// rest of C0/C1) removed so a file name cannot drive the terminal, redacted again. Runtime imports: sibling modules only.
 import { SEVERITIES } from './catalog.mjs';
 import { DEFAULTS } from './config.mjs';
 import { loadPricing } from './cost.mjs';
-import { cutWindowOf, fmt, pct, reportMetrics, stripControls, usd, windowName } from './html-report.mjs';
-import { redactSecretsStrict } from './settings.mjs';
+import { cutWindowOf, fmt, pct, reportMetrics, safeText, usd, windowName } from './html-report.mjs';
 
 const WIDTH = 110;
-const clean = (s) => redactSecretsStrict(stripControls(String(s).replace(/[\t\n\r]/g, ' ')));
+const clean = (s) => safeText(s, { oneLine: true });
 const clip = (s) => (s.length > WIDTH ? `${s.slice(0, WIDTH - 1)}…` : s);
 const where = (f) => (f.file ? `${f.file}${f.line ? `:${f.line}` : ''}` : 'repository');
 

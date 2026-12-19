@@ -214,6 +214,8 @@ test('excess: an imported decision record raising PB001 and PB011 counts once; t
   const pb011 = result.findings.find((f) => f.id === 'PB011');
   assert.equal(pb011.line, null); // the startup variant
   assert.equal(pb011.file, 'docs/adr/0001-use-x.md');
+  assert.equal(pb001.importedPath, 'docs/adr/0001-use-x.md'); // structured, not parsed from the evidence
+  assert.match(pb001.evidence, /→ docs\/adr\/0001-use-x\.md, [\d,]+ chars, hop 1$/); // evidence unchanged
   assert.equal(pb001.tokens, pb011.tokens);
   const b = m.excess.budget;
   assert.ok(m.excess.overBudget > 0 && m.excess.overBudget < pb001.tokens);
@@ -383,6 +385,26 @@ test('CLI: explain prints no control characters from file names', { skip: proces
   assert.equal(res.status, 0, res.stderr);
   assert.ok(res.stdout.includes('.claude/rules/a[2Jb.md'));
   assert.doesNotMatch(res.stdout, /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/);
+});
+
+test('a TAB or newline inside a token carries no fragment past redaction (page and summary)', () => {
+  const { root, result } = scanned('bloated');
+  const body = 'abcdefghijklmnopqrstuvwxyz0123456789'; // 36 characters
+  for (const sep of ['\t', '\n', '\r\n', '\x1b']) {
+    const tainted = structuredClone(result);
+    tainted.findings[0].evidence = `key ghp_${body.slice(0, 4)}${sep}${body.slice(4)} here`;
+    tainted.findings[0].message = `split ghp_${body.slice(0, 20)}${sep}${body.slice(20)} twice${sep}ghp_${body.slice(0, 9)}${sep}${body.slice(9, 30)}${sep}${body.slice(30)}`;
+    tainted.findings[0].file = `ghp_${body.slice(0, 4)}${sep}${body.slice(4)}.md`;
+    const outputs = {
+      page: renderHtml(tainted, { cost: DEFAULTS.cost, prices: PRICING, root }),
+      summary: renderSummary(tainted, DEFAULTS.cost, { prices: PRICING, root, htmlPath: 'r.html' }),
+    };
+    for (const [name, out] of Object.entries(outputs)) {
+      for (let i = 0; i + 12 <= body.length; i++) {
+        assert.ok(!out.includes(body.slice(i, i + 12)), `${name} (${JSON.stringify(sep)}) leaks ${body.slice(i, i + 12)}`);
+      }
+    }
+  }
 });
 
 test('summary: control characters from repository text never reach the terminal', () => {

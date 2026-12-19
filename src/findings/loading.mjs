@@ -138,7 +138,8 @@ function importFindings(core) {
       seenEager.add(key);
       const site = importSite(core.root, f.importedBy, f.path);
       const kind = history ? 'decision history or an archive' : data ? 'a data file' : 'a large document';
-      out.push(finding('PB001', {
+      // `importedPath`: the file the import loads (the finding's `file` is the importer), for consumers that count it.
+      out.push({ ...finding('PB001', {
         key: f.path,
         file: f.importedBy,
         line: site.line,
@@ -146,7 +147,7 @@ function importFindings(core) {
         evidence: `${f.importedBy}${site.line ? `:${site.line}` : ''}: @${site.target} → ${f.path}, ${fmt(f.chars)} chars, hop ${f.hop}`,
         tokens: f.tokens,
         severity: big ? 'high' : 'medium',
-      }));
+      }), importedPath: f.path });
     }
   }
   return out;

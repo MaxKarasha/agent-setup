@@ -44,8 +44,27 @@ const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;
 export const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
 /** C0 and C1 control characters (ESC included), except tab and newline: never printed from repository text. */
 export const stripControls = (s) => String(s).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '');
-/** Control characters removed (first, so none can split a token past redaction), redacted, then escaped: the only way text reaches the page. */
-const h = (s) => escapeHtml(redactSecretsStrict(stripControls(String(s ?? ''))));
+// A token prefix and its characters, then control characters, TAB or newlines, then more token characters: one token
+// split in two. Joined before the second redaction, so neither half reaches the output.
+const SPLIT_TOKEN = /((?<![A-Za-z0-9])(?:gh[pousr]_|github_pat_|figd_|sk-|xox[abpr]-|AKIA)[A-Za-z0-9_-]*)[\u0000-\u001f\u007f-\u009f]+(?=[A-Za-z0-9_-])/g;
+
+/**
+ * Text safe to show. Token halves split by control characters, TAB or newlines are joined first (redacting before the
+ * join would mask a long first half and leave the tail bare); then redacted; control characters removed (with
+ * `oneLine`, TAB, CR and LF become spaces); redacted again.
+ */
+export function safeText(s, { oneLine = false } = {}) {
+  let t = String(s ?? '');
+  for (let prev = null; prev !== t; ) {
+    prev = t;
+    t = t.replace(SPLIT_TOKEN, '$1');
+  }
+  t = redactSecretsStrict(t);
+  if (oneLine) t = t.replace(/[\t\n\r]/g, ' ');
+  return redactSecretsStrict(stripControls(t));
+}
+/** `safeText`, then escaped: the only way text reaches the page. */
+const h = (s) => escapeHtml(safeText(s));
 /** `h`, with `backticked` spans as code (the spans are escaped first, so this adds no markup from the input). */
 const md = (s) => h(s).replace(/`([^`]+)`/g, '<code>$1</code>');
 
@@ -90,11 +109,8 @@ function deliveredTokens(area, win) {
   return total;
 }
 
-/** The file a PB001 finding imports, from its evidence ("CLAUDE.md:7: @x → docs/x.yaml, 9,000 chars, hop 1"). */
-const importedPath = (f) => /→ (.+), [\d,]+ chars, hop \d+$/.exec(f.evidence ?? '')?.[1] ?? null;
-
 /** The window name a cut is recorded under (as the load model names it): '200K' up to 200,000 tokens, else '1M'. */
-const cutWindowOf = (w) => (w <= SMALL_WINDOW ? '200K' : '1M');
+export const cutWindowOf = (w) => (w <= SMALL_WINDOW ? '200K' : '1M');
 
 /** Ordering of the proposals: severity, then confidence, then tokens. */
 function rank(a, b) {
@@ -121,7 +137,7 @@ function excessOf(scan, rootDir) {
   const byFile = new Map();
   for (const f of scan.findings) {
     if (!STARTUP_EXCESS_IDS.has(f.id) || !inStart(f) || (f.id === 'PB011' && f.line !== null)) continue;
-    const key = f.id === 'PB001' ? (importedPath(f) ?? `${f.id}:${f.file}:${f.line}`) : f.file;
+    const key = f.id === 'PB001' ? (f.importedPath ?? `${f.id}:${f.file}:${f.line}`) : f.file;
     byFile.set(key, Math.max(byFile.get(key) ?? 0, f.tokens ?? 0));
   }
   const startup = [...byFile.values()].reduce((n, t) => n + t, 0);
@@ -140,8 +156,6 @@ function excessOf(scan, rootDir) {
  * The numbers of the report. `cost` is `config.cost`, `prices` the price list (`loadPricing()`), `root` the repository
  * path (maturity needs it; without it the level is null), `history` earlier history records.
  */
-export { cutWindowOf };
-
 export function reportMetrics(scan, { cost = DEFAULTS.cost, prices = loadPricing(), root = null, history = [] } = {}) {
   const findings = scan.findings ?? [];
   const rootDir = scan.startDirs.find((d) => d.dir === '.') ?? scan.startDirs[0] ?? null;
