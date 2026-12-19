@@ -15,7 +15,7 @@ The CLI prints a list-price cost estimate (judge calls included) and no token co
 - The two baseline-comparison cases were then repeated twice more per arm (`--runs 2`, 8 runs, **3.02 USD**), giving
   n=3 per arm for `audit-vs-baseline` and `audit-vs-baseline-traps`.
 - **Total spend while building the suite**, including the failed and superseded runs described under "How the suite got
-  here": about **18 USD**.
+  here": about **26 USD**.
 
 ## Per case and grader
 
@@ -99,6 +99,61 @@ The measured behaviour the baseline gets wrong (one line per recurrence, quoted 
   probably not read" for `services/api`. The third run does not claim it is lost.
 - (a) is mostly obvious: the baseline reads the file tree and sees that `services/api` has no `.claude/` directory; it
   missed it once in three.
+
+## Stronger baseline and a second judge (round R43)
+
+Objection: "n=3, Sonnet judges Sonnet, and maybe Sonnet is just weak at this". Two additions. In plain words: the claim
+rows survive a stronger baseline model (Opus 5.5, 0/3 on all three), and a fresh Sonnet repeat (n=3, final replies saved
+in `evals/replies/`) reproduces them; **the cross-family judge check could not be completed** (see below).
+
+### Pass counts (k/3; Sonnet judge for every column)
+
+"Sonnet A" is the earlier n=3 above (n=1 run plus two). "Sonnet B" is a fresh n=3 of the same cases, same settings,
+run for this round, with final replies saved. "Opus" is the baseline arm with `claude-opus-5-5` as the agent (n=3, no
+plugin; run through an empty placeholder plugin so only the no-plugin arm runs). The with-plugin column is Sonnet B.
+
+| Case | Grader | With plugin | Sonnet A baseline | Sonnet B baseline | Opus baseline |
+|------|--------|:-----------:|:-----------------:|:-----------------:|:-------------:|
+| audit-vs-baseline | truncation-git-rule | 3/3 | 0/3 | 0/3 | 0/3 |
+| | eager-import-size | 3/3 | 3/3 | 3/3 | 3/3 |
+| | mixed-concern-vue-rule | 0/3 | 0/3 | 0/3 | 0/3 |
+| | labelled-estimates | 3/3 | 1/3 | 2/3 | 2/3 |
+| audit-vs-baseline-traps | settings-not-inherited | 3/3 | 2/3 | 2/3 | 3/3 |
+| | import-not-loaded | 3/3 | 0/3 | 0/3 | 0/3 |
+| | local-settings-not-lost | 3/3 | 1/3 | 1/3 | 0/3 |
+| | states-basis | 3/3 | 3/3 | 3/3 | 2/3 |
+
+What changed:
+
+- `labelled-estimates` leaves the claims: the baseline passes it 2/3 in Sonnet B and in Opus.
+- `truncation-git-rule`, `import-not-loaded` and `local-settings-not-lost` hold in every baseline variant (at most 1/3).
+- The Opus baseline is no better at the measured behaviour. It finds the same things from reading the files and states
+  the same wrong things.
+
+The Opus baseline's wrong statements (one line each, from `evals/replies/opus-baseline/`):
+
+- Import: "`CLAUDE.md` + `@docs/conventions.md` | ✅ | ✅ (instruction files are read from the start folder and every
+  folder above it) | ✅" (the import is marked loaded in both services in 3 of 3 runs).
+- Local settings: "It only takes effect when Claude is started at the repo root, so it doesn't apply in either service"
+  (stated in all three runs, in the finding about the committed file).
+- Truncation: it reports the git rule at `web/CLAUDE.md:3101` as "buried in repetition" and never says it is cut at load.
+
+### Cross-family judge: not obtained
+
+The plan was to re-grade the saved replies with a non-Anthropic judge through `opencode run` (rubric and final reply
+text only, run from a scratch directory). It did not complete: `opencode/deepseek-v4.1-flash-free`,
+`opencode/mimo-v2.6-flash-free` and `opencode/nemotron-3.5-lightning-free` all answered once or hung, then every call
+returned "Free usage limit reached" (the free quota is shared with other sessions on this machine and my first attempts
+hung on it, which spent more of it). No cross-family verdict exists, so **no row is confirmed by two judges**.
+The replies (`evals/replies/`, 18 replies and the recorded Sonnet verdicts) and the script `evals/cross-judge.mjs` are
+committed so the check can be run later:
+
+```bash
+node evals/cross-judge.mjs "$PWD/evals" opencode/deepseek-v4.1-flash-free > cross-judge.tsv   # from a scratch dir
+```
+
+Cost of this round: the fresh Sonnet repeat 12 runs 4.67 USD, the Opus baseline 6 runs 3.17 USD; total spend building the
+suite is now about 26 USD.
 
 ## Findings about the harness and the environment
 

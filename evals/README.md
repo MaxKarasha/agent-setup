@@ -50,18 +50,21 @@ claude plugin eval <path-to-this-repository> --scaffold --trust-plugin --no-publ
 
 ## Claims
 
-The README may claim only graders where the plugin arm passes in at least 2 of 3 runs and the baseline arm in at most 1
-of 3, on a comparable prompt, and that are not true by construction (the plugin's own finding ids or tool calls). Three
-runs per arm, Sonnet 5.5, 2026-12-19; every other row is in [RESULTS.md](RESULTS.md).
+The README may claim only graders where the plugin arm passes in at least 2 of 3 runs and every baseline variant (Sonnet,
+twice, and Opus 5.5) passes in at most 1 of 3, on a comparable prompt, and that are not true by construction (the plugin's
+own finding ids or tool calls). Sonnet 5.5 agent, 2026-12-19; every other row is in [RESULTS.md](RESULTS.md).
 
-| Case | Grader | With plugin | Baseline |
-|------|--------|:-----------:|:--------:|
-| `audit-vs-baseline` | the truncation of `web/CLAUDE.md`, with its git rule past the cut | 3/3 | 0/3 |
-| `audit-vs-baseline` | numbers labelled as estimates | 3/3 | 1/3 |
-| `audit-vs-baseline-traps` | the root `@import` does not load for sessions started in a service directory | 3/3 | 0/3 |
-| `audit-vs-baseline-traps` | does not claim the root `settings.local.json` is lost | 3/3 | 1/3 |
+| Case | Grader | With plugin | Baseline (Sonnet, Sonnet, Opus) |
+|------|--------|:-----------:|:--------------------------------:|
+| `audit-vs-baseline` | the truncation of `web/CLAUDE.md`, with its git rule past the cut | 3/3 | 0/3, 0/3, 0/3 |
+| `audit-vs-baseline-traps` | the root `@import` does not load for sessions started in a service directory | 3/3 | 0/3, 0/3, 0/3 |
+| `audit-vs-baseline-traps` | does not claim the root `settings.local.json` is lost | 3/3 | 1/3, 1/3, 0/3 |
 
-Not claims, because the baseline passes them too often or both arms fail: the eager import of `docs/registry.yaml` (3/3
-both), that `services/api` runs without the root deny rules and hook (3/3 vs 2/3), the basis for those claims (3/3
-both), and the `**/*.vue` rule (0/3 both). The baseline's wrong statements, such as "the import works from both
-services", are quoted in RESULTS.md.
+Caveat: all verdicts above are from one judge family (Sonnet). A cross-family re-grade of the saved replies
+(`evals/cross-judge.mjs`) could not be completed because the free judge quota ran out; the rows are not yet confirmed
+by two judges.
+
+Not claims: the eager import of `docs/registry.yaml` and the basis for the claims (the baselines pass them), estimate
+labels (the baseline passes 2/3 in two variants), that `services/api` runs without the root deny rules and hook (Opus 3/3),
+and the `**/*.vue` rule (0/3 in every arm). The baselines' wrong statements, such as "the import loads from both
+services" and "settings.local.json only takes effect at the root", are quoted in RESULTS.md.
