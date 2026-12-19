@@ -35,12 +35,14 @@ Ground rules for every step:
 2. Consents, in one question with three parts:
    (a) run the repository's SessionStart hooks to measure their output (this executes the repository's commands);
    (b) read, on this machine only, local session history (`~/.claude/projects`) for rules the agent broke, and the
-   personal `~/.claude/CLAUDE.md` for team rules that live only there (summarised by kind, never quoted);
+   personal layer (`~/.claude/CLAUDE.md`, `~/.claude/rules`, this project's auto-memory `MEMORY.md`): its size in the
+   scan, and team rules that live only there (summarised by kind, never quoted);
    (c) optional: paste `/context` and `/usage` output now as a measured baseline.
    Done when each part has a yes or no.
 
 3. Facts. Run `agent-setup scan --out .agent-setup/scan.json --html .agent-setup/report-YYYY-MM-DD.html`, adding
-   `--run-hooks` only with consent (a). Keep its terminal summary: money, context share, unseen rules and maturity
+   `--run-hooks` only with consent (a). Without consent (b), first create the empty directory
+   `.agent-setup/empty-home` and add `--home .agent-setup/empty-home`, so the scan reads no personal file. Keep its terminal summary: money, context share, unseen rules and maturity
    come from there. With consent (b), run `agent-setup sessions --out .agent-setup/sessions.json`. If
    `.agent-setup/loads.jsonl` exists (from `/agent-setup:measure`), it is measured load evidence: use it. Done when
    the files exist.

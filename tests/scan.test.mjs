@@ -627,3 +627,19 @@ test('PB004: the threshold follows the configured truncationLimit', () => {
   assert.equal(at(45000), 0, 'under half of the configured 100,000');
   assert.equal(at(55000), 1);
 });
+
+test('scan --home <empty dir> reads no personal layer: no personal entries, no personal tokens', () => {
+  const root = makeRepo({ 'CLAUDE.md': '# X\n' });
+  const home = tempDir('agent-setup-home-');
+  mkdirSync(join(home, '.claude', 'rules'), { recursive: true });
+  writeFileSync(join(home, '.claude', 'CLAUDE.md'), '# Personal\n');
+  writeFileSync(join(home, '.claude', 'rules', 'mine.md'), '# Mine\n');
+  const withHome = JSON.parse(cli(['scan', root, '--home', home]).stdout);
+  assert.equal(withHome.personal.length, 2);
+  const empty = tempDir('agent-setup-empty-home-');
+  const res = cli(['scan', root, '--home', empty]);
+  assert.equal(res.status, 0, res.stderr);
+  const r = JSON.parse(res.stdout);
+  assert.deepEqual(r.personal, []);
+  assert.ok(r.startDirs.every((d) => d.startup.every((f) => !f.personal || f.status !== 'ok')));
+});

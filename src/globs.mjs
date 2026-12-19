@@ -71,7 +71,10 @@ export function isMixedConcern(glob) {
  * matches too), any other pattern is a glob over the repository-relative path.
  */
 export function ignoreMatcher(patterns) {
-  const compiled = (patterns ?? []).map((g) => (g.endsWith('/') ? { prefix: normalize(g) } : { re: globToRegExp(g) }));
+  const compiled = (patterns ?? []).map((g) => {
+    const n = normalize(g);
+    return n.endsWith('/') ? { prefix: n } : { re: globToRegExp(n) };
+  });
   return (rel) => {
     const path = normalize(rel);
     return compiled.some((p) => (p.prefix ? `${path}/`.startsWith(p.prefix) : p.re.test(path)));

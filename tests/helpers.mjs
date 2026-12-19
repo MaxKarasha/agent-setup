@@ -1,10 +1,21 @@
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+/** Skip reason for tests that rebuild dist/ with esbuild (a devDependency), or false when it is installed. */
+export const ESBUILD_SKIP = (() => {
+  try {
+    createRequire(import.meta.url).resolve('esbuild');
+    return false;
+  } catch {
+    return 'esbuild is not installed: run npm ci';
+  }
+})();
 
 const made = [];
 process.once('exit', () => {

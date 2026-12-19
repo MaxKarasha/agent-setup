@@ -8,7 +8,7 @@ Each run leaves a record in `docs/review/<date>-gate-<version>.md`.
 ## Procedure
 
 1. Build the reviewers' folder. Copy the gated texts together with everything they cite: `docs/research/`,
-   `docs/semantics.md`, `src/`, `bin/`, `ci/`, `dist/`, `schema/`, `pricing.json`. In round 1 of v0.1 the folder
+   `docs/semantics.md`, `src/`, `cli/`, `ci/`, `dist/`, `schema/`, `pricing.json`. In round 1 of v0.1 the folder
    held only the texts and the research notes, and 10 of the 42 `unsupported` verdicts turned out to mean "the file
    is not in this folder" rather than "there is no evidence".
 2. Run the rubric below with at least three reviewers that never saw this project's reasoning, at least two of them

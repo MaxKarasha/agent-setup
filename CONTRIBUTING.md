@@ -13,6 +13,9 @@ npm ci
 npm test
 ```
 
+Run `npm ci` first: the tests that rebuild `dist/` need esbuild, and without it they are skipped with a message
+saying so.
+
 Runtime code in `cli/` and `src/` imports only `node:*` modules. esbuild is a devDependency used only to build the
 single-file check.
 
@@ -29,7 +32,7 @@ node tools/make-icon.mjs --check       # .claude-plugin/icon.png matches its dra
 node dist/agent-setup-check.mjs .      # the check passes on this repository
 ```
 
-CI runs the same on Linux, macOS and Windows. Claude Code sessions in this repository load `.claude/CLAUDE.md` and run a
+CI runs `npm test` on Linux, macOS and Windows and the other checks on Linux. Claude Code sessions in this repository load `.claude/CLAUDE.md` and run a
 syntax check after each edit of a `.mjs` file (`.claude/settings.json`); decisions are in `docs/decisions/`.
 
 ## Conventions

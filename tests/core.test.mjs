@@ -8,7 +8,7 @@ import { listFiles, isIgnored, readText } from '../src/files.mjs';
 import { charCount, estimateTokens } from '../src/tokens.mjs';
 import { parseFrontmatter } from '../src/frontmatter.mjs';
 import { DEFAULTS, loadConfig } from '../src/config.mjs';
-import { globToRegExp, matchesAny, isMixedConcern } from '../src/globs.mjs';
+import { globToRegExp, matchesAny, isMixedConcern, ignoreMatcher } from '../src/globs.mjs';
 import { materialize, materializeNoGit } from './helpers.mjs';
 
 const SKILL = '.claude/skills/demo/SKILL.md';
@@ -468,4 +468,32 @@ test('parseFrontmatter: multi-line plain scalar folds indented continuation line
 test('parseFrontmatter: still an error: indented line with no key above it, unterminated multi-line quote', () => {
   assert.match(parseFrontmatter('---\n  stray: 1\n---\n').error, /indentation/);
   assert.match(parseFrontmatter('---\na: "open\n  never closed\nb: 1\n---\n').error, /a:/);
+});
+
+// --- ignoreMatcher (.agent-setup.json ignore) -------------------------------------
+
+test('ignoreMatcher: a pattern ending in / covers the directory and everything under it', () => {
+  const ignored = ignoreMatcher(['tests/fixtures/']);
+  assert.ok(ignored('tests/fixtures'));
+  assert.ok(ignored('tests/fixtures/a/CLAUDE.md'));
+  assert.ok(!ignored('tests/fixtures-old/a.md'));
+  assert.ok(!ignored('tests/unit.test.mjs'));
+});
+
+test('ignoreMatcher: ./ prefixes and backslashes in patterns and paths are normalised', () => {
+  const ignored = ignoreMatcher(['./examples/', 'docs\\generated\\', '**/*.snap.md']);
+  assert.ok(ignored('examples/bloated-repo/CLAUDE.md'));
+  assert.ok(ignored('./examples/report.md'));
+  assert.ok(ignored('docs/generated/api.md'));
+  assert.ok(ignored('docs\\generated\\api.md'));
+  assert.ok(ignored('ui/a.snap.md'));
+  assert.ok(!ignored('docs/guide.md'));
+});
+
+test('ignoreMatcher: a pattern without a trailing slash is a glob, not a prefix', () => {
+  const ignored = ignoreMatcher(['vendor']);
+  assert.ok(ignored('vendor'));
+  assert.ok(!ignored('vendor/lib.md'));
+  assert.ok(!ignoreMatcher([])('anything.md'));
+  assert.ok(!ignoreMatcher(undefined)('anything.md'));
 });

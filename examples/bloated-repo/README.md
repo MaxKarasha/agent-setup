@@ -16,8 +16,10 @@ matters, and each one repeats a mistake that is easy to make in a real repositor
   import points at nothing.
 - `.claude/rules/broken.md` has a `paths:` list that is never closed. The frontmatter does not parse, so the rule
   loads in every session instead of only for `src/**/*.ts`.
-- `.claude/rules/style.md` loads for every `*.vue` file. A Vue file mixes markup, logic and style, so a rule about
-  style also loads when someone fixes a bug in a component's script.
+- `.claude/rules/style.md` is named like a style rule and loads for every `*.vue` file. The scanner flags the glob as
+  mixed-concern (PB009), since a Vue file holds markup, logic and style. The audit dismisses it: the rule's text, "Use
+  the composition API and keep templates flat.", is about every component, not about style. It is here to show a
+  scanner finding that judgement overrules.
 
 What the tool makes of it: [`../report.html`](../report.html) (the one-page report from the CLI) and
 [`../report.md`](../report.md) (the audit skill's report, with its machine-readable twin

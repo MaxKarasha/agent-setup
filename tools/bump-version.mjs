@@ -5,9 +5,12 @@
 //        node tools/bump-version.mjs --check     exit 1 when the manifests or the dist banner disagree
 // Only the "version" values change; the rest of each file keeps its formatting.
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bundle, DIST, ROOT } from './build.mjs';
+
+// build.mjs imports esbuild, a devDependency: it is loaded only to rebuild, so --check works without `npm ci`.
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const DIST_REL = 'dist/agent-setup-check.mjs';
 
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const BANNER = /^\/\/ agent-setup-check v(\S+?)\. /;
@@ -15,7 +18,7 @@ const BANNER = /^\/\/ agent-setup-check v(\S+?)\. /;
 /** Each file, how to read its version, and how many "version" keys to rewrite (the lockfile holds two). */
 const MANIFESTS = [
   { rel: 'package.json', read: (j) => j.version, keys: 1 },
-  { rel: 'package-lock.json', read: (j) => j.version, keys: 2 },
+  { rel: 'package-lock.json', read: (j) => (j.version === j.packages?.['']?.version ? j.version : `${j.version}/${j.packages?.['']?.version}`), keys: 2 },
   { rel: '.claude-plugin/plugin.json', read: (j) => j.version, keys: 1 },
   { rel: '.claude-plugin/marketplace.json', read: (j) => j.plugins?.[0]?.version, keys: 1 },
 ];
@@ -31,7 +34,7 @@ export function readVersions(root = ROOT) {
     }
   }
   try {
-    out.dist = BANNER.exec(readFileSync(join(root, 'dist', 'agent-setup-check.mjs'), 'utf8'))?.[1];
+    out.dist = BANNER.exec(readFileSync(join(root, DIST_REL), 'utf8'))?.[1];
   } catch {
     out.dist = undefined;
   }
@@ -56,7 +59,8 @@ export async function bumpVersion(version, root = ROOT) {
     updated.push([file, next]);
   }
   for (const [file, next] of updated) writeFileSync(file, next);
-  await bundle(join(root, 'dist', 'agent-setup-check.mjs'));
+  const { bundle } = await import('./build.mjs');
+  await bundle(join(root, DIST_REL));
 }
 
 // realpath: Node resolves symlinks in the main module's URL (macOS temp dirs live under /private/var)
@@ -73,7 +77,7 @@ if (process.argv[1] && realpathSync(resolve(process.argv[1])) === realpathSync(f
     console.log(`version ${present[0][1]} everywhere (${present.map(([k]) => k).join(', ')})`);
   } else if (arg && SEMVER.test(arg)) {
     await bumpVersion(arg);
-    console.log(`version set to ${arg}; rebuilt ${DIST.slice(ROOT.length + 1)}`);
+    console.log(`version set to ${arg}; rebuilt ${DIST_REL}`);
   } else {
     console.error('usage: node tools/bump-version.mjs <version> | --check');
     process.exit(2);
