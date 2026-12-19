@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Validates the Claude Code plugin layout and manifests. Runtime imports: node:* only.
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { listFiles, readText } from '../src/files.mjs';
+import { parseFrontmatter } from '../src/frontmatter.mjs';
 
-const BINARY_EXTENSIONS = new Set(['.png', '.jpg', '.gif', '.ico', '.zip']);
-const SKIP_DIRS = new Set(['.git', 'node_modules', '.private', '.project-brain', '.superpowers']);
+const BINARY_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.ico', '.webp', '.pdf', '.zip']);
 const DESCRIPTION_MAX = 400;
 const README_MIN_WORDS = 40;
 
@@ -15,33 +16,6 @@ function readJson(root, rel, errors) {
   } catch (e) {
     errors.push(`${rel}: cannot parse (${e.code === 'ENOENT' ? 'missing' : e.message})`);
     return null;
-  }
-}
-
-/** Minimal frontmatter reader: top-level `key: value` lines between the first two `---` lines. */
-function parseFrontmatter(text) {
-  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
-  if (lines[0] !== '---') return null;
-  const end = lines.indexOf('---', 1);
-  if (end === -1) return null;
-  const data = {};
-  for (const line of lines.slice(1, end)) {
-    const m = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line);
-    if (m) data[m[1]] = m[2].trim().replace(/^(["'])(.*)\1$/, '$2');
-  }
-  return data;
-}
-
-function* walk(root, dir = root) {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const abs = join(dir, entry.name);
-    const rel = relative(root, abs).split(sep).join('/');
-    if (entry.isDirectory()) {
-      if (SKIP_DIRS.has(entry.name) || rel === 'tests/fixtures') continue;
-      yield* walk(root, abs);
-    } else {
-      yield rel;
-    }
   }
 }
 
@@ -66,21 +40,29 @@ export function validatePlugin(root) {
 
   const skillsDir = join(root, 'skills');
   if (existsSync(skillsDir)) {
-    for (const name of readdirSync(skillsDir).sort()) {
-      const rel = `skills/${name}/SKILL.md`;
-      const file = join(root, rel);
-      if (!existsSync(file)) continue;
-      const fm = parseFrontmatter(readFileSync(file, 'utf8'));
+    for (const entry of readdirSync(skillsDir, { withFileTypes: true }).sort((x, y) => x.name.localeCompare(y.name))) {
+      if (!entry.isDirectory()) continue;
+      const rel = `skills/${entry.name}/SKILL.md`;
+      const text = readText(root, rel);
+      if (text === null) {
+        errors.push(`skills/${entry.name}: SKILL.md missing`);
+        continue;
+      }
+      const { data: fm, error } = parseFrontmatter(text);
+      if (error) {
+        errors.push(`${rel}: invalid frontmatter (${error})`);
+        continue;
+      }
       if (!fm) {
         errors.push(`${rel}: missing frontmatter`);
         continue;
       }
       if (!fm.name) errors.push(`${rel}: name is required`);
       if (!fm.description) errors.push(`${rel}: description is required`);
-      else if ([...fm.description].length > DESCRIPTION_MAX) {
+      else if ([...String(fm.description)].length > DESCRIPTION_MAX) {
         errors.push(`${rel}: description must be at most ${DESCRIPTION_MAX} characters`);
       }
-      if (fm['disable-model-invocation'] !== 'true') {
+      if (fm['disable-model-invocation'] !== true) {
         errors.push(`${rel}: disable-model-invocation must be true`);
       }
     }
@@ -90,9 +72,15 @@ export function validatePlugin(root) {
     errors.push('agents/ is not allowed (idle context cost)');
   }
 
-  for (const rel of walk(root)) {
-    const dot = rel.lastIndexOf('.');
-    if (dot !== -1 && BINARY_EXTENSIONS.has(rel.slice(dot).toLowerCase())) {
+  // What ships is what git tracks; outside a git repo every walked file counts.
+  const inventory = listFiles(root);
+  const shipped = [...(inventory.git ? inventory.tracked : inventory.all)].sort();
+  for (const rel of shipped) {
+    const name = rel.slice(rel.lastIndexOf('/') + 1);
+    if (name === '.DS_Store') errors.push(`.DS_Store file not allowed: ${rel}`);
+    if (rel.startsWith('tests/fixtures/')) continue; // synthetic test data, never packaged
+    const dot = name.lastIndexOf('.');
+    if (dot !== -1 && BINARY_EXTENSIONS.has(name.slice(dot).toLowerCase())) {
       errors.push(`binary file not allowed: ${rel}`);
     }
   }
