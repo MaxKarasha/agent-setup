@@ -1,6 +1,6 @@
 # Competitive analysis: Claude Code context / harness tooling (as of 2026-12-19)
 
-Method: GitHub REST search (`gh api search/repositories`) + README reads via `gh api repos/<r>/readme` (raw READMEs saved under `/private/tmp/claude-501/s/058201573725/scratchpad/competitors/readmes/`), npm registry lookups, and official docs (code.claude.com, docs.factory.com). **Caveat:** every capability below comes from READMEs and docs. Nothing was installed or run, and README claims were not verified against the code.
+Method: GitHub REST search (`gh api search/repositories`) + README reads via `gh api repos/<r>/readme` (raw READMEs saved to a local scratch folder, not committed), npm registry lookups, and official docs (code.claude.com, docs.factory.com). **Caveat:** every capability below comes from READMEs and docs. Nothing was installed or run, and README claims were not verified against the code.
 
 ---
 
