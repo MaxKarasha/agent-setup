@@ -65,10 +65,14 @@ test('costOf: zero tokens cost nothing; more tokens never cost less', () => {
   assert.ok(costOf(2000, CFG, OPUS).perTeamMonth < costOf(4000, CFG, OPUS).perTeamMonth);
 });
 
-test('costOf: a session shorter than its cache expiries never gets negative reads', () => {
-  const c = costOf(1000, { ...CFG, turnsPerSession: 2, cacheExpiriesPerSession: 5 }, OPUS);
-  assert.ok(c.perSession >= 0);
-  near(c.perSession, (1000 * 6 * 5) / 1e6); // writes only, no negative read term
+test('costOf: cache writes never exceed the turns of a session, and reads are never negative', () => {
+  const short = costOf(1000, { ...CFG, turnsPerSession: 2, cacheExpiriesPerSession: 5 }, OPUS);
+  near(short.perSession, (1000 * 2 * 5) / 1e6); // 2 turns: 2 writes, no reads
+  assert.match(short.assumptions.join('\n'), /\b2 cache writes\b.*\b0 cache reads\b/);
+  near(costOf(1000, { ...CFG, turnsPerSession: 1 }, OPUS).perSession, (1000 * 1 * 5) / 1e6); // one write, nothing to read
+  assert.equal(costOf(1000, { ...CFG, turnsPerSession: 0 }, OPUS).perSession, 0);
+  const brief = costOf(10000, CFG, OPUS).assumptions.join('\n');
+  assert.match(brief, /\b3 cache writes\b.*\b37 cache reads\b/);
 });
 
 test('costOf: the default config prices a 3,000-token start well under a dollar a session', () => {
@@ -233,6 +237,48 @@ test('maturity L4: the vendored check file counts; a CI file that only names the
   assert.equal(l4({ ...L4_FILES, '.gitlab-ci.yml': 'check:\n  script: npx agent-setup@0.1 check --format github\n', '.github/workflows/ci.yml': 'x: 1\n' }).checks[0].pass, true);
 });
 
+const NO_REGISTRY = (extra) => {
+  const files = { ...L4_FILES, ...extra };
+  delete files['docs/rules/INDEX.md'];
+  return files;
+};
+
+test('maturity L4 review step: an instruction file naming a review command counts without a rules index', () => {
+  for (const [file, text] of [
+    ['CLAUDE.md', '# Project\n\nBefore a merge run /code-review on the diff.\n'],
+    ['CLAUDE.md', '# Project\n\nRun /agent-setup:review before merging.\n'],
+    ['.claude/rules/process.md', '# Process\n\nRun `npx agent-setup review` on every branch.\n'],
+    ['.claude/skills/ship/SKILL.md', '---\nname: ship\ndescription: Ship a branch\n---\n\nReview the diff against the rules index first.\n'],
+    ['api/CLAUDE.md', '# API\n\nPR review: compare the change with docs/rules/INDEX.md.\n'],
+  ]) {
+    assert.equal(l4(NO_REGISTRY({ [file]: text })).checks[1].pass, true, `${file}: ${text}`);
+  }
+});
+
+test('maturity L4 review step: a CI file running claude -p with a review counts', () => {
+  const ci = (text) => l4(NO_REGISTRY({ '.github/workflows/review.yml': text })).checks[1].pass;
+  assert.equal(ci('steps:\n  - run: claude -p "review this pull request against docs/rules"\n'), true);
+  assert.equal(ci('steps:\n  - run: claude --print "$PROMPT" # code review\n'), true);
+  assert.equal(ci('steps:\n  - run: claude -p "summarize the changelog"\n'), false);
+  assert.equal(ci('steps:\n  - run: echo review\n'), false);
+});
+
+test('maturity L4 review step: a mention that is not a review step does not count', () => {
+  const at = (file, text) => l4(NO_REGISTRY({ [file]: text })).checks[1].pass;
+  assert.equal(at('CLAUDE.md', '# Project\n\nSee docs/code-review for history.\n'), false);
+  assert.equal(at('CLAUDE.md', '# Project\n\nWe review things sometimes.\n'), false);
+  assert.equal(at('docs/notes.md', '# Notes\n\nRun /code-review.\n'), false); // not an instruction file
+  assert.equal(l4(NO_REGISTRY({})).checks[1].pass, false);
+});
+
+test('maturity L4 review step: a registry row still counts, with a note after the keyword; unread files give null without a root', () => {
+  const noted = { ...L4_FILES, 'docs/rules/INDEX.md': REGISTRY.replace('`review`', '`review` (PR template)') };
+  assert.equal(l4(noted).checks[1].pass, true);
+  const files = NO_REGISTRY({});
+  assert.equal(maturity(run(makeRepo(files))).levels[3].checks[1].pass, null);
+  assert.equal(maturity(run(makeRepo(L4_FILES))).levels[3].checks[1].pass, true); // the row proves it without reading files
+});
+
 test('maturity L4: the hook must be in shared settings, and a rule enforced only by prose does not count', () => {
   const localOnly = { ...L4_FILES };
   delete localOnly['.claude/settings.json'];
@@ -264,7 +310,8 @@ test('maturity: without the repository path, the checks that read files are skip
   delete noCi['.github/workflows/ci.yml'];
   const noCiRoot = makeRepo(noCi);
   const noCiScan = run(noCiRoot);
-  assert.ok(maturity(noCiScan).level >= maturity(noCiScan, { root: noCiRoot }).level);
+  assert.equal(maturity(noCiScan, { root: noCiRoot }).level, 3); // with the files read, the missing CI check keeps L4 out
+  assert.equal(maturity(noCiScan).level, 4); // unread files are skipped: the repository is judged on what the scan shows
 });
 
 test('maturity L5: needs a load log and a measure or retro trace', () => {
@@ -296,7 +343,8 @@ test('maturity: a level with nothing to evaluate is not applicable and does not 
   const root = makeRepo({ 'CLAUDE.md': '# Project\n\nRun the tests.\n', '.claude/settings.json': HOOK_SETTINGS, '.github/workflows/ci.yml': CI, 'docs/rules/INDEX.md': REGISTRY });
   const l3 = maturity(run(root), { root }).levels[2];
   assert.equal(l3.total, 1); // only the registry check applies
-  const bare = maturity(run(makeRepo({ 'CLAUDE.md': '# Project\n\nRun the tests.\n', '.claude/settings.json': HOOK_SETTINGS })), {});
+  const bareRoot = makeRepo({ 'CLAUDE.md': '# Project\n\nRun the tests.\n', '.claude/settings.json': HOOK_SETTINGS });
+  const bare = maturity(run(bareRoot), { root: bareRoot });
   assert.equal(bare.levels[2].total, 0);
   assert.equal(bare.levels[2].reached, null);
   assert.equal(bare.level, 2);

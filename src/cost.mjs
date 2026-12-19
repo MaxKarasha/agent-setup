@@ -31,7 +31,8 @@ const fmt = (n) => n.toLocaleString('en-US');
 /**
  * Money for `tokens` of always-on instructions, with prompt caching. A session writes the prefix to the cache once at
  * its start and again after each cache expiry, and reads it from the cache on every other turn:
- *   perSession = tokens × (1 + expiries) × cacheWrite5m + tokens × (turns − 1 − expiries) × cacheRead   (÷ 1e6)
+ *   writes = min(1 + expiries, turns), reads = max(0, turns − writes)
+ *   perSession = tokens × writes × cacheWrite5m + tokens × reads × cacheRead   (÷ 1e6)
  * `cfg` is `config.cost`; `prices` comes from `pricesFor`. Returns USD: `perSession`, `perDevMonth`, `perTeamMonth`,
  * the `assumptions` to print next to them, and `label: 'estimated'`. Without usable prices (a model nobody priced) the
  * amounts are null and an assumption says "no price for <model>"; it never throws and never invents a price.
@@ -47,8 +48,8 @@ export function costOf(tokens, cfg, prices) {
     };
   }
   const { turnsPerSession: turns, cacheExpiriesPerSession: expiries, sessionsPerDevDay: perDay, workDaysPerMonth: days, developers } = cfg;
-  const writes = 1 + expiries;
-  const reads = Math.max(0, turns - 1 - expiries);
+  const writes = Math.min(1 + expiries, Math.max(turns, 0)); // a session cannot write more often than it has turns
+  const reads = Math.max(0, turns - writes);
   const perSession = (tokens * writes * prices.cacheWrite5m + tokens * reads * prices.cacheRead) / 1e6;
   const perDevMonth = perSession * perDay * days;
   const perTeamMonth = perDevMonth * developers;
@@ -60,7 +61,7 @@ export function costOf(tokens, cfg, prices) {
     assumptions: [
       `${fmt(tokens)} tokens of instructions loaded at the start of every session (estimated from characters, not counted by the API).`,
       `${turns} turns per session, ${perDay} sessions per developer per day, ${days} working days per month, ${developers} developers.`,
-      `Prompt caching: ${writes} cache writes per session (1 at the start, ${expiries} cache expiries) and ${reads} cache reads; all other input is not priced here.`,
+      `Prompt caching: ${writes} cache writes per session (one at the start, then one after each of up to ${expiries} cache expiries) and ${reads} cache reads; all other input is not priced here.`,
       `Prices${model}: cache write ${prices.cacheWrite5m}, cache read ${prices.cacheRead} USD per MTok (5-minute cache, list prices).`,
       ...(own(cfg.prices, cfg.model) ? [`Prices for ${cfg.model} were overridden in .agent-setup.json (cost.prices).`] : []),
       'The pricing documentation says newer tokenizers produce about 30% more tokens than older estimates; no correction is applied.',

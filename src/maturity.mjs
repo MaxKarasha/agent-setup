@@ -12,7 +12,10 @@
 // - Checks that read the repository (CI files, `.agent-setup/`) need `opts.root`; without it they are skipped, never failed.
 // - L4 "check is wired in": `tools/agent-setup-check.mjs` exists, or a CI file runs `agent-setup check` / names
 //   `agent-setup-check`. A CI file that only mentions `.agent-setup.json` does not count.
-// - L4 "review step": a rules index row names `review` as its check; prose such as "code review" does not count.
+// - L4 "review step" needs no rules index (outcomes over layout). It holds when any of these does: a registry row names
+//   `review` as its check (prose such as "code review" does not count); a tracked instruction file (CLAUDE.md, .claude/rules,
+//   project skills) names `/code-review`, `/agent-setup:review`, `agent-setup review`, or a line that says to review against the
+//   rules index; a CI file runs `claude -p` and mentions review. Otherwise false, and null without `root` (unless a row proves it).
 // - L4 "edit-time hook": a PreToolUse or PostToolUse hook in the shared settings of any start directory.
 // - L5 "retro trace": no retro layout is fixed yet (v0.2). `.agent-setup/measure.json` or any `.agent-setup/retro*`
 //   entry counts. An empty `loads.jsonl` is no evidence.
@@ -20,26 +23,52 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { listFiles, readText } from './files.mjs';
-import { isCiFile } from './registry.mjs';
+import { isExcluded } from './paths.mjs';
+import { checkNames, isCiFile } from './registry.mjs';
 
 const REACH_PERCENT = 80;
 const CHECK_REFERENCE = /agent-setup-check\b|\bagent-setup(?:@\S+)?\s+(?:--?\S+\s+)*check\b/;
+const INSTRUCTION_FILE = /(?:^|\/)(?:CLAUDE\.md|\.claude\/rules\/.+\.md|\.claude\/skills\/[^/]+\/SKILL\.md)$/;
+// A review step an instruction names: a review command, or a line that says to review against the rules index.
+const REVIEW_COMMAND = /(?<![\w./-])\/(?:code-review|agent-setup:review)\b|\bagent-setup\s+review\b/;
+const REVIEW_LINE = /review/i;
+const RULES_INDEX = /rules?[ -]index|\bINDEX\.md\b/i;
+const CLAUDE_HEADLESS = /\bclaude\s+(?:-p|--print)\b/;
 const EDIT_TIME_EVENTS = new Set(['PreToolUse', 'PostToolUse']);
 
 const hasStartupFile = (d) => d.startup.some((f) => f.status === 'ok' && !f.personal) || d.pathRules.length > 0 || d.lazy.some((a) => a.files.some((f) => f.status === 'ok' && !f.personal));
 
-/** True when a registry row names `review` among its checks (`review`, "`review`, `lint`"); prose such as "code review" is not the keyword. */
-function enforcedByReview(cell) {
-  return String(cell ?? '')
-    .split(/\s*(?:,|;|\+|\/)\s*|\s+and\s+/i)
-    .some((t) => t.trim().replace(/^`+|`+$/g, '').toLowerCase() === 'review');
-}
+/** True when a registry row names `review` among its checks (`review`, "`review` (PR template)"); prose such as "code review" is not the keyword. */
+const enforcedByReview = (cell) => checkNames(String(cell ?? '')).some((t) => t.toLowerCase() === 'review');
 
 /** Is the `agent-setup` check wired in? The vendored file exists, or a CI file runs it. */
 function checkInCi(root) {
   const files = listFiles(root).all;
   if (files.has('tools/agent-setup-check.mjs')) return true;
   return [...files].some((p) => isCiFile(p) && CHECK_REFERENCE.test(readText(root, p) ?? ''));
+}
+
+/** Does the repository name a review step: an instruction file with a review command or a line reviewing against the rules index, or a CI file that runs `claude -p` with a review? */
+function reviewStepInFiles(root) {
+  const files = listFiles(root);
+  const tracked = files.git ? files.tracked : files.all;
+  for (const p of [...tracked].sort()) {
+    if (isExcluded(p)) continue;
+    if (INSTRUCTION_FILE.test(p)) {
+      const text = readText(root, p) ?? '';
+      if (REVIEW_COMMAND.test(text) || text.split('\n').some((l) => REVIEW_LINE.test(l) && RULES_INDEX.test(l))) return true;
+    } else if (isCiFile(p)) {
+      const text = readText(root, p) ?? '';
+      if (CLAUDE_HEADLESS.test(text) && /review/i.test(text)) return true;
+    }
+  }
+  return false;
+}
+
+/** L4 review step: a registry row enforced by `review` (no root needed), else the files above; unknown (null) without a root. */
+function reviewStep(rows, root) {
+  if (rows.some((r) => enforcedByReview(r.enforcedBy))) return true;
+  return root === null ? null : reviewStepInFiles(root);
 }
 
 const nonEmptyFile = (path) => {
@@ -89,7 +118,7 @@ export function maturity(scan, { root = null, judged } = {}) {
   ];
   const L4 = [
     ['The agent-setup check is vendored or runs in CI', root === null ? null : checkInCi(root)],
-    ['Rules index has a rule enforced by review', rows.some((r) => enforcedByReview(r.enforcedBy))],
+    ['A review step checks changes against the rules', reviewStep(rows, root)],
     ['An edit-time hook (PreToolUse or PostToolUse) is in shared settings', (scan.hooks ?? []).some((h) => h.source === 'shared' && EDIT_TIME_EVENTS.has(h.event))],
   ];
   const L5 = [

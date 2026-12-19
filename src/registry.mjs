@@ -83,7 +83,7 @@ export function parseRulesIndex(text) {
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Check names written in an "Enforced by" cell: backticked tokens, else single words split on , ; + and "and" (minus prose words such as `manual`). */
-function checkNames(cell) {
+export function checkNames(cell) {
   const quoted = [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
   const bare = quoted.length === 0;
   const raw = bare ? cell.split(/\s*(?:,|;|\+)\s*|\s+and\s+/i).filter((t) => !/\s/.test(t.trim())) : quoted;
