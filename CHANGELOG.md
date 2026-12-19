@@ -32,7 +32,8 @@ First release.
   rules.
 - `ci/github-actions-verify.yml` and `ci/gitlab-ci-verify.yml`: run `verify` weekly with an API key, so the job fails
   when Claude Code starts loading differently. `verify` never asks for confirmation when `CI` is set.
-- `sessions`: Bash commands and edits from local Claude Code transcripts, secrets masked.
+- `sessions`: Bash commands and edits from local Claude Code transcripts; known token formats and key=value secrets
+  are masked, other secrets may not be.
 - `backup` and `revert`, with SHA-256 manifests; revert refuses to overwrite hand edits unless forced.
 - Claude Code plugin with three skills, all `disable-model-invocation: true`: `/agent-setup:run`,
   `/agent-setup:audit`, `/agent-setup:measure`. The CLI lives in `cli/`, since claude.ai refuses plugins with files in

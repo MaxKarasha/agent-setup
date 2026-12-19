@@ -8,7 +8,23 @@ import { isExcluded, joinPath, showDir } from '../paths.mjs';
 import { unboundedOutputHooks } from '../settings.mjs';
 import { finding, fmt, lineOf, permissionCount, plural, quote } from './common.mjs';
 
-const SECRET_NAMES = { figma: 'Figma token', github: 'GitHub token', 'github-pat': 'GitHub token', sk: 'API key (sk-…)', slack: 'Slack token', aws: 'AWS access key', 'private-key': 'private key' };
+const SECRET_NAMES = {
+  figma: 'Figma token',
+  github: 'GitHub token',
+  'github-pat': 'GitHub token',
+  gitlab: 'GitLab token',
+  npm: 'access token (npm_…)',
+  google: 'Google API key',
+  stripe: 'Stripe key',
+  sk: 'API key (sk-…)',
+  slack: 'Slack token',
+  'slack-app': 'Slack app token',
+  aws: 'AWS access key',
+  jwt: 'JSON Web Token',
+  bearer: 'Bearer token',
+  'private-key': 'private key',
+  assignment: 'secret in a key=value pair',
+};
 const LOCAL_ALLOW_SPRAWL = 20;
 const EDIT_HOOK_EVENTS = new Set(['PreToolUse', 'PostToolUse']);
 // Configuration files of linters and formatters an edit-time hook could run.

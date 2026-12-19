@@ -76,47 +76,84 @@ export function readSettings(root, dir) {
 
 // --- secrets -----------------------------------------------------------------------
 
-// `sk-` needs a non-alphanumeric character before it, so words such as "task-force-..." do not match.
+// Known token formats. `sk-` needs a non-alphanumeric character before it, so words such as "task-force-..." do not match.
+// What is shown of a match: its first four characters and `…`; a Bearer token keeps the word "Bearer".
 const SECRET_PATTERNS = [
   ['figma', /figd_[A-Za-z0-9_-]{20,}/g],
   ['github', /gh[pousr]_[A-Za-z0-9]{30,}/g],
   ['github-pat', /github_pat_[A-Za-z0-9_]{40,}/g],
+  ['gitlab', /(?<![A-Za-z0-9])glpat-[A-Za-z0-9_-]{20,}/g],
+  ['npm', /(?<![A-Za-z0-9])npm_[A-Za-z0-9]{36}(?![A-Za-z0-9])/g],
+  ['google', /(?<![A-Za-z0-9])AIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g],
+  ['stripe', /(?<![A-Za-z0-9])(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}/g],
   ['sk', /(?<![A-Za-z0-9])sk-[A-Za-z0-9-_]{20,}/g],
   ['slack', /xox[abpr]-[A-Za-z0-9-]{10,}/g],
+  ['slack-app', /(?<![A-Za-z0-9])xapp-[A-Za-z0-9-]{10,}/g],
   ['aws', /AKIA[0-9A-Z]{16}/g],
+  ['jwt', /(?<![A-Za-z0-9_-])eyJ[\w-]+\.[\w-]+\.[\w-]+/g],
+  ['bearer', /\b[Bb]earer\s+[A-Za-z0-9._~+/=-]{20,}/g],
   ['private-key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/g],
 ];
 
-/** `str` with every secret replaced by its first four characters and `…`. Everything the module returns about rules and commands goes through this. */
+const maskToken = (kind, text) => (kind === 'bearer' ? `${text.slice(0, text.search(/\s/))} …` : `${text.slice(0, 4)}…`);
+
+// `password=…`, `API_KEY: "…"`, `"apiKey": "…"`: a secret-like key, `=` or `:`, and a value of 8 or more characters.
+const ASSIGNMENT = /(?<![A-Za-z0-9])(?<key>[A-Za-z0-9_-]*?(?:password|passwd|pwd|api[_-]?key|secret|token)(?:[_-]?key)?["']?\s*[=:]\s*["']?)(?<value>[^\s"'`,;()]{8,})/gi;
+
+/**
+ * True when an assigned value reads as a secret: letters and digits, and not a reference (`$VAR`, `${VAR}`, `<placeholder>`,
+ * `%VAR%`), a URL or a file path. Prose such as "token: estimated" or "secret: docs/keys-v2.md" stays as it is.
+ */
+function secretValue(v) {
+  return /[0-9]/.test(v) && /[A-Za-z]/.test(v) && !/^[$<{%[]/.test(v) && !v.includes('://') && !/^(?:\.{0,2}\/|~\/)/.test(v) && !/\.[A-Za-z]{1,5}$/.test(v);
+}
+
+/**
+ * `str` with every known token replaced by its first four characters and `…`, and the value of every key=value secret
+ * by `…` (the key stays). Everything the module returns about rules and commands goes through this. Other secrets,
+ * such as a bare password with no key before it, are not recognised.
+ */
 export function redactSecrets(str) {
   let out = String(str);
-  for (const [, re] of SECRET_PATTERNS) out = out.replace(re, (m) => `${m.slice(0, 4)}…`);
-  return out;
+  for (const [kind, re] of SECRET_PATTERNS) out = out.replace(re, (m) => maskToken(kind, m));
+  return out.replace(ASSIGNMENT, (m, key, value) => (secretValue(value) ? `${key}…` : m));
 }
 
 // A known token prefix followed by 8 or more token characters: shorter than a full secret (a cut piece of one) still counts.
-const TOKEN_FRAGMENT = /(?<![A-Za-z0-9])(?:gh[pousr]_|github_pat_|figd_|sk-|xox[abpr]-|AKIA)[A-Za-z0-9_-]{8,}/g;
+const TOKEN_FRAGMENT = /(?<![A-Za-z0-9])(?:gh[pousr]_|github_pat_|glpat-|npm_|AIza|[sr]k_(?:live|test)_|figd_|sk-|xox[abpr]-|xapp-|eyJ|AKIA)[A-Za-z0-9_-]{8,}/g;
 
 /**
- * `redactSecrets`, plus any fragment that starts like a token (`ghp_`, `github_pat_`, `figd_`, `sk-`, `xoxb-`, `AKIA`)
- * and continues for 8 or more token characters. A safety net for text that was cut before it was redacted.
+ * `redactSecrets`, plus any fragment that starts like a token (`ghp_`, `github_pat_`, `glpat-`, `npm_`, `AIza`, `sk_live_`,
+ * `figd_`, `sk-`, `xoxb-`, `xapp-`, `eyJ`, `AKIA`) and continues for 8 or more token characters. A safety net for text
+ * that was cut before it was redacted.
  */
 export function redactSecretsStrict(str) {
   return redactSecrets(str).replace(TOKEN_FRAGMENT, (m) => `${m.slice(0, 4)}…`);
 }
 
+const digestOf = (secret) => createHash('sha256').update(secret).digest('hex').slice(0, 12);
+
 /**
- * Secrets in a string, or in every string inside an array or object. `where` labels the value
- * (`permissions.allow[3]` below an object). `masked` is the first four characters and `…`: the secret never appears in the result.
- * `digest` (first 12 hex digits of its SHA-256) tells two secrets apart without revealing either.
+ * Secrets in a string, or in every string inside an array or object: the known token formats and key=value secrets
+ * (kind `assignment`; a known token in an assignment counts once, as its own kind). `where` labels the value
+ * (`permissions.allow[3]` below an object). `masked` is what `redactSecrets` shows: the secret never appears in the result.
+ * `digest` (first 12 hex digits of the secret's SHA-256) tells two secrets apart without revealing either.
  */
 export function findSecrets(value, where = '') {
   if (typeof value === 'string') {
     const found = [];
+    const spans = [];
     for (const [kind, re] of SECRET_PATTERNS) {
       for (const m of value.matchAll(re)) {
-        found.push({ where, kind, masked: `${m[0].slice(0, 4)}…`, digest: createHash('sha256').update(m[0]).digest('hex').slice(0, 12) });
+        spans.push([m.index, m.index + m[0].length]);
+        found.push({ where, kind, masked: maskToken(kind, m[0]), digest: digestOf(m[0]) });
       }
+    }
+    for (const m of value.matchAll(ASSIGNMENT)) {
+      const { key, value: secret } = m.groups;
+      const at = m.index + key.length;
+      if (!secretValue(secret) || spans.some(([a, b]) => at < b && a < at + secret.length)) continue;
+      found.push({ where, kind: 'assignment', masked: `${key.replace(/["'\s]/g, '')}…`, digest: digestOf(secret) });
     }
     return found;
   }

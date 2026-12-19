@@ -32,5 +32,5 @@ installed plugin.
    - For each proposal state the evidence, the cost of the change, the alternatives including "do nothing", and the
      confidence. Change nothing until the user picks an item, and back up a file before editing it.
 5. For a ratio between the estimate and the real token count, run `calibrate`. It sends the text of the instruction
-   files (secrets redacted) to the Anthropic API, so say so first, and it needs `ANTHROPIC_API_KEY` in the
-   environment. Never print or store the API key.
+   files to the Anthropic API (known token formats and key=value secrets are masked; other secrets may not be), so
+   say so first, and it needs `ANTHROPIC_API_KEY` in the environment. Never print or store the API key.

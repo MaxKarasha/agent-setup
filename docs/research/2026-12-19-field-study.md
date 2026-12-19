@@ -276,7 +276,7 @@ Verdict: 5 of 5 findings correct as statements about the files, given the loadin
 - The `CLAUDE.md` → `@AGENTS.md` bridge is the dominant pattern: 23 of 60 repositories. It drives PB028 (all 8 repositories) and drove 17 of the 19 first-run PB001 hits. The documentation recommends the bridge, so PB001 was wrong to flag it, and PB028 is right that it does not survive a start below the root.
 - The documentation (read 2026-12-19) also says that by default `AGENTS.md` is read natively only when no `CLAUDE.md` exists in the working directory or above, and describes a personal setting, `instructionFiles: claude-md-and-agents-md`, that loads every `AGENTS.md` above the working directory. A developer with that setting does not lose the root instructions. It was not measured here and a repository cannot set it, so PB028 does not model it.
 - Most repositories have no nested `CLAUDE.md` (43 of 60), so PB027 and PB028 cannot fire in them.
-- PB010, PB011 and PB015 were never seen. A secret in agent config in 0 of 60 is good news for the sample, not a defect of the tool.
+- PB010, PB011 and PB015 were never seen. A secret in agent config in 0 of 60 is good news for the sample, not a defect of the tool; it covers only what the check recognised at the time (a few known token formats), not every secret.
 - The first PB007 numbers (51.7% of repositories) would have been quoted as evidence if they had not been read. 95% of the first sample was prose.
 - 20% of repositories exceed their root budget class (12 of 60), and the median root start is small (1,220 tokens). The distribution has a long tail: p90 7,728, max 28,646.
 

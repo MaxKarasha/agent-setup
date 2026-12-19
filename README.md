@@ -45,7 +45,7 @@ We scanned 60 popular public repositories that ship Claude Code instructions
 session started in a nested directory gets the bridge and none of the root instructions (PB028, measured on Claude Code
 2.1.353, also with a live session on this exact shape). Shared root hooks or deny rules lost below the root (PB027)
 occurred in 2 of 60 repositories and truncation (PB003) in 1; broken rule frontmatter, history in context and a secret
-in agent config in none. The sample is the most popular repositories only, 60 is small, the scan is static and the
+in agent config in none (the secret check then knew a few token formats only; it does not see every secret). The sample is the most popular repositories only, 60 is small, the scan is static and the
 loading facts come from one Claude Code version; a personal setting (`instructionFiles: claude-md-and-agents-md`) can
 load every `AGENTS.md` above the working directory, and was not measured. The same study is why PB001 now accepts
 `@AGENTS.md` and PB007 skips prose that only names a file.
@@ -199,7 +199,8 @@ until the text it is about changes.
 
 The CLI sends nothing anywhere, with two exceptions you have to invoke. `agent-setup calibrate`, run with
 `ANTHROPIC_API_KEY` set, sends the 10 largest instruction files (`CLAUDE.md` and `AGENTS.md` at any depth, and
-`.claude/rules`), with secrets redacted, to the Anthropic API's token-counting endpoint. `agent-setup verify` runs
+`.claude/rules`) to the Anthropic API's token-counting endpoint; known token formats and key=value secrets are masked
+first, other secrets may not be. `agent-setup verify` runs
 headless Claude Code sessions that send the model its synthetic repository, its probe prompts, the scratch folder's
 path and your user-level instructions (`~/.claude/CLAUDE.md`, `~/.claude/rules`), which load in any session; nothing
 from your repository. Your user settings, with their hooks and plugins, are left out with `--setting-sources
@@ -219,7 +220,8 @@ The audit skill runs inside your Claude Code session, so the files it reads go t
 does. It asks first. Consent (b) lets it read your local session history (`~/.claude/projects`) for rules agents
 broke, and your personal layer for team rules that live only there, summarised by kind and never quoted; without it,
 the skill scans with an empty `--home`, so not even the sizes of personal files are read. `agent-setup sessions`
-extracts only Bash commands and file edits from that history, never prose or tool results, and masks secrets.
+extracts only Bash commands and file edits from that history, never prose or tool results; known token formats and
+key=value secrets are masked, other secrets may not be.
 
 ## What it does not do
 

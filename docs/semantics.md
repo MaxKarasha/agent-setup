@@ -265,9 +265,13 @@ file in 90.1% of choices, even after noticing the conflict." (https://arxiv.org/
 
 ## PB015 secret-in-agent-config
 
-**Checks:** a known credential pattern (GitHub `ghp_…`/`github_pat_…`, Slack `xox…`, AWS `AKIA…`, Figma `figd_…`, `sk-…`
-keys, a private key header) in `.claude/settings*.json`, `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md`, rule or skill
-files. The finding shows the first four characters and `…`; the secret itself never appears in any output. A line with
+**Checks:** a known credential pattern (GitHub `ghp_…`/`github_pat_…`, GitLab `glpat-…`, npm `npm_…`, Google `AIza…`,
+Stripe `sk_live_…`/`rk_live_…`/`sk_test_…`, Slack `xox…`/`xapp-…`, AWS `AKIA…`, Figma `figd_…`, `sk-…` keys, a JWT
+`eyJ….….…`, `Bearer <token>`, a private key header) or a key=value secret (a key such as `password`, `pwd`, `api_key`,
+`secret` or `token`, then `=` or `:`, then a value of 8 or more characters with letters and digits that is not a
+`$VAR`, `<placeholder>`, URL or file path) in `.claude/settings*.json`, `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md`,
+rule or skill files. The finding shows the first four characters and `…` (for a key=value secret: the key and `…`); the
+secret itself never appears in any output. Other secrets, such as a bare password with no key before it, are not seen. A line with
 a run of eight identical characters (`sk-xxxxxxxx…`) looks like a documentation placeholder and gets confidence low.
 
 **Basis (project heuristic):** a credential in a file that agents, tools and backups read is exposed whether or not

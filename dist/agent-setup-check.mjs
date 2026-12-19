@@ -1126,27 +1126,48 @@ var SECRET_PATTERNS = [
   ["figma", /figd_[A-Za-z0-9_-]{20,}/g],
   ["github", /gh[pousr]_[A-Za-z0-9]{30,}/g],
   ["github-pat", /github_pat_[A-Za-z0-9_]{40,}/g],
+  ["gitlab", /(?<![A-Za-z0-9])glpat-[A-Za-z0-9_-]{20,}/g],
+  ["npm", /(?<![A-Za-z0-9])npm_[A-Za-z0-9]{36}(?![A-Za-z0-9])/g],
+  ["google", /(?<![A-Za-z0-9])AIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g],
+  ["stripe", /(?<![A-Za-z0-9])(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}/g],
   ["sk", /(?<![A-Za-z0-9])sk-[A-Za-z0-9-_]{20,}/g],
   ["slack", /xox[abpr]-[A-Za-z0-9-]{10,}/g],
+  ["slack-app", /(?<![A-Za-z0-9])xapp-[A-Za-z0-9-]{10,}/g],
   ["aws", /AKIA[0-9A-Z]{16}/g],
+  ["jwt", /(?<![A-Za-z0-9_-])eyJ[\w-]+\.[\w-]+\.[\w-]+/g],
+  ["bearer", /\b[Bb]earer\s+[A-Za-z0-9._~+/=-]{20,}/g],
   ["private-key", /-----BEGIN [A-Z ]*PRIVATE KEY-----/g]
 ];
+var maskToken = (kind, text2) => kind === "bearer" ? `${text2.slice(0, text2.search(/\s/))} …` : `${text2.slice(0, 4)}…`;
+var ASSIGNMENT = /(?<![A-Za-z0-9])(?<key>[A-Za-z0-9_-]*?(?:password|passwd|pwd|api[_-]?key|secret|token)(?:[_-]?key)?["']?\s*[=:]\s*["']?)(?<value>[^\s"'`,;()]{8,})/gi;
+function secretValue(v) {
+  return /[0-9]/.test(v) && /[A-Za-z]/.test(v) && !/^[$<{%[]/.test(v) && !v.includes("://") && !/^(?:\.{0,2}\/|~\/)/.test(v) && !/\.[A-Za-z]{1,5}$/.test(v);
+}
 function redactSecrets(str) {
   let out = String(str);
-  for (const [, re] of SECRET_PATTERNS) out = out.replace(re, (m) => `${m.slice(0, 4)}…`);
-  return out;
+  for (const [kind, re] of SECRET_PATTERNS) out = out.replace(re, (m) => maskToken(kind, m));
+  return out.replace(ASSIGNMENT, (m, key, value) => secretValue(value) ? `${key}…` : m);
 }
-var TOKEN_FRAGMENT = /(?<![A-Za-z0-9])(?:gh[pousr]_|github_pat_|figd_|sk-|xox[abpr]-|AKIA)[A-Za-z0-9_-]{8,}/g;
+var TOKEN_FRAGMENT = /(?<![A-Za-z0-9])(?:gh[pousr]_|github_pat_|glpat-|npm_|AIza|[sr]k_(?:live|test)_|figd_|sk-|xox[abpr]-|xapp-|eyJ|AKIA)[A-Za-z0-9_-]{8,}/g;
 function redactSecretsStrict(str) {
   return redactSecrets(str).replace(TOKEN_FRAGMENT, (m) => `${m.slice(0, 4)}…`);
 }
+var digestOf = (secret) => createHash("sha256").update(secret).digest("hex").slice(0, 12);
 function findSecrets(value, where2 = "") {
   if (typeof value === "string") {
     const found = [];
+    const spans = [];
     for (const [kind, re] of SECRET_PATTERNS) {
       for (const m of value.matchAll(re)) {
-        found.push({ where: where2, kind, masked: `${m[0].slice(0, 4)}…`, digest: createHash("sha256").update(m[0]).digest("hex").slice(0, 12) });
+        spans.push([m.index, m.index + m[0].length]);
+        found.push({ where: where2, kind, masked: maskToken(kind, m[0]), digest: digestOf(m[0]) });
       }
+    }
+    for (const m of value.matchAll(ASSIGNMENT)) {
+      const { key, value: secret } = m.groups;
+      const at2 = m.index + key.length;
+      if (!secretValue(secret) || spans.some(([a, b]) => at2 < b && a < at2 + secret.length)) continue;
+      found.push({ where: where2, kind: "assignment", masked: `${key.replace(/["'\s]/g, "")}…`, digest: digestOf(secret) });
     }
     return found;
   }
@@ -2747,7 +2768,7 @@ var CATALOG = Object.freeze([
     "critical",
     "A credential sits in an agent configuration or instruction file.",
     "Rotate the credential, remove it from the file and read it from the environment.",
-    "A known token pattern (GitHub, Slack, AWS, Figma, `sk-`, private key) in settings, `.mcp.json` or an instruction file.",
+    "A known token pattern (GitHub, GitLab, npm, Google, Stripe, Slack, AWS, Figma, `sk-`, JWT, Bearer, private key) or a key=value secret (`password=…`, `API_KEY: …`) in settings, `.mcp.json` or an instruction file.",
     "Never, a revoked token included: the scanner cannot tell it from a live one."
   ),
   det(
@@ -3655,7 +3676,23 @@ function knowledgeFindings(core) {
 
 // src/findings/settings.mjs
 import { basename as basename6 } from "node:path";
-var SECRET_NAMES = { figma: "Figma token", github: "GitHub token", "github-pat": "GitHub token", sk: "API key (sk-…)", slack: "Slack token", aws: "AWS access key", "private-key": "private key" };
+var SECRET_NAMES = {
+  figma: "Figma token",
+  github: "GitHub token",
+  "github-pat": "GitHub token",
+  gitlab: "GitLab token",
+  npm: "access token (npm_…)",
+  google: "Google API key",
+  stripe: "Stripe key",
+  sk: "API key (sk-…)",
+  slack: "Slack token",
+  "slack-app": "Slack app token",
+  aws: "AWS access key",
+  jwt: "JSON Web Token",
+  bearer: "Bearer token",
+  "private-key": "private key",
+  assignment: "secret in a key=value pair"
+};
 var LOCAL_ALLOW_SPRAWL = 20;
 var EDIT_HOOK_EVENTS = /* @__PURE__ */ new Set(["PreToolUse", "PostToolUse"]);
 var LINT_CONFIG = /^(?:\.eslintrc(?:\.\w+)?|eslint\.config\.[cm]?[jt]s|\.prettierrc(?:\.\w+)?|prettier\.config\.[cm]?[jt]s|biome\.jsonc?|\.stylelintrc(?:\.\w+)?|stylelint\.config\.[cm]?js|ruff\.toml|\.ruff\.toml|\.golangci\.ya?ml|\.rubocop\.yml|\.clang-format|rustfmt\.toml|\.rustfmt\.toml|\.swiftlint\.yml|\.php-cs-fixer(?:\.dist)?\.php|\.editorconfig-checker\.json)$/;

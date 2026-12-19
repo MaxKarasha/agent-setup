@@ -15,6 +15,7 @@ import {
   personalLayer,
   readSettings,
   redactSecrets,
+  redactSecretsStrict,
   runSessionStartHooks,
   settingsGotchas,
   unboundedOutputHooks,
@@ -413,4 +414,81 @@ test('personalLayer: strict slug (/, . and spaces become -) of a root that does 
   const home = tempDir('agent-setup-home-');
   put(home, { '.claude/projects/-work-My-Proj-v2/memory/MEMORY.md': '- found\n' });
   assert.deepEqual(personalLayer(root, { home }).map((f) => f.lines), [1]);
+});
+
+// --- more token formats and key=value secrets -------------------------------
+
+/** Fake tokens, built at run time so no file of this repository holds a real-looking one. */
+const MORE = {
+  gitlab: `glpat-${'Gl1'.repeat(7)}`,
+  npm: `npm_${'N1'.repeat(18)}`,
+  google: `AIza${'G0o'.repeat(11)}gl`,
+  stripe: [`sk_live_${'S1'.repeat(12)}`, `rk_live_${'R1'.repeat(12)}`, `sk_test_${'T1'.repeat(12)}`],
+  'slack-app': `xapp-1-${'A1'.repeat(10)}`,
+  jwt: `eyJ${'h'.repeat(12)}.eyJ${'p'.repeat(12)}.${'s'.repeat(16)}`,
+  bearer: `Bearer ${'b1C'.repeat(10)}`,
+};
+
+test('findSecrets and redactSecrets: GitLab, npm, Google, Stripe, Slack app, JWT and Bearer tokens', () => {
+  for (const [kind, tokens] of Object.entries(MORE)) {
+    for (const token of [].concat(tokens)) {
+      const line = `curl -H "x: ${token}" https://example.test # note`;
+      const found = findSecrets(line, 'x');
+      assert.deepEqual(found.map((f) => f.kind), [kind], token);
+      const secretPart = kind === 'bearer' ? token.slice(7) : token;
+      assert.ok(!found[0].masked.includes(secretPart.slice(6)), `${kind}: ${found[0].masked}`);
+      const redacted = redactSecrets(line);
+      assert.ok(!redacted.includes(secretPart.slice(6)), `${kind}: ${redacted}`);
+      assert.match(redacted, /^curl -H "x: .+…" https:\/\/example\.test # note$/, kind);
+    }
+  }
+});
+
+test('redactSecretsStrict: a cut fragment of the new token formats is masked', () => {
+  for (const cut of [`glpat-${'x1'.repeat(5)}`, `npm_${'x1'.repeat(5)}`, `AIza${'x1'.repeat(5)}`, `sk_live_${'x1'.repeat(5)}`, `xapp-${'x1'.repeat(5)}`, `eyJ${'x1'.repeat(5)}`]) {
+    assert.equal(redactSecretsStrict(`a ${cut} b`).includes(cut), false, cut);
+  }
+});
+
+test('findSecrets and redactSecrets: key=value secrets keep the key and mask the value only', () => {
+  const cases = [
+    ['DB_PASSWORD=hunter2hunter2', 'DB_PASSWORD=…'],
+    ['export API_KEY="a1b2c3d4e5f6"', 'export API_KEY="…"'],
+    ['"apiKey": "Zx9vQ2mL7pR4"', '"apiKey": "…"'],
+    ['secret: s3cr3tValue!', 'secret: …'],
+    ['token=abc123def456 next', 'token=… next'],
+    ['pwd=Passw0rd99', 'pwd=…'],
+  ];
+  for (const [text, masked] of cases) {
+    assert.equal(redactSecrets(text), masked, text);
+    const found = findSecrets(text, 'x');
+    assert.equal(found.length, 1, text);
+    assert.equal(found[0].kind, 'assignment', text);
+    assert.ok(!found[0].masked.match(/[0-9]{2}/), `${text}: ${found[0].masked}`);
+  }
+  // a known token in an assignment is one finding, of its own kind
+  assert.deepEqual(findSecrets(`GITHUB_TOKEN=ghp_${'G1'.repeat(15)}`, 'x').map((f) => f.kind), ['github']);
+});
+
+test('no false positives on ordinary prose, placeholders, references and paths', () => {
+  const prose = [
+    'Keep the token budget under 3,500 tokens.',
+    'The password reset flow sends one email.',
+    'max_tokens: 4096 and max_tokens=8192',
+    'token: estimated',
+    'password: required',
+    'API_KEY=${API_KEY}',
+    'token: $GITHUB_TOKEN',
+    'password=<your-password-1>',
+    'api_key: process.env.API_KEY',
+    'secret: docs/secrets-v2.md',
+    'token: https://example.test/v1/auth',
+    'A bearer of bad news.',
+    'Authorization: Bearer ${TOKEN}',
+    'The secret santa list is in secret-santa-2026.md',
+  ];
+  for (const text of prose) {
+    assert.equal(redactSecretsStrict(text), text, text);
+    assert.deepEqual(findSecrets(text, 'x'), [], text);
+  }
 });
