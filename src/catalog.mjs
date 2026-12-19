@@ -4,8 +4,18 @@
 // `severity` is the default; a finding may carry a different one when its catalog entry says so.
 // Runtime imports: none.
 
-const det = (id, name, severity, summary, fix, signal, whenNot) => ({ id, name, severity, kind: 'det', summary, fix, signal, whenNot, docRef: `#${id.toLowerCase()}-${name}` });
-const llm = (id, name, severity, summary, fix, signal, whenNot) => ({ id, name, severity, kind: 'llm', summary, fix, signal, whenNot, docRef: '#model-judged-smells' });
+// `effort` is the cost to apply the usual fix: S under an hour, M a few hours to a day, L more than a day (estimated).
+const EFFORT = {
+  PB001: 'S', PB002: 'M', PB003: 'M', PB004: 'S', PB005: 'S', PB006: 'S', PB007: 'S', PB008: 'S', PB009: 'M', PB010: 'S',
+  PB011: 'M', PB012: 'M', PB013: 'S', PB014: 'S', PB015: 'S', PB016: 'S', PB017: 'S', PB018: 'M', PB019: 'S', PB020: 'S',
+  PB021: 'M', PB022: 'S', PB023: 'S', PB024: 'S', PB025: 'M', PB026: 'S',
+  PB101: 'M', PB102: 'M', PB103: 'S', PB104: 'S', PB105: 'S', PB106: 'M', PB107: 'S', PB108: 'S', PB109: 'S', PB110: 'M',
+  PB111: 'S', PB112: 'L',
+};
+export const EFFORTS = { S: 'under an hour', M: 'a few hours to a day', L: 'more than a day' };
+
+const det = (id, name, severity, summary, fix, signal, whenNot) => ({ id, name, severity, kind: 'det', effort: EFFORT[id], summary, fix, signal, whenNot, docRef: `#${id.toLowerCase()}-${name}` });
+const llm = (id, name, severity, summary, fix, signal, whenNot) => ({ id, name, severity, kind: 'llm', effort: EFFORT[id], summary, fix, signal, whenNot, docRef: '#model-judged-smells' });
 
 export const SEVERITIES = ['critical', 'high', 'medium', 'low'];
 

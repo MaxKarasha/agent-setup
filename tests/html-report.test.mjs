@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { DEFAULTS } from '../src/config.mjs';
 import { loadPricing } from '../src/cost.mjs';
+import { CATALOG } from '../src/catalog.mjs';
 import { cacheBase, historyDir, historyRecord, renderHtml, reportMetrics } from '../src/html-report.mjs';
 import { renderSummary } from '../src/summary.mjs';
 import { scan } from '../src/scan.mjs';
@@ -110,13 +111,27 @@ test('context share: at start and after first touch of the largest area, with th
   const m = reportMetrics(result, { cost: DEFAULTS.cost, prices: PRICING, root });
   assert.equal(m.share.startTokens, 2760);
   assert.equal(m.share.area, 'web');
-  assert.equal(m.share.touchTokens, 2760 + 45715);
+  // web/CLAUDE.md: 160,000 chars, 45,715 tokens. Each window counts only what its cut delivers:
+  // 1M cut at 150,000 chars loses 10,039 chars; the 200K cut at 40,000 chars loses 120,039.
+  assert.equal(m.share.areaTokens, Math.round((45715 * (160000 - 10039)) / 160000)); // 42,847
+  assert.equal(m.share.touchTokens, 2760 + 42847);
   assert.equal(m.share.window, 1000000);
   assert.equal(m.share.atStart, 0.3);
-  assert.equal(m.share.afterTouch, 4.8);
+  assert.equal(m.share.afterTouch, 4.6);
+  assert.equal(m.share.small.areaTokens, Math.round((45715 * (160000 - 120039)) / 160000)); // 11,418
+  assert.equal(m.share.small.afterTouch, 7.1); // (2,760 + 11,418) / 200,000, not the 24.2% of the whole file
   const page = html('bloated');
   assert.match(page, /1,000,000-token window/);
   assert.match(page, /first touch of <code>web\/<\/code>/);
+  assert.match(page, /On a 200,000-token window: 1\.4% at start, 7\.1% after that touch \(\+11,418 tokens delivered; the size cap cuts the rest\)/);
+});
+
+test('context share: an area nobody cuts counts in full on both windows', () => {
+  const { root, result } = scanned('drift');
+  const m = reportMetrics(result, { cost: DEFAULTS.cost, prices: PRICING, root });
+  assert.equal(m.share.area, 'api');
+  assert.equal(m.share.areaTokens, 7);
+  assert.equal(m.share.small.areaTokens, 7);
 });
 
 test('maturity: each level with passed/total, skipped checks as skipped; no root means "needs the repository path"', () => {
@@ -150,6 +165,65 @@ test('top five proposals: highest severity, then confidence, then tokens; each w
   assert.match(onlyMedium, /smaller window \(medium findings only\)/);
 });
 
+// --- excess context ------------------------------------------------------------------------------
+
+const prose = (n) => 'Keep handlers small and name things for what they do.\n'.repeat(n);
+const adr = (n, title, k) => `# ${n}. ${title}\n\nStatus: accepted\n\n## Context\n\n${'We weighed the options for this decision carefully.\n'.repeat(k)}\n## Decision\n\nUse it.\n`;
+const adrs = { 'docs/adr/0002-use-y.md': adr(2, 'Use Y', 2), 'docs/adr/0003-use-z.md': adr(3, 'Use Z', 2) };
+const metricsOf = (files) => {
+  const root = makeRepo(files);
+  const result = scan(root, { home: HOME });
+  const opts = { cost: DEFAULTS.cost, prices: PRICING, root };
+  return { result, m: reportMetrics(result, opts), page: renderHtml(result, opts) };
+};
+const moneyText = (page) => page.slice(page.indexOf('<h3>Excess context</h3>'), page.indexOf('<details>'));
+
+test('excess: over budget beyond an eager import counts the budget excess once, the import as "of which"', () => {
+  // the review probe: class S, a start of about 7,800 tokens with one eager import
+  const { result, m, page } = metricsOf({ '.agent-setup.json': '{"class":"S"}', 'CLAUDE.md': `# P\n\n@docs/data.yaml\n\n${prose(228)}`, 'docs/data.yaml': 'key: value-of-some-length-here\n'.repeat(480) });
+  const b = m.excess.budget;
+  const eager = result.findings.find((f) => f.id === 'PB001').tokens;
+  assert.equal(b.limit, 2000);
+  assert.ok(b.tokens > 7700 && b.tokens < 7900, `start ${b.tokens}`);
+  assert.equal(m.excess.overBudget, b.tokens - 2000);
+  assert.ok(m.excess.overBudget > eager);
+  assert.equal(m.excess.tokens, m.excess.overBudget); // max, not the sum
+  const text = moneyText(page);
+  assert.ok(text.includes(`${m.excess.overBudget.toLocaleString('en-US')} over the class S budget of 2,000, of which ${eager.toLocaleString('en-US')} are eager imports or decision history`), text);
+});
+
+test('excess: startup history counted by PB001 and PB011 is capped at the start tokens; the budget excess is not added', () => {
+  const { result, m, page } = metricsOf({ '.agent-setup.json': '{"class":"S"}', 'CLAUDE.md': '# P\n\n@docs/adr/0001-use-x.md\n', 'docs/adr/0001-use-x.md': adr(1, 'Use X', 200), ...adrs });
+  const ids = result.findings.map((f) => f.id);
+  assert.ok(ids.includes('PB001') && ids.includes('PB011'));
+  assert.equal(result.findings.find((f) => f.id === 'PB011').line, null); // the startup variant
+  const b = m.excess.budget;
+  assert.ok(m.excess.overBudget > 0 && m.excess.overBudget < b.tokens);
+  assert.equal(m.excess.startup, b.tokens); // 2 × the import, capped
+  assert.equal(m.excess.tokens, b.tokens);
+  assert.equal(m.excess.pointers, 0);
+  assert.match(moneyText(page), /the two overlap, so only the larger counts/);
+});
+
+test('excess: one over-broad pointer that raises PB005 and PB011 counts its target once', () => {
+  const { result, m, page } = metricsOf({ 'CLAUDE.md': '# P\n\nAlways read [decisions](docs/adr/0001-use-x.md).\n', 'docs/adr/0001-use-x.md': adr(1, 'Use X', 250), ...adrs });
+  const pb005 = result.findings.find((f) => f.id === 'PB005');
+  const pb011 = result.findings.find((f) => f.id === 'PB011');
+  assert.equal(pb011.line, pb005.line); // the pointer variant, same line
+  assert.equal(m.excess.startup, 0);
+  assert.equal(m.excess.pointers, pb005.tokens);
+  assert.equal(m.excess.tokens, pb005.tokens);
+  assert.match(moneyText(page), /plus [\d,]+ behind pointers/);
+});
+
+test('excess: other start directories over budget are named but not priced', () => {
+  const { root, result } = scanned('bloated');
+  const m = reportMetrics(result, { cost: DEFAULTS.cost, prices: PRICING, root });
+  assert.deepEqual(m.otherStarts, [{ dir: 'api', tokens: 13026, limit: 3500 }, { dir: 'web', tokens: 45883, limit: 3500 }]);
+  assert.equal(m.excess.tokens, 2572);
+  assert.match(moneyText(html('bloated')), /not included in the figure above/);
+});
+
 test('consistency: committed vs personal share of startup tokens', () => {
   const root = makeRepo({ 'CLAUDE.md': `# Project\n\n${'Run npm test before a commit.\n'.repeat(20)}` });
   const home = tempDir('agent-setup-home-');
@@ -163,6 +237,52 @@ test('consistency: committed vs personal share of startup tokens', () => {
   assert.match(page, /Consistency/);
   assert.match(page, /committed/);
   assert.match(page, /personal/);
+});
+
+test('consistency: CLAUDE.local.md and untracked instruction files count as personal (git)', () => {
+  const root = makeRepo({ 'CLAUDE.md': `# Project\n\n${prose(20)}`, 'CLAUDE.local.md': `# Mine\n\n${prose(10)}` });
+  writeFileSync(join(root, 'notes.md'), 'x'); // unrelated untracked file: not an instruction
+  mkdirSync(join(root, '.claude', 'rules'), { recursive: true });
+  writeFileSync(join(root, '.claude', 'rules', 'draft.md'), `# Draft\n\n${prose(5)}`); // untracked always-on rule
+  const result = scan(root, { home: HOME });
+  const d = result.startDirs.find((x) => x.dir === '.');
+  const m = reportMetrics(result, { cost: DEFAULTS.cost, prices: PRICING, root });
+  assert.equal(m.consistency.committed, d.tracked.tokens);
+  assert.equal(m.consistency.personal, d.total.tokens - d.tracked.tokens);
+  const local = d.startup.find((f) => f.path === 'CLAUDE.local.md').tokens;
+  const draft = d.startup.find((f) => f.path === '.claude/rules/draft.md').tokens;
+  assert.equal(m.consistency.personal, local + draft);
+});
+
+test('consistency: without git only CLAUDE.local.md and ~/.claude are personal', () => {
+  const root = makeRepo({ 'CLAUDE.md': `# Project\n\n${prose(20)}`, 'CLAUDE.local.md': `# Mine\n\n${prose(10)}`, '.claude/rules/draft.md': `# Draft\n\n${prose(5)}` }, { git: false });
+  const home = tempDir('agent-setup-home-');
+  mkdirSync(join(home, '.claude'), { recursive: true });
+  writeFileSync(join(home, '.claude', 'CLAUDE.md'), `# Mine\n\n${prose(3)}`);
+  const result = scan(root, { home });
+  const d = result.startDirs.find((x) => x.dir === '.');
+  const m = reportMetrics(result, { cost: DEFAULTS.cost, prices: PRICING, root });
+  const local = d.startup.find((f) => f.path === 'CLAUDE.local.md').tokens;
+  const homeTokens = result.personal.reduce((n, f) => n + f.tokens, 0);
+  assert.ok(homeTokens > 0);
+  assert.equal(m.consistency.committed, d.tracked.tokens); // CLAUDE.md and the rule: no git, so nothing is untracked
+  assert.equal(m.consistency.personal, Math.max(0, d.total.tokens - d.tracked.tokens) + homeTokens);
+  assert.equal(m.consistency.personal, local + homeTokens);
+});
+
+// --- proposals: cost to apply and cited ids ------------------------------------------------------
+
+test('every catalog entry has an effort, and a card shows it as the cost to apply', () => {
+  for (const c of CATALOG) assert.ok(['S', 'M', 'L'].includes(c.effort), `${c.id} effort ${c.effort}`);
+  const page = html('bloated');
+  assert.match(page, /<dt>Cost to apply<\/dt><dd>M, a few hours to a day of work \(estimated\)<\/dd>/); // PB003
+  assert.match(page, /<dt>Cost to apply<\/dt><dd>S, under an hour of work \(estimated\)<\/dd>/); // PB001
+});
+
+test('the PB018 proposal names only finding ids that are on the page', () => {
+  const page = html('bloated'); // top five: PB003, PB018 ×2, PB001, PB010
+  assert.ok(page.includes('(the largest pieces: PB001 on this page)'));
+  assert.ok(!page.includes('PB002, PB005'));
 });
 
 // --- escaping and secrets ------------------------------------------------------------------------
@@ -223,6 +343,18 @@ test('summary: at most 20 plain lines with the four numbers, ending with the HTM
     assert.match(lines.at(-1), /agent-setup-report\.html$/);
     assert.doesNotMatch(text, /\x1b\[/); // no colour codes
   }
+});
+
+test('summary: control characters from repository text never reach the terminal', () => {
+  const { root, result } = scanned('bloated');
+  const tainted = structuredClone(result);
+  tainted.findings[0].file = 'web/\x1b[2J\x1b]0;pwned\x07CLAUDE.md';
+  tainted.findings[0].smell = 'trunc\u009bation';
+  const text = renderSummary(tainted, DEFAULTS.cost, { prices: PRICING, root, htmlPath: 'r\x1b[1m.html' });
+  assert.doesNotMatch(text, /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/);
+  assert.ok(text.includes('web/[2J]0;pwnedCLAUDE.md'));
+  const page = renderHtml(tainted, { cost: DEFAULTS.cost, prices: PRICING, root });
+  assert.doesNotMatch(page, /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/);
 });
 
 // --- history -------------------------------------------------------------------------------------
@@ -325,7 +457,7 @@ test('CLI: a directory without write permission fails with a clear message, not 
   try {
     const res = cli([], root);
     assert.equal(res.status, 1);
-    assert.match(res.stderr, /^agent-setup: cannot write agent-setup-report\.html \(permission denied\)/);
+    assert.match(res.stderr, /^agent-setup: cannot write the --html file agent-setup-report\.html \(permission denied\)/);
     assert.doesNotMatch(res.stderr, /\n\s+at /);
   } finally {
     chmodSync(root, 0o755);
@@ -344,4 +476,37 @@ test('CLI: an unwritable cache only skips the history', { skip: noChmod }, () =>
   } finally {
     chmodSync(cache, 0o755);
   }
+});
+
+test('CLI: the report is not part of the next scan: two runs count the same files', () => {
+  const root = materialize('pointers');
+  const files = () => JSON.parse(cli(['scan', '.', '--home', HOME], root).stdout).profile.files;
+  const first = files();
+  assert.equal(cli([], root).status, 0);
+  assert.equal(cli(['scan', '.', '--html', 'docs/report.html', '--home', HOME], root).status, 0);
+  assert.equal(files(), first + 1, 'only docs/report.html is new to a plain scan');
+  // the run that writes a file skips it
+  const res = cli(['scan', '.', '--html', 'docs/report.html', '--out', 'docs/scan.json', '--home', HOME], root);
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(JSON.parse(readFileSync(join(root, 'docs', 'scan.json'), 'utf8')).profile.files, first);
+});
+
+test('CLI: arguments are checked before anything is written', () => {
+  const root = materialize('pointers');
+  const before = status(root);
+  for (const args of [['scan', '.', '--html', ''], ['scan', '.', '--html', 'r.html', '--out', ''], ['scan', '.', '--html', 'r.html', '--out', 'r.html']]) {
+    const res = cli(args, root);
+    assert.equal(res.status, 2, `${args.join(' ')}: ${res.stderr}`);
+    assert.match(res.stderr, /^agent-setup: /);
+    assert.deepEqual(added(before, root), []);
+  }
+  assert.equal(history(root).length, 0);
+});
+
+test('CLI: a file name that is too long fails with a clear message naming the flag', { skip: process.platform === 'win32' && 'Windows reports long paths differently' }, () => {
+  const root = materializeNoGit('empty');
+  const res = cli(['scan', '.', '--html', `${'x'.repeat(300)}.html`], root);
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /^agent-setup: cannot write the --html file x+\.html \(file name too long\)/);
+  assert.doesNotMatch(res.stderr, /\n\s+at /);
 });

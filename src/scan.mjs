@@ -46,12 +46,19 @@ export function normDir(dir) {
 export { showDir } from './paths.mjs';
 import { showDir } from './paths.mjs';
 
-/** Inventory without the paths `config.ignore` names (globs; a pattern ending in '/' is a directory prefix). */
-export function inventory(root, config) {
+/** The report `agent-setup` with no command writes into the scanned directory. */
+export const REPORT_FILE = 'agent-setup-report.html';
+
+/**
+ * Inventory without the paths `config.ignore` names (globs; a pattern ending in '/' is a directory prefix), without
+ * our own report (`REPORT_FILE` at the root) and without the repo-relative paths in `exclude` (an `--html` target
+ * inside the repository): a second run counts the same files as the first.
+ */
+export function inventory(root, config, exclude = []) {
   const files = listFiles(root);
+  const own = new Set([REPORT_FILE, ...exclude]);
   const patterns = (config.ignore ?? []).map((g) => (g.endsWith('/') ? { prefix: g } : { re: globToRegExp(g) }));
-  if (patterns.length === 0) return files;
-  const keep = (rel) => !patterns.some((p) => (p.prefix ? rel.startsWith(p.prefix) : p.re.test(rel)));
+  const keep = (rel) => !own.has(rel) && !patterns.some((p) => (p.prefix ? rel.startsWith(p.prefix) : p.re.test(rel)));
   return { git: files.git, tracked: new Set([...files.tracked].filter(keep)), all: new Set([...files.all].filter(keep)) };
 }
 
@@ -228,9 +235,9 @@ function registryOf(root, files, config, adr) {
  * Everything the checks need, including values that never leave the process (instruction texts, raw settings).
  * `scan` serializes the safe part.
  */
-export function collect(root, { runHooks = false, startDirs = null, area = null, home = homedir() } = {}) {
+export function collect(root, { runHooks = false, startDirs = null, area = null, home = homedir(), exclude = [] } = {}) {
   const config = loadConfig(root);
-  const files = inventory(root, config);
+  const files = inventory(root, config, exclude);
   const loc = locales(config.locales);
   const ctx = { config, files, loc, listSkills, home };
   const prof = profile(root, files, config);
@@ -314,7 +321,8 @@ function redactDeep(value) {
 /**
  * Scan `root`. Options: `runHooks` runs SessionStart hooks (the caller has the user's consent), `startDirs` replaces
  * the default start directories (`.` plus every directory with its own CLAUDE.md, or `config.startDirs`), `area` limits
- * the scan to one area (its start directory and findings in it), `home` replaces the user's home directory.
+ * the scan to one area (its start directory and findings in it), `home` replaces the user's home directory, `exclude`
+ * lists repo-relative files to leave out (the `--html` report when it is written inside the repository).
  * Throws a ConfigError when `.agent-setup.json` is invalid.
  */
 export function scan(root, opts = {}) {

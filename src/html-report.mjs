@@ -9,7 +9,7 @@ import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } fro
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { byId, SEVERITIES } from './catalog.mjs';
+import { byId, EFFORTS, SEVERITIES } from './catalog.mjs';
 import { DEFAULTS } from './config.mjs';
 import { contextShare, costOf, loadPricing, pricesFor } from './cost.mjs';
 import { maturity } from './maturity.mjs';
@@ -17,6 +17,9 @@ import { redactSecretsStrict } from './settings.mjs';
 
 const PACKAGE = JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'));
 export const PROJECT_URL = PACKAGE.homepage;
+/** `owner/repo` of the plugin marketplace, from the same homepage. */
+const MARKETPLACE = new URL(PROJECT_URL).pathname.replace(/^\/|\/$/g, '');
+const PLUGIN = `${PACKAGE.name}@${PACKAGE.name}`;
 const VERSION = PACKAGE.version;
 
 export const CACHE_ENV = 'AGENT_SETUP_CACHE_DIR';
@@ -39,8 +42,10 @@ const DELIVERED = new Set(['ok', 'personal', 'external', 'truncated']);
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 /** `s` safe to place in HTML text or a quoted attribute. */
 export const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
-/** Redacted, then escaped: the only way text reaches the page. */
-const h = (s) => escapeHtml(redactSecretsStrict(String(s ?? '')));
+/** C0 and C1 control characters (ESC included), except tab and newline: never printed from repository text. */
+export const stripControls = (s) => String(s).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '');
+/** Redacted, control characters removed, then escaped: the only way text reaches the page. */
+const h = (s) => escapeHtml(stripControls(redactSecretsStrict(String(s ?? ''))));
 /** `h`, with `backticked` spans as code (the spans are escaped first, so this adds no markup from the input). */
 const md = (s) => h(s).replace(/`([^`]+)`/g, '<code>$1</code>');
 
@@ -67,6 +72,22 @@ const where = (f) => (f.file ? `${f.file}${f.line ? `:${f.line}` : ''}` : 'repos
 /** Windows a PB003 finding cuts on, read from its message ("on 1M-window models …", "On 200K-window models …"). */
 function cutWindows(f) {
   return [...new Set([...f.message.matchAll(/\bon (\d+[KM])-window models/gi)].map((m) => m[1].toUpperCase()))];
+}
+
+const SMALL_WINDOW = 200000;
+
+/**
+ * Tokens of a lazy area that reach the model on a `win` window ('1M', '200K'): each file loses the share of its
+ * characters that the cut for that window drops (`area.truncation`), so a cut file counts with what is delivered.
+ */
+function deliveredTokens(area, win) {
+  let total = 0;
+  for (const f of area.files) {
+    const cut = (area.truncation ?? []).find((c) => c.path === f.path && c.window === win);
+    const lost = cut && f.chars > 0 ? Math.min(cut.t.lostChars, f.chars) : 0;
+    total += f.chars > 0 ? Math.round((f.tokens * (f.chars - lost)) / f.chars) : f.tokens;
+  }
+  return total;
 }
 
 /** Ordering of the proposals: severity, then confidence, then tokens. */
@@ -118,16 +139,27 @@ export function reportMetrics(scan, { cost = DEFAULTS.cost, prices = loadPricing
   const window = scan.facts?.contextWindow ?? DEFAULTS.contextWindow;
   const startTokens = rootDir?.tracked.tokens ?? 0;
   const largest = [...(rootDir?.lazy ?? [])].sort((a, b) => b.tokens - a.tokens || a.dir.localeCompare(b.dir))[0] ?? null;
-  const touchTokens = largest ? startTokens + largest.tokens : null;
+  const areaTokens = largest ? deliveredTokens(largest, windowName(window)) : null;
+  const touchTokens = largest ? startTokens + areaTokens : null;
+  let small = null;
+  if (window > SMALL_WINDOW) {
+    const smallArea = largest ? deliveredTokens(largest, windowName(SMALL_WINDOW)) : null;
+    small = {
+      window: SMALL_WINDOW,
+      atStart: contextShare(startTokens, SMALL_WINDOW),
+      areaTokens: smallArea,
+      afterTouch: largest ? contextShare(startTokens + smallArea, SMALL_WINDOW) : null,
+    };
+  }
   const share = {
     window,
     startTokens,
     atStart: contextShare(startTokens, window),
     area: largest?.dir ?? null,
-    areaTokens: largest?.tokens ?? null,
+    areaTokens,
     touchTokens,
     afterTouch: touchTokens === null ? null : contextShare(touchTokens, window),
-    small: window > 200000 ? { window: 200000, atStart: contextShare(startTokens, 200000), afterTouch: touchTokens === null ? null : contextShare(touchTokens, 200000) } : null,
+    small,
     label: 'estimated',
   };
 
@@ -139,7 +171,16 @@ export function reportMetrics(scan, { cost = DEFAULTS.cost, prices = loadPricing
     ...f,
     fix: byId(f.id)?.fix ?? null,
     whenNot: whenNotOf(f),
+    effort: byId(f.id)?.effort ?? null,
   }));
+  // A fix that cites other finding ids ("see PB001, PB002 … findings") names only those on this page.
+  const onPage = new Set(top.map((f) => f.id));
+  for (const f of top) {
+    if (f.fix) f.fix = f.fix.replace(/ \(see ((?:PB\d{3}, )*PB\d{3}) findings for the largest pieces\)/, (_, list) => {
+      const shown = list.split(', ').filter((id) => onPage.has(id));
+      return shown.length ? ` (the largest pieces: ${shown.join(', ')} on this page)` : '';
+    });
+  }
 
   // Consistency: committed instructions of a root session vs everything personal (CLAUDE.local.md, untracked files,
   // ~/.claude of the machine that ran the scan).
@@ -338,11 +379,17 @@ function moneyTile(m) {
   const { excess } = m;
   const amount = usd(excess.cost.perTeamMonth);
   const b = excess.budget;
+  // The start part is max(over budget, eager): name the larger one, and the smaller only as "of which" / "counted once".
   const parts = [];
-  if (excess.overBudget) parts.push(`${fmt(excess.overBudget)} over the class ${h(b.class)} budget of ${fmt(b.limit)}`);
-  else if (b && b.limit !== null) parts.push(`the start itself fits the class ${h(b.class)} budget of ${fmt(b.limit)}`);
-  if (excess.startup) parts.push(`${fmt(excess.startup)} in eager imports or decision history`);
-  if (excess.pointers) parts.push(`${fmt(excess.pointers)} behind pointers that fire for almost any work`);
+  const budget = b && b.limit !== null ? `the class ${h(b.class)} budget of ${fmt(b.limit)}` : null;
+  if (excess.overBudget >= excess.startup && excess.overBudget > 0) {
+    parts.push(`${fmt(excess.overBudget)} over ${budget}${excess.startup ? `, of which ${fmt(excess.startup)} are eager imports or decision history` : ''}`);
+  } else if (excess.startup > 0) {
+    parts.push(`${fmt(excess.startup)} in eager imports or decision history${excess.overBudget ? ` (the start is also ${fmt(excess.overBudget)} over ${budget}; the two overlap, so only the larger counts)` : budget ? ` (the start itself fits ${budget})` : ''}`);
+  } else if (budget) {
+    parts.push(`the start itself fits ${budget}`);
+  }
+  if (excess.pointers) parts.push(`plus ${fmt(excess.pointers)} behind pointers that fire for almost any work`);
   const value = amount === null
     ? `<p class="value">no dollar amount <span class="unit">(estimated)</span></p><p>${h(excess.cost.assumptions[0])}</p>`
     : `<p class="value">${h(amount)} <span class="unit">per team-month (estimated)</span></p>`;
@@ -350,7 +397,7 @@ function moneyTile(m) {
     ? '<p>A session started at the repository root loads nothing beyond its budget, and no eager import or over-broad pointer was found.</p>'
     : `<p>${fmt(excess.tokens)} tokens per session started at the repository root (estimated): ${parts.join('; ')}.</p>`;
   const others = m.otherStarts.length
-    ? `<p class="small">Only sessions started at the repository root are priced here. Sessions started in ${m.otherStarts.map((d) => `<code>${h(d.dir)}/</code> (${fmt(d.tokens)} tokens against ${fmt(d.limit)})`).join(', ')} load more at start; see the proposals.</p>`
+    ? `<p class="small">Only sessions started at the repository root are priced here. Sessions started in ${m.otherStarts.map((d) => `<code>${h(d.dir)}/</code> (${fmt(d.tokens)} tokens against ${fmt(d.limit)})`).join(', ')} load more at start; that excess is not included in the figure above (see the proposals).</p>`
     : '';
   const assumptions = [
     `<li>Excess = the larger of (tokens over the class budget, tokens of eager imports and decision history at start) plus tokens behind pointers that fire for almost any work, counted once each. Only imports and pointers in files that a session started at the repository root loads at start count. Those pointer targets are priced as if every session read them.</li>`,
@@ -371,9 +418,9 @@ function shareTile(m) {
   const s = m.share;
   const touch = s.area === null
     ? '<p>No area adds instructions on first touch.</p>'
-    : `<p><b>${h(pct(s.afterTouch))}</b> after first touch of <code>${h(s.area)}/</code>, the largest area (+${fmt(s.areaTokens)} tokens).</p>`;
+    : `<p><b>${h(pct(s.afterTouch))}</b> after first touch of <code>${h(s.area)}/</code>, the largest area (+${fmt(s.areaTokens)} tokens delivered).</p>`;
   const small = s.small
-    ? `<p class="small">On a ${fmt(s.small.window)}-token window: ${h(pct(s.small.atStart))} at start${s.small.afterTouch === null ? '' : `, ${h(pct(s.small.afterTouch))} after that touch`}.</p>`
+    ? `<p class="small">On a ${fmt(s.small.window)}-token window: ${h(pct(s.small.atStart))} at start${s.small.afterTouch === null ? '' : `, ${h(pct(s.small.afterTouch))} after that touch (+${fmt(s.small.areaTokens)} tokens delivered${s.small.areaTokens < s.areaTokens ? '; the size cap cuts the rest' : ''})`}.</p>`
     : '';
   return `<article class="tile">
 <h3>Context share</h3>
@@ -440,6 +487,7 @@ function proposal(f, i) {
 <dt>Conclusion</dt><dd>${md(f.message)}</dd>
 <dt>Evidence</dt><dd><code class="ev">${h(f.evidence)}</code></dd>
 <dt>Proposal</dt><dd>${md(f.fix ?? '')}</dd>
+<dt>Cost to apply</dt><dd>${f.effort ? `${h(f.effort)}, ${h(EFFORTS[f.effort])} of work (estimated)` : 'not rated'}</dd>
 <dt>Effect</dt><dd>${effectOf(f)}</dd>
 <dt>Confidence</dt><dd>${h(f.confidence)}</dd>
 <dt>Do nothing when</dt><dd>${md(f.whenNot ?? '')}</dd>
@@ -448,7 +496,8 @@ function proposal(f, i) {
 }
 
 function proposalsSection(m) {
-  const more = m.findingCount > m.top.length ? ` ${fmt(m.findingCount - m.top.length)} more in the full audit.` : '';
+  const rest = m.findingCount - m.top.length;
+  const more = rest > 0 ? ` ${fmt(rest)} more ${rest === 1 ? 'finding' : 'findings'}: run <code>/agent-setup:audit</code> to see and act on all of them.` : '';
   const counts = SEVERITIES.filter((s) => m.counts[s]).map((s) => `${m.counts[s]} ${s}`).join(', ');
   const body = m.top.length === 0 ? '<p>No findings.</p>' : `<ol class="props">${m.top.map(proposal).join('')}</ol>`;
   return `<section>
@@ -487,7 +536,7 @@ function trendSection(m) {
 function footer(m) {
   const pricing = m.pricing.source ? ` · prices: <a href="${h(m.pricing.source)}">${h(m.pricing.source)}</a>` : '';
   return `<footer>
-<p><b>Next step.</b> In Claude Code, run <code>/agent-setup:audit</code> (plugin: <code>/plugin marketplace add MaxKarasha/agent-setup</code>, then <code>/plugin install agent-setup@agent-setup</code>). It turns this evidence into conclusions and proposals and applies only the items you pick, with a backup first.</p>
+<p><b>Next step.</b> In Claude Code, run <code>/agent-setup:audit</code> (plugin: <code>/plugin marketplace add ${h(MARKETPLACE)}</code>, then <code>/plugin install ${h(PLUGIN)}</code>). It turns this evidence into conclusions and proposals and applies only the items you pick, with a backup first.</p>
 <p><b>Keep it.</b> <code>npx agent-setup check</code> in CI fails a merge request on new findings; record today's state once with <code>npx agent-setup check --update-baseline</code>.</p>
 <p class="small">agent-setup ${h(m.version)} · <a href="${h(PROJECT_URL)}">${h(PROJECT_URL)}</a>${pricing}</p>
 </footer>`;
@@ -521,7 +570,7 @@ export function renderHtml(scan, { cost = DEFAULTS.cost, prices = loadPricing(),
 <p class="eyebrow">Agent instructions report</p>
 <h1>${h(repo)}</h1>
 <p class="meta">${facts.map(h).join(' · ')}</p>
-<p class="note">How this repository's Claude Code instructions load into context. All numbers are estimated unless marked otherwise. Produced locally and read-only; nothing left the machine.</p>
+<p class="note">How this repository's Claude Code instructions load into context. All numbers are estimated unless marked otherwise. Reads the repository without changing it; nothing leaves this machine.</p>
 </header>
 <div class="tiles">
 ${moneyTile(m)}

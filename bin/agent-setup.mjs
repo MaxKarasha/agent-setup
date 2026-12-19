@@ -7,14 +7,14 @@
 // Runtime imports: node:* and ../src only.
 import { mkdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, resolve } from 'node:path';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { CONFIG_FILE, ConfigError, loadConfig } from '../src/config.mjs';
 import { loadPricing } from '../src/cost.mjs';
 import { appendHistory, historyRecord, readHistory, renderHtml } from '../src/html-report.mjs';
 import { renderSummary } from '../src/summary.mjs';
-import { scan, VERSION } from '../src/scan.mjs';
+import { REPORT_FILE, scan, VERSION } from '../src/scan.mjs';
 import { explain } from '../src/explain.mjs';
 import { SEVERITIES } from '../src/catalog.mjs';
 import { fmt } from '../src/findings/common.mjs';
@@ -75,7 +75,12 @@ function cmdScan(args, out) {
     area: { type: 'string' },
     home: { type: 'string' },
   });
+  // Every argument is checked before anything is scanned or written.
   if (positionals.length > 1) throw new UsageError(`scan takes one root, got ${positionals.length}`);
+  for (const flag of ['out', 'html']) if (values[flag] === '') throw new UsageError(`--${flag} needs a file name`);
+  if (values.out !== undefined && values.html !== undefined && resolve(values.out) === resolve(values.html)) {
+    throw new UsageError('--out and --html name the same file');
+  }
   const root = resolve(positionals[0] ?? '.');
   requireDir(root, 'root');
   const result = scan(root, {
@@ -83,49 +88,67 @@ function cmdScan(args, out) {
     startDirs: values.start ?? null,
     area: values.area ?? null,
     home: values.home ? resolve(values.home) : homedir(),
+    exclude: [values.out, values.html].map((f) => insideRoot(root, f)).filter(Boolean),
   });
   const json = `${JSON.stringify(result, null, 2)}\n`;
   if (values.html !== undefined) {
-    if (values.out) writeFile(values.out, json);
-    return writeReport(root, result, values.html, out);
+    const summary = writeReport(root, result, values.html, out);
+    if (values.out) writeFile(values.out, json, '--out');
+    out.stdout(summary);
+    return 0;
   }
   if (!values.out) {
     out.stdout(json);
     return 0;
   }
-  writeFile(values.out, json);
+  writeFile(values.out, json, '--out');
   const counts = SEVERITIES.map((s) => [s, result.findings.filter((f) => f.severity === s).length]).filter(([, n]) => n > 0);
   const detail = counts.length ? ` (${counts.map(([s, n]) => `${n} ${s}`).join(', ')})` : '';
   out.stdout(`agent-setup: wrote ${values.out}: ${result.findings.length} findings${detail}, class ${result.profile.class}\n`);
   return 0;
 }
 
-function writeFile(path, text) {
+/** `file` as a POSIX path relative to `root` when it lies inside it, else null. */
+function insideRoot(root, file) {
+  if (file === undefined) return null;
+  const rel = relative(root, resolve(file));
+  return rel === '' || rel.startsWith('..') || isAbsolute(rel) ? null : rel.split(sep).join('/');
+}
+
+/** Writes `text` to `path`; a file system refusal becomes a WriteError that names `flag` and the reason. */
+function writeFile(path, text, flag) {
   const file = resolve(path);
   try {
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, text);
   } catch (e) {
-    const why = { EACCES: 'permission denied', EPERM: 'permission denied', EROFS: 'read-only file system', EISDIR: 'it is a directory', ENOTDIR: 'a parent is not a directory', ENOSPC: 'no space left' }[e.code];
+    const why = {
+      EACCES: 'permission denied',
+      EPERM: 'permission denied',
+      EROFS: 'read-only file system',
+      EISDIR: 'it is a directory',
+      ENOTDIR: 'a parent is not a directory',
+      ENOENT: 'a parent directory is missing',
+      ENAMETOOLONG: 'file name too long',
+      ENOSPC: 'no space left',
+    }[e.code];
     if (!why) throw e;
-    throw new WriteError(`cannot write ${path} (${why}). Run it in a directory you can write to, or name another file: agent-setup scan . --html <file>`);
+    throw new WriteError(`cannot write the ${flag} file ${path} (${why}). Run it in a directory you can write to, or name another file: agent-setup scan . ${flag} <file>`);
   }
 }
 
-/** The HTML report at `htmlPath`, one history file under `root`, and the terminal summary. */
+/** Writes the HTML report to `htmlPath` and one history file to the user cache; returns the terminal summary. */
 function writeReport(root, result, htmlPath, out) {
-  if (htmlPath === '') throw new UsageError('--html needs a file name');
   const cost = loadConfig(root).cost;
   const prices = loadPricing();
   const history = readHistory(root);
-  writeFile(htmlPath, renderHtml(result, { cost, prices, root, history }));
+  writeFile(htmlPath, renderHtml(result, { cost, prices, root, history }), '--html');
   try {
     appendHistory(root, historyRecord(result, { root }));
   } catch (e) {
     out.stderr(`agent-setup: the report is written, but its history was not saved (${e.code ?? e.message}); the trend skips this run.\n`);
   }
-  out.stdout(renderSummary(result, cost, { prices, root, htmlPath }));
-  return 0;
+  return renderSummary(result, cost, { prices, root, htmlPath });
 }
 
 function cmdExplain(args, out) {
@@ -165,7 +188,7 @@ function cmdExplain(args, out) {
 
 /** No command: `scan . --html agent-setup-report.html` plus the terminal summary. */
 function cmdDefault(out) {
-  return cmdScan(['.', '--html', 'agent-setup-report.html'], out);
+  return cmdScan(['.', '--html', REPORT_FILE], out);
 }
 
 export function main(argv, out = { stdout: (s) => process.stdout.write(s), stderr: (s) => process.stderr.write(s) }) {

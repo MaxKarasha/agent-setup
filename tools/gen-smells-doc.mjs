@@ -4,7 +4,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CATALOG } from '../src/catalog.mjs';
+import { CATALOG, EFFORTS } from '../src/catalog.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const SMELLS_DOC = 'skills/audit/references/smells.md';
@@ -22,17 +22,18 @@ export function renderSmells() {
     'without a model; `PB1xx` findings are judged by the model from the scanner\'s `candidates` and the files they cite.',
     'Severity is the default; some deterministic checks lower or raise it, as the signal says. Each deterministic check',
     `cites the platform behaviour or measurement it relies on in [docs/semantics.md](${SEMANTICS}).`,
+    `Effort is the estimated cost to apply the usual fix: ${Object.entries(EFFORTS).map(([k, v]) => `${k} ${v}`).join(', ')}.`,
     '',
-    '| ID | Smell | Severity | Source | Summary |',
-    '|----|-------|----------|--------|---------|',
-    ...CATALOG.map((c) => `| [${c.id}](#${c.id.toLowerCase()}-${c.name}) | ${c.name} | ${c.severity} | ${c.kind === 'det' ? 'scanner' : 'model'} | ${cell(c.summary)} |`),
+    '| ID | Smell | Severity | Effort | Source | Summary |',
+    '|----|-------|----------|--------|--------|---------|',
+    ...CATALOG.map((c) => `| [${c.id}](#${c.id.toLowerCase()}-${c.name}) | ${c.name} | ${c.severity} | ${c.effort} | ${c.kind === 'det' ? 'scanner' : 'model'} | ${cell(c.summary)} |`),
     '',
   ];
   for (const c of CATALOG) {
     lines.push(
       `## ${c.id} ${c.name}`,
       '',
-      `Severity ${c.severity}, ${c.kind === 'det' ? 'found by the scanner' : 'judged by the model'}.`,
+      `Severity ${c.severity}, ${c.kind === 'det' ? 'found by the scanner' : 'judged by the model'}; effort ${c.effort} (${EFFORTS[c.effort]}, estimated).`,
       '',
       c.summary,
       '',

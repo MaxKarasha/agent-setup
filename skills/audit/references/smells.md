@@ -6,51 +6,52 @@ Every finding carries a stable id. `PB0xx` findings come from the scanner (`agen
 without a model; `PB1xx` findings are judged by the model from the scanner's `candidates` and the files they cite.
 Severity is the default; some deterministic checks lower or raise it, as the signal says. Each deterministic check
 cites the platform behaviour or measurement it relies on in [docs/semantics.md](../../../docs/semantics.md).
+Effort is the estimated cost to apply the usual fix: S under an hour, M a few hours to a day, L more than a day.
 
-| ID | Smell | Severity | Source | Summary |
-|----|-------|----------|--------|---------|
-| [PB001](#pb001-eager-import) | eager-import | high | scanner | An `@import` in a startup file pulls a data file, a large document or history into every session. |
-| [PB002](#pb002-context-bloat) | context-bloat | medium | scanner | An instruction file is longer than the documented target: a start file over 200 lines, or a lazily loaded file over 30,000 characters. |
-| [PB003](#pb003-truncation-loss) | truncation-loss | high | scanner | A lazily loaded file is longer than the size cap, so the model receives only its start; the rest, rules included, never reaches it. |
-| [PB004](#pb004-late-safety-rule) | late-safety-rule | medium | scanner | A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of a long instruction file, where it is easiest to miss. |
-| [PB005](#pb005-over-broad-trigger) | over-broad-trigger | high | scanner | A pointer tells the agent to read a large document before any edit or task, so it loads for work that never needed it. |
-| [PB006](#pb006-over-loading) | over-loading | medium | scanner | A path rule matches far more files than its content concerns, so it loads on most edits in its area. |
-| [PB007](#pb007-broken-pointer) | broken-pointer | medium | scanner | An instruction file points to a file that does not exist in the repository. |
-| [PB008](#pb008-unshared-pointer) | unshared-pointer | high | scanner | An instruction file points to a file that exists only on this machine (untracked or gitignored), so teammates and CI get a dangling reference. |
-| [PB009](#pb009-mixed-concern-glob) | mixed-concern-glob | medium | scanner | A path rule is keyed to a file type that mixes concerns (`*.vue`, `*.tsx`, `*.cs`), so a logic change pulls in style rules and vice versa. |
-| [PB010](#pb010-broken-rule-frontmatter) | broken-rule-frontmatter | high | scanner | A `.claude/rules` file has frontmatter that does not parse, so its `paths` are ignored and it loads at every session start. |
-| [PB011](#pb011-history-in-context) | history-in-context | high | scanner | Decision history (ADR records, superseded decisions) loads at startup or behind an over-broad pointer. |
-| [PB012](#pb012-no-decisions-view) | no-decisions-view | medium | scanner | The repository keeps three or more decision records but no file lists the decisions for a reader. |
-| [PB013](#pb013-adr-status-inconsistent) | adr-status-inconsistent | low | scanner | Decision records disagree on status: some have none, some use a word no tool understands, or one is superseded by a record that does not exist. |
-| [PB014](#pb014-stale-cache) | stale-cache | high | scanner | An instruction file states a framework version the repository no longer uses, and agents tend to follow the file over the code. |
-| [PB015](#pb015-secret-in-agent-config) | secret-in-agent-config | critical | scanner | A credential sits in an agent configuration or instruction file. |
-| [PB016](#pb016-personal-permission-sprawl) | personal-permission-sprawl | low | scanner | Permissions live only in one person's local settings, so every teammate approves the same commands again and the team has no shared policy. |
-| [PB017](#pb017-skill-listing-bloat) | skill-listing-bloat | low | scanner | A model-invocable skill has a long description, and every description is in context on every turn. |
-| [PB018](#pb018-budget-exceeded) | budget-exceeded | high | scanner | What every session loads before the first prompt exceeds the budget for the repository's class. |
-| [PB019](#pb019-registry-inconsistent) | registry-inconsistent | medium | scanner | The rule registry references checks or decisions that do not exist or are no longer in force, or reuses an id. |
-| [PB020](#pb020-hook-output-heavy) | hook-output-heavy | medium | scanner | A SessionStart or UserPromptSubmit hook puts a lot of text into context, or `cat`s a file with no limit, so its cost grows with the file. |
-| [PB021](#pb021-init-fossil) | init-fossil | low | scanner | The root `CLAUDE.md` is the file `/init` generated and has not been edited since, while the code kept changing. |
-| [PB022](#pb022-no-edit-time-checks) | no-edit-time-checks | low | scanner | The repository has a linter or formatter but no hook runs it when the agent edits, so style rules rely on prose. |
-| [PB023](#pb023-archive-cited-as-current) | archive-cited-as-current | medium | scanner | A current instruction points at an archived hand-off, plan or superseded decision as if it were still valid. |
-| [PB024](#pb024-placeholder-in-always-on) | placeholder-in-always-on | low | scanner | An always-on file holds an unfilled placeholder (`TODO`, `TBD`, `<fill …>`), which costs context and tells the agent nothing. |
-| [PB025](#pb025-adr-without-rejected-alternatives) | adr-without-rejected-alternatives | low | scanner | A decision record does not say which options were rejected and why, so agents and people re-propose them. |
-| [PB026](#pb026-settings-gotcha) | settings-gotcha | medium | scanner | A settings file does not do what it looks like: a rule another rule shadows, a redundant rule, a file that does not parse, or a personal file that git publishes. |
-| [PB101](#pb101-lint-leakage) | lint-leakage | medium | model | Prose states a rule a linter or formatter could enforce. |
-| [PB102](#pb102-skill-leakage) | skill-leakage | medium | model | A step-by-step procedure sits in an always-on file instead of a skill. |
-| [PB103](#pb103-conflicting-instructions) | conflicting-instructions | high | model | Two loaded instructions contradict each other; the model may follow either. |
-| [PB104](#pb104-no-op-instruction) | no-op-instruction | low | model | An instruction the model follows anyway ("write clean code") costs context and changes nothing. |
-| [PB105](#pb105-rule-without-reason) | rule-without-reason | low | model | A hard rule gives no reason, so the agent cannot judge edge cases. |
-| [PB106](#pb106-task-only-material-always-on) | task-only-material-always-on | medium | model | A section that only some tasks need loads in every session. |
-| [PB107](#pb107-duplication) | duplication | low | model | The same instruction appears in several loaded files. |
-| [PB108](#pb108-blind-reference) | blind-reference | low | model | A pointer names a file but not when to read it, so the agent reads it always or never. |
-| [PB109](#pb109-legacy-pattern-unmarked) | legacy-pattern-unmarked | medium | model | Code follows an old pattern that new code must not copy, and no instruction says so. |
-| [PB110](#pb110-missing-review-step) | missing-review-step | low | model | Judgement rules exist but nothing applies them before commit or merge. |
-| [PB111](#pb111-dead-rule-config-overlap) | dead-rule-config-overlap | low | model | A prose rule restates what a formatter or compiler setting already enforces. |
-| [PB112](#pb112-rule-violated-in-sessions) | rule-violated-in-sessions | high | model | Session history shows the agent acting against a rule. |
+| ID | Smell | Severity | Effort | Source | Summary |
+|----|-------|----------|--------|--------|---------|
+| [PB001](#pb001-eager-import) | eager-import | high | S | scanner | An `@import` in a startup file pulls a data file, a large document or history into every session. |
+| [PB002](#pb002-context-bloat) | context-bloat | medium | M | scanner | An instruction file is longer than the documented target: a start file over 200 lines, or a lazily loaded file over 30,000 characters. |
+| [PB003](#pb003-truncation-loss) | truncation-loss | high | M | scanner | A lazily loaded file is longer than the size cap, so the model receives only its start; the rest, rules included, never reaches it. |
+| [PB004](#pb004-late-safety-rule) | late-safety-rule | medium | S | scanner | A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of a long instruction file, where it is easiest to miss. |
+| [PB005](#pb005-over-broad-trigger) | over-broad-trigger | high | S | scanner | A pointer tells the agent to read a large document before any edit or task, so it loads for work that never needed it. |
+| [PB006](#pb006-over-loading) | over-loading | medium | S | scanner | A path rule matches far more files than its content concerns, so it loads on most edits in its area. |
+| [PB007](#pb007-broken-pointer) | broken-pointer | medium | S | scanner | An instruction file points to a file that does not exist in the repository. |
+| [PB008](#pb008-unshared-pointer) | unshared-pointer | high | S | scanner | An instruction file points to a file that exists only on this machine (untracked or gitignored), so teammates and CI get a dangling reference. |
+| [PB009](#pb009-mixed-concern-glob) | mixed-concern-glob | medium | M | scanner | A path rule is keyed to a file type that mixes concerns (`*.vue`, `*.tsx`, `*.cs`), so a logic change pulls in style rules and vice versa. |
+| [PB010](#pb010-broken-rule-frontmatter) | broken-rule-frontmatter | high | S | scanner | A `.claude/rules` file has frontmatter that does not parse, so its `paths` are ignored and it loads at every session start. |
+| [PB011](#pb011-history-in-context) | history-in-context | high | M | scanner | Decision history (ADR records, superseded decisions) loads at startup or behind an over-broad pointer. |
+| [PB012](#pb012-no-decisions-view) | no-decisions-view | medium | M | scanner | The repository keeps three or more decision records but no file lists the decisions for a reader. |
+| [PB013](#pb013-adr-status-inconsistent) | adr-status-inconsistent | low | S | scanner | Decision records disagree on status: some have none, some use a word no tool understands, or one is superseded by a record that does not exist. |
+| [PB014](#pb014-stale-cache) | stale-cache | high | S | scanner | An instruction file states a framework version the repository no longer uses, and agents tend to follow the file over the code. |
+| [PB015](#pb015-secret-in-agent-config) | secret-in-agent-config | critical | S | scanner | A credential sits in an agent configuration or instruction file. |
+| [PB016](#pb016-personal-permission-sprawl) | personal-permission-sprawl | low | S | scanner | Permissions live only in one person's local settings, so every teammate approves the same commands again and the team has no shared policy. |
+| [PB017](#pb017-skill-listing-bloat) | skill-listing-bloat | low | S | scanner | A model-invocable skill has a long description, and every description is in context on every turn. |
+| [PB018](#pb018-budget-exceeded) | budget-exceeded | high | M | scanner | What every session loads before the first prompt exceeds the budget for the repository's class. |
+| [PB019](#pb019-registry-inconsistent) | registry-inconsistent | medium | S | scanner | The rule registry references checks or decisions that do not exist or are no longer in force, or reuses an id. |
+| [PB020](#pb020-hook-output-heavy) | hook-output-heavy | medium | S | scanner | A SessionStart or UserPromptSubmit hook puts a lot of text into context, or `cat`s a file with no limit, so its cost grows with the file. |
+| [PB021](#pb021-init-fossil) | init-fossil | low | M | scanner | The root `CLAUDE.md` is the file `/init` generated and has not been edited since, while the code kept changing. |
+| [PB022](#pb022-no-edit-time-checks) | no-edit-time-checks | low | S | scanner | The repository has a linter or formatter but no hook runs it when the agent edits, so style rules rely on prose. |
+| [PB023](#pb023-archive-cited-as-current) | archive-cited-as-current | medium | S | scanner | A current instruction points at an archived hand-off, plan or superseded decision as if it were still valid. |
+| [PB024](#pb024-placeholder-in-always-on) | placeholder-in-always-on | low | S | scanner | An always-on file holds an unfilled placeholder (`TODO`, `TBD`, `<fill …>`), which costs context and tells the agent nothing. |
+| [PB025](#pb025-adr-without-rejected-alternatives) | adr-without-rejected-alternatives | low | M | scanner | A decision record does not say which options were rejected and why, so agents and people re-propose them. |
+| [PB026](#pb026-settings-gotcha) | settings-gotcha | medium | S | scanner | A settings file does not do what it looks like: a rule another rule shadows, a redundant rule, a file that does not parse, or a personal file that git publishes. |
+| [PB101](#pb101-lint-leakage) | lint-leakage | medium | M | model | Prose states a rule a linter or formatter could enforce. |
+| [PB102](#pb102-skill-leakage) | skill-leakage | medium | M | model | A step-by-step procedure sits in an always-on file instead of a skill. |
+| [PB103](#pb103-conflicting-instructions) | conflicting-instructions | high | S | model | Two loaded instructions contradict each other; the model may follow either. |
+| [PB104](#pb104-no-op-instruction) | no-op-instruction | low | S | model | An instruction the model follows anyway ("write clean code") costs context and changes nothing. |
+| [PB105](#pb105-rule-without-reason) | rule-without-reason | low | S | model | A hard rule gives no reason, so the agent cannot judge edge cases. |
+| [PB106](#pb106-task-only-material-always-on) | task-only-material-always-on | medium | M | model | A section that only some tasks need loads in every session. |
+| [PB107](#pb107-duplication) | duplication | low | S | model | The same instruction appears in several loaded files. |
+| [PB108](#pb108-blind-reference) | blind-reference | low | S | model | A pointer names a file but not when to read it, so the agent reads it always or never. |
+| [PB109](#pb109-legacy-pattern-unmarked) | legacy-pattern-unmarked | medium | S | model | Code follows an old pattern that new code must not copy, and no instruction says so. |
+| [PB110](#pb110-missing-review-step) | missing-review-step | low | M | model | Judgement rules exist but nothing applies them before commit or merge. |
+| [PB111](#pb111-dead-rule-config-overlap) | dead-rule-config-overlap | low | S | model | A prose rule restates what a formatter or compiler setting already enforces. |
+| [PB112](#pb112-rule-violated-in-sessions) | rule-violated-in-sessions | high | L | model | Session history shows the agent acting against a rule. |
 
 ## PB001 eager-import
 
-Severity high, found by the scanner.
+Severity high, found by the scanner; effort S (under an hour, estimated).
 
 An `@import` in a startup file pulls a data file, a large document or history into every session.
 
@@ -61,7 +62,7 @@ An `@import` in a startup file pulls a data file, a large document or history in
 
 ## PB002 context-bloat
 
-Severity medium, found by the scanner.
+Severity medium, found by the scanner; effort M (a few hours to a day, estimated).
 
 An instruction file is longer than the documented target: a start file over 200 lines, or a lazily loaded file over 30,000 characters.
 
@@ -72,7 +73,7 @@ An instruction file is longer than the documented target: a start file over 200 
 
 ## PB003 truncation-loss
 
-Severity high, found by the scanner.
+Severity high, found by the scanner; effort M (a few hours to a day, estimated).
 
 A lazily loaded file is longer than the size cap, so the model receives only its start; the rest, rules included, never reaches it.
 
@@ -83,7 +84,7 @@ A lazily loaded file is longer than the size cap, so the model receives only its
 
 ## PB004 late-safety-rule
 
-Severity medium, found by the scanner.
+Severity medium, found by the scanner; effort S (under an hour, estimated).
 
 A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of a long instruction file, where it is easiest to miss.
 
@@ -94,7 +95,7 @@ A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of 
 
 ## PB005 over-broad-trigger
 
-Severity high, found by the scanner.
+Severity high, found by the scanner; effort S (under an hour, estimated).
 
 A pointer tells the agent to read a large document before any edit or task, so it loads for work that never needed it.
 
@@ -105,7 +106,7 @@ A pointer tells the agent to read a large document before any edit or task, so i
 
 ## PB006 over-loading
 
-Severity medium, found by the scanner.
+Severity medium, found by the scanner; effort S (under an hour, estimated).
 
 A path rule matches far more files than its content concerns, so it loads on most edits in its area.
 
@@ -116,7 +117,7 @@ A path rule matches far more files than its content concerns, so it loads on mos
 
 ## PB007 broken-pointer
 
-Severity medium, found by the scanner.
+Severity medium, found by the scanner; effort S (under an hour, estimated).
 
 An instruction file points to a file that does not exist in the repository.
 
@@ -127,7 +128,7 @@ An instruction file points to a file that does not exist in the repository.
 
 ## PB008 unshared-pointer
 
-Severity high, found by the scanner.
+Severity high, found by the scanner; effort S (under an hour, estimated).
 
 An instruction file points to a file that exists only on this machine (untracked or gitignored), so teammates and CI get a dangling reference.
 
@@ -138,7 +139,7 @@ An instruction file points to a file that exists only on this machine (untracked
 
 ## PB009 mixed-concern-glob
 
-Severity medium, found by the scanner.
+Severity medium, found by the scanner; effort M (a few hours to a day, estimated).
 
 A path rule is keyed to a file type that mixes concerns (`*.vue`, `*.tsx`, `*.cs`), so a logic change pulls in style rules and vice versa.
 
@@ -149,7 +150,7 @@ A path rule is keyed to a file type that mixes concerns (`*.vue`, `*.tsx`, `*.cs
 
 ## PB010 broken-rule-frontmatter
 
-Severity high, found by the scanner.
+Severity high, found by the scanner; effort S (under an hour, estimated).
 
 A `.claude/rules` file has frontmatter that does not parse, so its `paths` are ignored and it loads at every session start.
 
@@ -160,7 +161,7 @@ A `.claude/rules` file has frontmatter that does not parse, so its `paths` are i
 
 ## PB011 history-in-context
 
-Severity high, found by the scanner.
+Severity high, found by the scanner; effort M (a few hours to a day, estimated).
 
 Decision history (ADR records, superseded decisions) loads at startup or behind an over-broad pointer.
 
@@ -171,7 +172,7 @@ Decision history (ADR records, superseded decisions) loads at startup or behind 
 
 ## PB012 no-decisions-view
 
-Severity medium, found by the scanner.
+Severity medium, found by the scanner; effort M (a few hours to a day, estimated).
 
 The repository keeps three or more decision records but no file lists the decisions for a reader.
 
@@ -182,7 +183,7 @@ The repository keeps three or more decision records but no file lists the decisi
 
 ## PB013 adr-status-inconsistent
 
-Severity low, found by the scanner.
+Severity low, found by the scanner; effort S (under an hour, estimated).
 
 Decision records disagree on status: some have none, some use a word no tool understands, or one is superseded by a record that does not exist.
 
@@ -193,7 +194,7 @@ Decision records disagree on status: some have none, some use a word no tool und
 
 ## PB014 stale-cache
 
-Severity high, found by the scanner.
+Severity high, found by the scanner; effort S (under an hour, estimated).
 
 An instruction file states a framework version the repository no longer uses, and agents tend to follow the file over the code.
 
@@ -204,7 +205,7 @@ An instruction file states a framework version the repository no longer uses, an
 
 ## PB015 secret-in-agent-config
 
-Severity critical, found by the scanner.
+Severity critical, found by the scanner; effort S (under an hour, estimated).
 
 A credential sits in an agent configuration or instruction file.
 
@@ -215,7 +216,7 @@ A credential sits in an agent configuration or instruction file.
 
 ## PB016 personal-permission-sprawl
 
-Severity low, found by the scanner.
+Severity low, found by the scanner; effort S (under an hour, estimated).
 
 Permissions live only in one person's local settings, so every teammate approves the same commands again and the team has no shared policy.
 
@@ -226,7 +227,7 @@ Permissions live only in one person's local settings, so every teammate approves
 
 ## PB017 skill-listing-bloat
 
-Severity low, found by the scanner.
+Severity low, found by the scanner; effort S (under an hour, estimated).
 
 A model-invocable skill has a long description, and every description is in context on every turn.
 
@@ -237,7 +238,7 @@ A model-invocable skill has a long description, and every description is in cont
 
 ## PB018 budget-exceeded
 
-Severity high, found by the scanner.
+Severity high, found by the scanner; effort M (a few hours to a day, estimated).
 
 What every session loads before the first prompt exceeds the budget for the repository's class.
 
@@ -248,7 +249,7 @@ What every session loads before the first prompt exceeds the budget for the repo
 
 ## PB019 registry-inconsistent
 
-Severity medium, found by the scanner.
+Severity medium, found by the scanner; effort S (under an hour, estimated).
 
 The rule registry references checks or decisions that do not exist or are no longer in force, or reuses an id.
 
@@ -259,7 +260,7 @@ The rule registry references checks or decisions that do not exist or are no lon
 
 ## PB020 hook-output-heavy
 
-Severity medium, found by the scanner.
+Severity medium, found by the scanner; effort S (under an hour, estimated).
 
 A SessionStart or UserPromptSubmit hook puts a lot of text into context, or `cat`s a file with no limit, so its cost grows with the file.
 
@@ -270,7 +271,7 @@ A SessionStart or UserPromptSubmit hook puts a lot of text into context, or `cat
 
 ## PB021 init-fossil
 
-Severity low, found by the scanner.
+Severity low, found by the scanner; effort M (a few hours to a day, estimated).
 
 The root `CLAUDE.md` is the file `/init` generated and has not been edited since, while the code kept changing.
 
@@ -281,7 +282,7 @@ The root `CLAUDE.md` is the file `/init` generated and has not been edited since
 
 ## PB022 no-edit-time-checks
 
-Severity low, found by the scanner.
+Severity low, found by the scanner; effort S (under an hour, estimated).
 
 The repository has a linter or formatter but no hook runs it when the agent edits, so style rules rely on prose.
 
@@ -292,7 +293,7 @@ The repository has a linter or formatter but no hook runs it when the agent edit
 
 ## PB023 archive-cited-as-current
 
-Severity medium, found by the scanner.
+Severity medium, found by the scanner; effort S (under an hour, estimated).
 
 A current instruction points at an archived hand-off, plan or superseded decision as if it were still valid.
 
@@ -303,7 +304,7 @@ A current instruction points at an archived hand-off, plan or superseded decisio
 
 ## PB024 placeholder-in-always-on
 
-Severity low, found by the scanner.
+Severity low, found by the scanner; effort S (under an hour, estimated).
 
 An always-on file holds an unfilled placeholder (`TODO`, `TBD`, `<fill …>`), which costs context and tells the agent nothing.
 
@@ -314,7 +315,7 @@ An always-on file holds an unfilled placeholder (`TODO`, `TBD`, `<fill …>`), w
 
 ## PB025 adr-without-rejected-alternatives
 
-Severity low, found by the scanner.
+Severity low, found by the scanner; effort M (a few hours to a day, estimated).
 
 A decision record does not say which options were rejected and why, so agents and people re-propose them.
 
@@ -325,7 +326,7 @@ A decision record does not say which options were rejected and why, so agents an
 
 ## PB026 settings-gotcha
 
-Severity medium, found by the scanner.
+Severity medium, found by the scanner; effort S (under an hour, estimated).
 
 A settings file does not do what it looks like: a rule another rule shadows, a redundant rule, a file that does not parse, or a personal file that git publishes.
 
@@ -336,7 +337,7 @@ A settings file does not do what it looks like: a rule another rule shadows, a r
 
 ## PB101 lint-leakage
 
-Severity medium, judged by the model.
+Severity medium, judged by the model; effort M (a few hours to a day, estimated).
 
 Prose states a rule a linter or formatter could enforce.
 
@@ -347,7 +348,7 @@ Prose states a rule a linter or formatter could enforce.
 
 ## PB102 skill-leakage
 
-Severity medium, judged by the model.
+Severity medium, judged by the model; effort M (a few hours to a day, estimated).
 
 A step-by-step procedure sits in an always-on file instead of a skill.
 
@@ -358,7 +359,7 @@ A step-by-step procedure sits in an always-on file instead of a skill.
 
 ## PB103 conflicting-instructions
 
-Severity high, judged by the model.
+Severity high, judged by the model; effort S (under an hour, estimated).
 
 Two loaded instructions contradict each other; the model may follow either.
 
@@ -369,7 +370,7 @@ Two loaded instructions contradict each other; the model may follow either.
 
 ## PB104 no-op-instruction
 
-Severity low, judged by the model.
+Severity low, judged by the model; effort S (under an hour, estimated).
 
 An instruction the model follows anyway ("write clean code") costs context and changes nothing.
 
@@ -380,7 +381,7 @@ An instruction the model follows anyway ("write clean code") costs context and c
 
 ## PB105 rule-without-reason
 
-Severity low, judged by the model.
+Severity low, judged by the model; effort S (under an hour, estimated).
 
 A hard rule gives no reason, so the agent cannot judge edge cases.
 
@@ -391,7 +392,7 @@ A hard rule gives no reason, so the agent cannot judge edge cases.
 
 ## PB106 task-only-material-always-on
 
-Severity medium, judged by the model.
+Severity medium, judged by the model; effort M (a few hours to a day, estimated).
 
 A section that only some tasks need loads in every session.
 
@@ -402,7 +403,7 @@ A section that only some tasks need loads in every session.
 
 ## PB107 duplication
 
-Severity low, judged by the model.
+Severity low, judged by the model; effort S (under an hour, estimated).
 
 The same instruction appears in several loaded files.
 
@@ -413,7 +414,7 @@ The same instruction appears in several loaded files.
 
 ## PB108 blind-reference
 
-Severity low, judged by the model.
+Severity low, judged by the model; effort S (under an hour, estimated).
 
 A pointer names a file but not when to read it, so the agent reads it always or never.
 
@@ -424,7 +425,7 @@ A pointer names a file but not when to read it, so the agent reads it always or 
 
 ## PB109 legacy-pattern-unmarked
 
-Severity medium, judged by the model.
+Severity medium, judged by the model; effort S (under an hour, estimated).
 
 Code follows an old pattern that new code must not copy, and no instruction says so.
 
@@ -435,7 +436,7 @@ Code follows an old pattern that new code must not copy, and no instruction says
 
 ## PB110 missing-review-step
 
-Severity low, judged by the model.
+Severity low, judged by the model; effort M (a few hours to a day, estimated).
 
 Judgement rules exist but nothing applies them before commit or merge.
 
@@ -446,7 +447,7 @@ Judgement rules exist but nothing applies them before commit or merge.
 
 ## PB111 dead-rule-config-overlap
 
-Severity low, judged by the model.
+Severity low, judged by the model; effort S (under an hour, estimated).
 
 A prose rule restates what a formatter or compiler setting already enforces.
 
@@ -457,7 +458,7 @@ A prose rule restates what a formatter or compiler setting already enforces.
 
 ## PB112 rule-violated-in-sessions
 
-Severity high, judged by the model.
+Severity high, judged by the model; effort L (more than a day, estimated).
 
 Session history shows the agent acting against a rule.
 

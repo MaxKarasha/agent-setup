@@ -1,12 +1,14 @@
 // The terminal summary of the executive report: at most 20 plain lines (no colours) with the four numbers of the page
-// and the path of the HTML file last. Every line passes through `redactSecretsStrict`. Runtime imports: sibling modules only.
+// and the path of the HTML file last. Every line passes through `redactSecretsStrict`, and control characters
+// (ESC and the rest of C0/C1) from repository text are removed so a file name cannot drive the terminal. Runtime imports: sibling modules only.
 import { SEVERITIES } from './catalog.mjs';
 import { DEFAULTS } from './config.mjs';
 import { loadPricing } from './cost.mjs';
-import { fmt, pct, reportMetrics, usd, windowName } from './html-report.mjs';
+import { fmt, pct, reportMetrics, stripControls, usd, windowName } from './html-report.mjs';
 import { redactSecretsStrict } from './settings.mjs';
 
 const WIDTH = 110;
+const clean = (s) => stripControls(redactSecretsStrict(String(s).replace(/[\t\n\r]/g, ' ')));
 const clip = (s) => (s.length > WIDTH ? `${s.slice(0, WIDTH - 1)}…` : s);
 const where = (f) => (f.file ? `${f.file}${f.line ? `:${f.line}` : ''}` : 'repository');
 
@@ -45,7 +47,7 @@ export function renderSummary(scan, cost = DEFAULTS.cost, { prices = loadPricing
     m.top.forEach((f, i) => lines.push(`  ${i + 1}. ${f.severity} ${f.id} ${f.smell} · ${where(f)}`));
   }
   lines.push('Next: /agent-setup:audit in Claude Code; keep it with `npx agent-setup check` in CI');
-  const out = lines.map((l) => clip(redactSecretsStrict(l)));
-  if (htmlPath) out.push(`Report: ${redactSecretsStrict(htmlPath)}`);
+  const out = lines.map((l) => clip(clean(l)));
+  if (htmlPath) out.push(`Report: ${clean(htmlPath)}`);
   return `${out.join('\n')}\n`;
 }
