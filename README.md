@@ -65,10 +65,10 @@ safety rule, "Never run git commit without asking first.", sits on line 3101. Fr
 - A root `@import` of a 9,000-character YAML registry costs $72.59 per team-month (estimated, 10 developers, Claude
   Opus 5.5 list prices with caching).
 
-[`report.md`](examples/report.md) is the plugin's audit of the same repository: it confirms those findings, finds that
-both area files are 8 sentences repeated hundreds of times, and dismisses four of the eleven scanner findings with a
-reason (a `*.vue` rule that is about every part of a component; root imports whose loss costs a subdirectory session
-nothing).
+[`report.md`](examples/report.md) is a live run of the plugin's audit on the same repository. It confirms the
+scanner's findings and adds one of its own (both area files are 8 sentences repeated 111 to 400 times, PB107),
+proposes moving the git rule to the root and adding `Bash(git commit:*)` to `permissions.ask`, and dismisses the two
+findings on the `*.vue` rule with a reason: the rule is about every part of a component, not about style.
 
 To see what loads for a session started in a directory, or what touching a file adds (from a clone of this
 repository):
