@@ -118,7 +118,7 @@ export const CATALOG = Object.freeze([
   det('PB022', 'no-edit-time-checks', 'low',
     'The repository has a linter or formatter but no hook runs it when the agent edits, so style rules rely on prose.',
     'Add a PostToolUse hook on Edit|Write that runs the formatter or linter on the changed file.',
-    'Instruction files and a lint/format tool configuration exist, and a start directory\'s own shared settings have no PreToolUse or PostToolUse hook (hooks are not inherited from the root).',
+    'Instruction files and a lint/format tool configuration exist, and a start directory\'s own shared settings have no PreToolUse or PostToolUse hook (hooks are not inherited from the root). One finding lists every such start directory.',
     'CI or a pre-commit hook already gives the agent the same feedback within the session.'),
   det('PB023', 'archive-cited-as-current', 'medium',
     'A current instruction points at an archived hand-off, plan or superseded decision as if it were still valid.',

@@ -282,15 +282,21 @@ test('settings and hooks are read per start directory, as Claude Code does', () 
   assert.ok(pb020.some((f) => f.label === 'measured' && /started in web/.test(f.message)), 'the hook ran with web as its start directory');
   assert.deepEqual(byId(r, 'PB022').map((f) => f.message.includes('sessions started at the root')), [true], 'only the root lacks an edit hook');
 
-  const inherited = makeRepo({
+});
+
+test('PB022 is one finding per repository naming every start directory without an edit hook (R19)', () => {
+  const root = makeRepo({
     'CLAUDE.md': '# Root\n',
     '.prettierrc': '{}',
     'web/CLAUDE.md': '# Web\n',
-    '.claude/settings.json': hooks({ PostToolUse: [{ matcher: 'Edit', hooks: [{ type: 'command', command: 'npm run lint' }] }] }),
+    'api/CLAUDE.md': '# Api\n',
+    '.claude/settings.json': JSON.stringify({ hooks: { PostToolUse: [{ matcher: 'Edit', hooks: [{ type: 'command', command: 'npm run lint' }] }] } }),
   });
-  const pb022 = byId(run(inherited), 'PB022');
+  const pb022 = byId(run(root), 'PB022');
   assert.equal(pb022.length, 1);
-  assert.match(pb022[0].message, /sessions started in web.*root's edit hook does not run there/);
+  assert.equal(pb022[0].file, 'api/CLAUDE.md');
+  assert.match(pb022[0].message, /sessions started in api, web .*root's edit hook does not run there/);
+  assert.match(pb022[0].evidence, /api\/\.claude\/settings\.json: absent; web\/\.claude\/settings\.json: absent/);
 });
 
 test('PB008: Claude Code personal files are not reported; untracked is high confidence, gitignored low', () => {

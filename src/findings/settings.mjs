@@ -4,7 +4,7 @@
 // read for counts only. Settings are evaluated per start directory: Claude Code reads them from the start directory only. Runtime imports: node:* and sibling modules only.
 import { basename } from 'node:path';
 import { readText } from '../files.mjs';
-import { isExcluded } from '../paths.mjs';
+import { isExcluded, joinPath } from '../paths.mjs';
 import { unboundedOutputHooks } from '../settings.mjs';
 import { finding, fmt, lineOf, permissionCount, plural, quote } from './common.mjs';
 
@@ -117,30 +117,39 @@ function lintConfig(core) {
   return null;
 }
 
-/** For each start directory whose own shared settings run no check on edit, while a linter or formatter is configured. */
+/**
+ * One finding per repository (ruling R19) listing the start directories whose own shared settings run no check on edit,
+ * while a linter or formatter is configured. Hooks are read from the start directory only, so the root's hook does not
+ * cover a session started in an area.
+ */
 function editTimeFindings(core) {
   if (core.texts.size === 0) return [];
   const tool = lintConfig(core);
   if (tool === null) return [];
-  const file = tool.startsWith('package.json') ? 'package.json' : tool;
   const hasEditHook = (dir) => core.hooks.some((h) => h.startDir === dir && h.source === 'shared' && EDIT_HOOK_EVENTS.has(h.event));
-  const out = [];
-  for (const d of core.startDirs) {
-    if (hasEditHook(d.dir)) continue;
-    const s = core.settings.find((x) => x.dir === d.dir);
-    const inherited = d.dir !== '' && hasEditHook('')
-      ? ` The root's edit hook does not run there: Claude Code reads hooks from ${s.sharedPath} only.`
-      : '';
-    out.push(finding('PB022', {
+  const lacking = core.startDirs.map((d) => d.dir).filter((d) => !hasEditHook(d));
+  if (lacking.length === 0) return [];
+  const names = lacking.map(show).sort();
+  const claudeMd = (d) => joinPath(d, 'CLAUDE.md');
+  const file = [claudeMd(lacking[0]), 'CLAUDE.md'].find((f) => core.files.all.has(f)) ?? (tool.startsWith('package.json') ? 'package.json' : tool);
+  const rootHasHook = hasEditHook('');
+  const where = lacking.length === 1 ? sessionsIn(lacking[0]) : `sessions started in ${names.join(', ')}`;
+  const inherited = rootHasHook ? ` The root's edit hook does not run there: Claude Code reads hooks from the start directory's own .claude/settings.json only.` : '';
+  return [
+    finding('PB022', {
       file,
       line: null,
-      key: `start:${d.dir}`,
-      message: `${tool} configures a linter or formatter, but ${sessionsIn(d.dir)} have no shared PreToolUse or PostToolUse hook that runs a check when the agent edits.${inherited}`,
-      evidence: `${s.sharedPath}: ${s.shared === null ? 'absent' : 'no PreToolUse or PostToolUse hook'}`,
+      key: `start:${names.join(',')}`,
+      message: `${tool} configures a linter or formatter, but ${where} have no shared PreToolUse or PostToolUse hook that runs a check when the agent edits.${inherited}`,
+      evidence: lacking
+        .map((d) => {
+          const st = core.settings.find((x) => x.dir === d);
+          return `${st.sharedPath}: ${st.shared === null ? 'absent' : 'no PreToolUse or PostToolUse hook'}`;
+        })
+        .join('; '),
       confidence: 'medium',
-    }));
-  }
-  return out;
+    }),
+  ];
 }
 
 function gotchaFindings(core) {

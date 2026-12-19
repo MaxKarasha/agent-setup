@@ -277,8 +277,9 @@ file out of the report.
 
 **Checks:** instruction files exist, a linter or formatter is configured (eslint, prettier, biome, stylelint, ruff,
 golangci, rubocop, clang-format, rustfmt, swiftlint, php-cs-fixer, or a `lint`/`format` package script), and a start
-directory's own shared settings have no PreToolUse or PostToolUse hook. One finding per such start directory; when the
-root has an edit hook, the message says it does not run for sessions started in the subdirectory. Confidence medium.
+directory's own shared settings have no PreToolUse or PostToolUse hook. One finding per repository lists every such
+start directory; when the root has an edit hook, the message says it does not run for sessions started in those
+directories. Confidence medium.
 
 **Basis (vendor documentation, summary):** "If you keep adding emphasis to a CLAUDE.md line and Claude still misses it,
 that's a sign the line belongs in a hook." (https://code.claude.com/docs/en/best-practices)

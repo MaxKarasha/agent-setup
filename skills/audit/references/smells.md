@@ -285,7 +285,7 @@ Severity low, found by the scanner.
 
 The repository has a linter or formatter but no hook runs it when the agent edits, so style rules rely on prose.
 
-- **Signal:** Instruction files and a lint/format tool configuration exist, and a start directory's own shared settings have no PreToolUse or PostToolUse hook (hooks are not inherited from the root).
+- **Signal:** Instruction files and a lint/format tool configuration exist, and a start directory's own shared settings have no PreToolUse or PostToolUse hook (hooks are not inherited from the root). One finding lists every such start directory.
 - **Fix:** Add a PostToolUse hook on Edit|Write that runs the formatter or linter on the changed file.
 - **When not to act:** CI or a pre-commit hook already gives the agent the same feedback within the session.
 - **Why it matters:** [docs/semantics.md#pb022-no-edit-time-checks](../../../docs/semantics.md#pb022-no-edit-time-checks)
