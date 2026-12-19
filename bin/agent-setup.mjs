@@ -3,6 +3,7 @@
 // `--out` and `--html` files the user names, and the baseline of `check --update-baseline` or `--prune`. With `--html` one compact history file (the trend of the report) goes to
 // the user's cache (`$AGENT_SETUP_CACHE_DIR`, `$XDG_CACHE_HOME/agent-setup`, `~/.cache/agent-setup`, or
 // `%LOCALAPPDATA%\agent-setup`), never into the repository. With no command it runs `scan . --html agent-setup-report.html`.
+// `backup` and `revert` write only under `.agent-setup/` and, on a revert, the files they restore.
 // Exit codes: 0 done, 1 unexpected failure (or a failed `check`, or a report with errors), 2 usage, configuration or input file error.
 // Runtime imports: node:* and ../src only.
 import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
@@ -24,6 +25,7 @@ import { formatSummary, measureStatus, MeasureError, startMeasure, stopMeasure, 
 import { calibrate, CalibrateError, DEFAULT_MODEL, NO_FILES, NO_KEY, pickSamples } from '../src/calibrate.mjs';
 import { safeText } from '../src/safe-text.mjs';
 import { DEFAULT_MAX_SESSIONS, extractSessions } from '../src/sessions.mjs';
+import { backup, BACKUP_DIR, BackupError, recordApplied, revert } from '../src/backup.mjs';
 
 const USAGE = `agent-setup ${VERSION}: audit how a repository's Claude Code instructions load into context.
 
@@ -62,6 +64,15 @@ Usage:
       What agents actually did in this repository: the Bash commands and the Edit/Write/MultiEdit changes recorded in your
       local Claude Code transcripts (~/.claude/projects). Prints JSON, or writes it to --out. Never prints prose or tool
       results; secrets are masked. --since keeps sessions modified on or after that day; --max keeps the newest sessions.
+  agent-setup backup <file>... [--root dir]
+      Before an apply: copy the named files (paths relative to --root, default: the current directory) to
+      .agent-setup/backups/<id>/ with a manifest of SHA-256 hashes, and print the id. A file that does not exist yet is
+      recorded as such. Writes only under .agent-setup/ (add it to .gitignore; this tool does not edit it).
+  agent-setup backup --applied <id> [--root dir]
+      After the apply: record the hashes of the files as they are now, so a revert can tell a hand edit from the apply.
+  agent-setup revert <id> [--root dir] [--force]
+      Restore the files of backup <id>; a file created by the apply is deleted. A file changed by hand since the apply is
+      skipped and reported (exit 1); --force restores everything, also when the apply was not recorded.
   agent-setup version
       Print the version.
 
@@ -352,6 +363,36 @@ function cmdSessions(args, out) {
   return 0;
 }
 
+function cmdBackup(args, out) {
+  const { values, positionals } = parse(args, { root: { type: 'string' }, applied: { type: 'string' } });
+  const root = resolve(values.root ?? '.');
+  requireDir(root, 'root');
+  if (values.applied !== undefined) {
+    if (positionals.length > 0) throw new UsageError('backup --applied takes an id and no files');
+    const applied = recordApplied(root, values.applied);
+    out.stdout(`agent-setup: recorded the state of ${applied.length} ${applied.length === 1 ? 'file' : 'files'} after the apply (backup ${values.applied}).\n`);
+    return 0;
+  }
+  if (positionals.length === 0) throw new UsageError('backup takes at least one <file>');
+  const { id } = backup(root, positionals);
+  out.stdout(`${id}\n`);
+  out.stderr(`agent-setup: backed up ${positionals.length} ${positionals.length === 1 ? 'file' : 'files'} to ${BACKUP_DIR}/${id}/. Add .agent-setup/ to .gitignore (this tool does not edit it).\n`);
+  return 0;
+}
+
+function cmdRevert(args, out) {
+  const { values, positionals } = parse(args, { root: { type: 'string' }, force: { type: 'boolean', default: false } });
+  if (positionals.length !== 1) throw new UsageError('revert takes exactly one <id>');
+  const root = resolve(values.root ?? '.');
+  requireDir(root, 'root');
+  const { restored, skipped } = revert(root, positionals[0], { force: values.force });
+  const lines = [...restored.map((p) => `restored ${p}`), ...skipped.map((s) => `skipped ${s.path}: ${s.reason}`)];
+  // paths come from the repository: a file name must not drive the terminal
+  out.stdout(`${lines.map((l) => stripControls(l)).join('\n')}\n`);
+  if (skipped.length > 0) out.stderr(`agent-setup: ${skipped.length} ${skipped.length === 1 ? 'file was' : 'files were'} left as they are; use --force to restore ${skipped.length === 1 ? 'it' : 'them'} anyway.\n`);
+  return skipped.length > 0 ? 1 : 0;
+}
+
 /** No command: `scan . --html agent-setup-report.html` plus the terminal summary. */
 function cmdDefault(out) {
   return cmdScan(['.', '--html', REPORT_FILE], out);
@@ -386,6 +427,10 @@ function dispatch(argv, out) {
       return cmdCalibrate(args, out);
     case 'sessions':
       return cmdSessions(args, out);
+    case 'backup':
+      return cmdBackup(args, out);
+    case 'revert':
+      return cmdRevert(args, out);
     case 'version':
     case '--version':
     case '-v':
@@ -407,7 +452,7 @@ function fail(e, out) {
     out.stderr(`agent-setup: ${e.message}\n`);
     return e.kind === 'input' ? 2 : 1;
   }
-  if (e instanceof MeasureError) {
+  if (e instanceof MeasureError || e instanceof BackupError) {
     out.stderr(`agent-setup: ${e.message}\n`);
     return 2;
   }
