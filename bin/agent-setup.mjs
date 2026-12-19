@@ -12,7 +12,7 @@ import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { CONFIG_FILE, ConfigError, loadConfig } from '../src/config.mjs';
 import { loadPricing } from '../src/cost.mjs';
-import { appendHistory, historyRecord, readHistory, renderHtml } from '../src/html-report.mjs';
+import { appendHistory, historyRecord, readHistory, renderHtml, stripControls } from '../src/html-report.mjs';
 import { renderSummary } from '../src/summary.mjs';
 import { REPORT_FILE, scan, VERSION } from '../src/scan.mjs';
 import { explain } from '../src/explain.mjs';
@@ -182,7 +182,8 @@ function cmdExplain(args, out) {
   } else {
     lines.push(`Added by touching it: ${fmt(sum('touch'))} tokens (estimated).`);
   }
-  out.stdout(`${lines.join('\n')}\n`);
+  // paths come from the repository: a file name must not drive the terminal
+  out.stdout(`${lines.map((l) => stripControls(l)).join('\n')}\n`);
   return 0;
 }
 

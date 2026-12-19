@@ -44,8 +44,8 @@ const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;
 export const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
 /** C0 and C1 control characters (ESC included), except tab and newline: never printed from repository text. */
 export const stripControls = (s) => String(s).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '');
-/** Redacted, control characters removed, then escaped: the only way text reaches the page. */
-const h = (s) => escapeHtml(stripControls(redactSecretsStrict(String(s ?? ''))));
+/** Control characters removed (first, so none can split a token past redaction), redacted, then escaped: the only way text reaches the page. */
+const h = (s) => escapeHtml(redactSecretsStrict(stripControls(String(s ?? ''))));
 /** `h`, with `backticked` spans as code (the spans are escaped first, so this adds no markup from the input). */
 const md = (s) => h(s).replace(/`([^`]+)`/g, '<code>$1</code>');
 
@@ -90,6 +90,12 @@ function deliveredTokens(area, win) {
   return total;
 }
 
+/** The file a PB001 finding imports, from its evidence ("CLAUDE.md:7: @x → docs/x.yaml, 9,000 chars, hop 1"). */
+const importedPath = (f) => /→ (.+), [\d,]+ chars, hop \d+$/.exec(f.evidence ?? '')?.[1] ?? null;
+
+/** The window name a cut is recorded under (as the load model names it): '200K' up to 200,000 tokens, else '1M'. */
+const cutWindowOf = (w) => (w <= SMALL_WINDOW ? '200K' : '1M');
+
 /** Ordering of the proposals: severity, then confidence, then tokens. */
 function rank(a, b) {
   const sev = SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity);
@@ -111,8 +117,14 @@ function excessOf(scan, rootDir) {
   const b = rootDir.budget;
   const overBudget = b.limit === null ? 0 : Math.max(0, b.tokens - b.limit);
   const inStart = (f) => f.file !== null && startPaths.has(f.file);
-  const startupFindings = scan.findings.filter((f) => STARTUP_EXCESS_IDS.has(f.id) && inStart(f) && !(f.id === 'PB011' && f.line !== null));
-  const startup = Math.min(b.tokens, startupFindings.reduce((n, f) => n + (f.tokens ?? 0), 0));
+  // PB001 names the importer and PB011 (startup variant) the file itself: key both by the loaded file, count it once.
+  const byFile = new Map();
+  for (const f of scan.findings) {
+    if (!STARTUP_EXCESS_IDS.has(f.id) || !inStart(f) || (f.id === 'PB011' && f.line !== null)) continue;
+    const key = f.id === 'PB001' ? (importedPath(f) ?? `${f.id}:${f.file}:${f.line}`) : f.file;
+    byFile.set(key, Math.max(byFile.get(key) ?? 0, f.tokens ?? 0));
+  }
+  const startup = [...byFile.values()].reduce((n, t) => n + t, 0);
   // one pointer line may raise PB005 and PB011 at once: count its target once
   const byLine = new Map();
   for (const f of scan.findings) {
@@ -128,6 +140,8 @@ function excessOf(scan, rootDir) {
  * The numbers of the report. `cost` is `config.cost`, `prices` the price list (`loadPricing()`), `root` the repository
  * path (maturity needs it; without it the level is null), `history` earlier history records.
  */
+export { cutWindowOf };
+
 export function reportMetrics(scan, { cost = DEFAULTS.cost, prices = loadPricing(), root = null, history = [] } = {}) {
   const findings = scan.findings ?? [];
   const rootDir = scan.startDirs.find((d) => d.dir === '.') ?? scan.startDirs[0] ?? null;
@@ -139,11 +153,11 @@ export function reportMetrics(scan, { cost = DEFAULTS.cost, prices = loadPricing
   const window = scan.facts?.contextWindow ?? DEFAULTS.contextWindow;
   const startTokens = rootDir?.tracked.tokens ?? 0;
   const largest = [...(rootDir?.lazy ?? [])].sort((a, b) => b.tokens - a.tokens || a.dir.localeCompare(b.dir))[0] ?? null;
-  const areaTokens = largest ? deliveredTokens(largest, windowName(window)) : null;
+  const areaTokens = largest ? deliveredTokens(largest, cutWindowOf(window)) : null;
   const touchTokens = largest ? startTokens + areaTokens : null;
   let small = null;
   if (window > SMALL_WINDOW) {
-    const smallArea = largest ? deliveredTokens(largest, windowName(SMALL_WINDOW)) : null;
+    const smallArea = largest ? deliveredTokens(largest, '200K') : null;
     small = {
       window: SMALL_WINDOW,
       atStart: contextShare(startTokens, SMALL_WINDOW),
@@ -432,7 +446,7 @@ ${small}
 }
 
 function unseenTile(m) {
-  const configured = windowName(m.share.window);
+  const configured = cutWindowOf(m.share.window);
   const n = m.unseen.length;
   const only = m.unseen.filter((u) => u.id === 'PB003' && u.windows?.length && !u.windows.includes(configured)).length;
   const sub = only ? ` <span class="unit">(${only} only on smaller-window models)</span>` : '';

@@ -4,11 +4,11 @@
 import { SEVERITIES } from './catalog.mjs';
 import { DEFAULTS } from './config.mjs';
 import { loadPricing } from './cost.mjs';
-import { fmt, pct, reportMetrics, stripControls, usd, windowName } from './html-report.mjs';
+import { cutWindowOf, fmt, pct, reportMetrics, stripControls, usd, windowName } from './html-report.mjs';
 import { redactSecretsStrict } from './settings.mjs';
 
 const WIDTH = 110;
-const clean = (s) => stripControls(redactSecretsStrict(String(s).replace(/[\t\n\r]/g, ' ')));
+const clean = (s) => redactSecretsStrict(stripControls(String(s).replace(/[\t\n\r]/g, ' ')));
 const clip = (s) => (s.length > WIDTH ? `${s.slice(0, WIDTH - 1)}…` : s);
 const where = (f) => (f.file ? `${f.file}${f.line ? `:${f.line}` : ''}` : 'repository');
 
@@ -18,7 +18,7 @@ const where = (f) => (f.file ? `${f.file}${f.line ? `:${f.line}` : ''}` : 'repos
  */
 export function renderSummary(scan, cost = DEFAULTS.cost, { prices = loadPricing(), root = null, htmlPath = null } = {}) {
   const m = reportMetrics(scan, { cost, prices, root });
-  const win = windowName(m.share.window);
+  const win = cutWindowOf(m.share.window); // the name PB003 cuts are recorded under
   const lines = [`agent-setup ${m.version}${m.repo ? ` · ${m.repo}` : ''} · ${String(m.date).slice(0, 10)} · all numbers estimated`];
 
   const amount = usd(m.excess.cost.perTeamMonth);
@@ -27,7 +27,7 @@ export function renderSummary(scan, cost = DEFAULTS.cost, { prices = loadPricing
     : `Excess context: ${amount} per team-month (${fmt(m.excess.tokens)} tokens per session; ${m.model}, prices of ${m.pricing.date})`);
 
   const touch = m.share.area === null ? '' : `; ${pct(m.share.afterTouch)} after first touch of ${m.share.area}/`;
-  lines.push(`Context share: ${pct(m.share.atStart)} of a ${win} window at start${touch}`);
+  lines.push(`Context share: ${pct(m.share.atStart)} of a ${windowName(m.share.window)} window at start${touch}`);
 
   const unseen = m.unseen.map((u) => {
     if (u.id !== 'PB003' || !u.windows?.length) return `${u.id} ${u.file ?? 'repository'}`;

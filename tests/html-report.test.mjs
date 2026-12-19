@@ -126,6 +126,22 @@ test('context share: at start and after first touch of the largest area, with th
   assert.match(page, /On a 200,000-token window: 1\.4% at start, 7\.1% after that touch \(\+11,418 tokens delivered; the size cap cuts the rest\)/);
 });
 
+test('context share: a non-default window (500K) uses the cut of the 1M rule, not the whole area', () => {
+  const root = materializeBloated();
+  writeFileSync(join(root, '.agent-setup.json'), '{"contextWindow": 500000}');
+  const result = scan(root, { home: HOME });
+  const area = result.startDirs.find((d) => d.dir === '.').lazy.find((a) => a.dir === 'web');
+  const cut = area.truncation.find((c) => c.window === '1M');
+  assert.ok(cut, 'loadmodel records the cut under 1M for a 500K window');
+  const m = reportMetrics(result, { cost: DEFAULTS.cost, prices: PRICING, root });
+  assert.equal(m.share.window, 500000);
+  assert.equal(m.share.areaTokens, Math.round((45715 * (160000 - cut.t.lostChars)) / 160000));
+  assert.ok(m.share.areaTokens < 45715);
+  assert.equal(m.share.small.areaTokens, Math.round((45715 * (160000 - 120039)) / 160000));
+  const text = renderSummary(result, DEFAULTS.cost, { prices: PRICING, root, htmlPath: 'r.html' });
+  assert.match(text, /of a 500K window at start/);
+});
+
 test('context share: an area nobody cuts counts in full on both windows', () => {
   const { root, result } = scanned('drift');
   const m = reportMetrics(result, { cost: DEFAULTS.cost, prices: PRICING, root });
@@ -192,15 +208,18 @@ test('excess: over budget beyond an eager import counts the budget excess once, 
   assert.ok(text.includes(`${m.excess.overBudget.toLocaleString('en-US')} over the class S budget of 2,000, of which ${eager.toLocaleString('en-US')} are eager imports or decision history`), text);
 });
 
-test('excess: startup history counted by PB001 and PB011 is capped at the start tokens; the budget excess is not added', () => {
-  const { result, m, page } = metricsOf({ '.agent-setup.json': '{"class":"S"}', 'CLAUDE.md': '# P\n\n@docs/adr/0001-use-x.md\n', 'docs/adr/0001-use-x.md': adr(1, 'Use X', 200), ...adrs });
-  const ids = result.findings.map((f) => f.id);
-  assert.ok(ids.includes('PB001') && ids.includes('PB011'));
-  assert.equal(result.findings.find((f) => f.id === 'PB011').line, null); // the startup variant
+test('excess: an imported decision record raising PB001 and PB011 counts once; the budget excess is not added', () => {
+  const { result, m, page } = metricsOf({ '.agent-setup.json': '{"class":"S"}', 'CLAUDE.md': `# P\n\n@docs/adr/0001-use-x.md\n\n${prose(40)}`, 'docs/adr/0001-use-x.md': adr(1, 'Use X', 200), ...adrs });
+  const pb001 = result.findings.find((f) => f.id === 'PB001');
+  const pb011 = result.findings.find((f) => f.id === 'PB011');
+  assert.equal(pb011.line, null); // the startup variant
+  assert.equal(pb011.file, 'docs/adr/0001-use-x.md');
+  assert.equal(pb001.tokens, pb011.tokens);
   const b = m.excess.budget;
-  assert.ok(m.excess.overBudget > 0 && m.excess.overBudget < b.tokens);
-  assert.equal(m.excess.startup, b.tokens); // 2 × the import, capped
-  assert.equal(m.excess.tokens, b.tokens);
+  assert.ok(m.excess.overBudget > 0 && m.excess.overBudget < pb001.tokens);
+  assert.equal(m.excess.startup, pb001.tokens); // the record once, not twice
+  assert.ok(m.excess.startup < b.tokens - 500, 'the start file\'s own prose is not counted as eager');
+  assert.equal(m.excess.tokens, pb001.tokens);
   assert.equal(m.excess.pointers, 0);
   assert.match(moneyText(page), /the two overlap, so only the larger counts/);
 });
@@ -343,6 +362,27 @@ test('summary: at most 20 plain lines with the four numbers, ending with the HTM
     assert.match(lines.at(-1), /agent-setup-report\.html$/);
     assert.doesNotMatch(text, /\x1b\[/); // no colour codes
   }
+});
+
+test('a control character inside a token cannot hide it from redaction', () => {
+  const { root, result } = scanned('bloated');
+  const tainted = structuredClone(result);
+  tainted.findings[0].evidence = 'key ghp_abcd\x1befghijklmnopqrstuvwxyz0123456789 here';
+  tainted.findings[0].file = 'ghp_abcd\u0007efghijklmnopqrstuvwxyz0123456789.md';
+  const page = renderHtml(tainted, { cost: DEFAULTS.cost, prices: PRICING, root });
+  const text = renderSummary(tainted, DEFAULTS.cost, { prices: PRICING, root, htmlPath: 'r.html' });
+  for (const out of [page, text]) {
+    assert.ok(!out.includes('efghijklmnop'), 'the token is redacted');
+    assert.ok(out.includes('ghp_…'));
+  }
+});
+
+test('CLI: explain prints no control characters from file names', { skip: process.platform === 'win32' && 'file names cannot hold control characters on Windows' }, () => {
+  const root = makeRepo({ 'CLAUDE.md': '# P\n', '.claude/rules/a\x1b[2Jb.md': '# Rule\n\nKeep it short.\n' });
+  const res = cli(['explain', '.', '--root', root, '--home', HOME], root);
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(res.stdout.includes('.claude/rules/a[2Jb.md'));
+  assert.doesNotMatch(res.stdout, /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/);
 });
 
 test('summary: control characters from repository text never reach the terminal', () => {
