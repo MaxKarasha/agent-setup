@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { EventEmitter } from 'node:events';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -10,7 +10,7 @@ import { factsNotice, parseVersion, resolveClaude } from '../src/claude-version.
 import { factsSource, renderHtml } from '../src/html-report.mjs';
 import { scan } from '../src/scan.mjs';
 import { runVerify } from '../src/verify-cli.mjs';
-import { ancestorInstructions, compare, DENY_RULES, FIXTURE, insideTempDir, LOG_ENV, LOGGER_SOURCE, mergeConfig, PROBES, scratchDir, sessionArgs, SESSIONS, spawnProcess, VerifyError, writeFixture } from '../src/verify.mjs';
+import { ancestorInstructions, compare, DENY_RULES, relToRepo, FIXTURE, insideTempDir, LOG_ENV, LOGGER_SOURCE, mergeConfig, PROBES, scratchDir, sessionArgs, SESSIONS, spawnProcess, VerifyError, writeFixture } from '../src/verify.mjs';
 import { makeRepo, ROOT, tempDir } from './helpers.mjs';
 
 const CLI = join(ROOT, 'cli', 'agent-setup.mjs');
@@ -19,6 +19,9 @@ const STAMP = '2026-12-19T10-20-30-456Z';
 
 /** Claude Code as the measurement found it on 2.1.353. A test changes one behaviour at a time. */
 const MEASURED = { grepLoadsRule: false, inherit: true, ancestorImports: false, sharedBelow: false, localBelow: true, runsTool: true, denyRoot: true, denyBelow: false };
+
+/** On Windows, the path with its drive letter in the other case (C:\\ → c:\\), as another process may report it. */
+const winForm = (p) => (process.platform === 'win32' ? p.replace(/^([A-Za-z]):/, (m, d) => `${d === d.toUpperCase() ? d.toLowerCase() : d.toUpperCase()}:`) : p);
 
 /**
  * A fake `claude`: from the session's cwd and tools it decides what a real one would load under `world`, and writes the
@@ -31,15 +34,17 @@ function fakeClaude(world = {}, { result = {}, fail = null } = {}) {
     calls.push({ args, cwd, env, timeoutMs });
     if (fail) return { code: null, stdout: '', stderr: '', timedOut: false, error: null, ...fail };
     const app = cwd.endsWith(`${join('repo', 'app')}`);
-    const denials = [];
-    const deny = (rel) => denials.push({ tool_name: 'Read', tool_use_id: 't', tool_input: { file_path: join(repo, ...rel.split('/')) } });
-    const readOk = (rel) => log('flag', { hook_event_name: 'PostToolUse', tool_name: 'Read', tool_file_path: join(repo, ...rel.split('/')) });
     const repo = app ? dirname(cwd) : cwd;
+    // what Claude Code reports may name the same file in another form: on Windows, another drive-letter case
+    const at = (rel) => winForm(join(repo, ...rel.split('/')));
+    const denials = [];
+    const deny = (rel) => denials.push({ tool_name: 'Read', tool_use_id: 't', tool_input: { file_path: at(rel) } });
+    const readOk = (rel) => log('flag', { hook_event_name: 'PostToolUse', tool_name: 'Read', tool_file_path: at(rel) });
     const tools = args[args.indexOf('--tools') + 1];
     const logs = env[LOG_ENV];
     mkdirSync(logs, { recursive: true });
     const log = (source, payload) => writeFileSync(join(logs, `${source}.jsonl`), `${JSON.stringify(payload)}\n`, { flag: 'a' });
-    const load = (rel, reason = 'session_start') => ({ hook_event_name: 'InstructionsLoaded', file_path: join(repo, ...rel.split('/')), load_reason: reason, memory_type: 'Project' });
+    const load = (rel, reason = 'session_start') => ({ hook_event_name: 'InstructionsLoaded', file_path: at(rel), load_reason: reason, memory_type: 'Project' });
     const user = { hook_event_name: 'InstructionsLoaded', file_path: join(tmpdir(), 'home', '.claude', 'CLAUDE.md'), load_reason: 'session_start', memory_type: 'User' };
     log('flag', user);
     if (app && tools === 'Read') {
@@ -84,7 +89,7 @@ async function verify(args, { world, runner, root = makeRepo({ 'README.md': 'x\n
   const cache = tempDir('agent-setup-verify-cache-');
   const fake = runner ?? fakeClaude(world);
   const o = capture();
-  const code = await runVerify(args, o.io, { runner: fake, version: () => '2.1.353', isTTY: () => false, env: { AGENT_SETUP_CACHE_DIR: cache }, now: () => NOW, roots: [], cwd: () => root, home: tempDir('agent-setup-home-'), ...deps });
+  const code = await runVerify(args, o.io, { runner: fake, version: () => '2.1.353', isTTY: () => false, env: { AGENT_SETUP_CACHE_DIR: cache }, now: () => NOW, roots: [], cwd: () => root, ...deps });
   return { code, ...o, runner: fake, root, cache, scratch: join(cache, 'verify', STAMP) };
 }
 
@@ -117,7 +122,9 @@ test('verify CLI: refuses a temp-dir cache with exit 2 before running anything',
 test('verify: a CLAUDE.md, CLAUDE.local.md or .claude above the scratch folder is refused; ~/.claude is the user layer', async () => {
   const home = tempDir('agent-setup-home-');
   mkdirSync(join(home, '.claude'));
-  assert.equal(ancestorInstructions(join(home, '.cache', 'agent-setup', 'verify', STAMP), { home }), null);
+  // only what lies above `home` can be found (the machine's own folders, e.g. the Windows temp dir's parents)
+  const found = ancestorInstructions(join(home, '.cache', 'agent-setup', 'verify', STAMP), { home });
+  assert.ok(found === null || relative(home, found).startsWith('..'), `${found} is the user layer`);
   for (const name of ['CLAUDE.md', 'CLAUDE.local.md', '.claude']) {
     const top = tempDir('agent-setup-anc-');
     if (name === '.claude') mkdirSync(join(top, name));
@@ -185,6 +192,22 @@ test('verify: session arguments (headless, model, 3 turns, JSON, minimal tools, 
   assert.equal(val(appArgs, '--tools'), '');
   assert.ok(!appArgs.includes('--allowedTools'));
   assert.equal(app.cwd, 'app');
+});
+
+test('verify: relToRepo matches every form of a path and keeps its case (Windows: separators, drive case, case-insensitive)', () => {
+  const win = { platform: 'win32' };
+  const repo = 'C:\\Users\\RUNNER~1\\AppData\\Local\\agent-setup\\verify\\T\\repo';
+  assert.equal(relToRepo(repo, 'c:\\users\\runner~1\\AppData\\Local\\agent-setup\\verify\\T\\repo\\app\\CLAUDE.md', win), 'app/CLAUDE.md');
+  assert.equal(relToRepo(repo, 'C:/Users/RUNNER~1/AppData/Local/agent-setup/verify/T/repo/.claude/rules/style.md', win), '.claude/rules/style.md');
+  assert.equal(relToRepo(repo, 'C:\\Users\\RUNNER~1\\AppData\\Local\\agent-setup\\verify\\T\\repository\\CLAUDE.md', win), null, 'a sibling with the same prefix is outside');
+  assert.equal(relToRepo(repo, 'C:\\Users\\other\\.claude\\CLAUDE.md', win), null);
+  // a real directory reached through a symlinked or short-named form resolves too
+  const dir = tempDir('agent-setup-rel-');
+  mkdirSync(join(dir, 'repo', 'app'), { recursive: true });
+  writeFileSync(join(dir, 'repo', 'app', 'CLAUDE.md'), '');
+  const real = realpathSync.native(join(dir, 'repo'));
+  assert.equal(relToRepo(join(dir, 'repo'), join(real, 'app', 'CLAUDE.md')), 'app/CLAUDE.md');
+  assert.equal(relToRepo(real, join(dir, 'repo', 'app', 'CLAUDE.md')), 'app/CLAUDE.md');
 });
 
 // --- the run ----------------------------------------------------------------------------------------------------
@@ -262,7 +285,7 @@ test('verify CLI: Ctrl-C during the sessions removes the scratch folder and exit
 test('verify: the plan says which key is billed when ANTHROPIC_API_KEY is set, and that larger models cost more', async () => {
   const cache = tempDir('agent-setup-verify-cache-');
   const o = capture();
-  await runVerify(['--model', 'opus'], o.io, { runner: fakeClaude(), version: () => '2.1.353', isTTY: () => false, env: { AGENT_SETUP_CACHE_DIR: cache, ANTHROPIC_API_KEY: 'k' }, roots: [], home: tempDir('agent-setup-home-') });
+  await runVerify(['--model', 'opus'], o.io, { runner: fakeClaude(), version: () => '2.1.353', isTTY: () => false, env: { AGENT_SETUP_CACHE_DIR: cache, ANTHROPIC_API_KEY: 'k' }, roots: [] });
   assert.match(o.err, /ANTHROPIC_API_KEY is set, so Claude Code bills that key/);
   assert.match(o.err, /more than the few cents of haiku, on a larger model/);
   assert.doesNotMatch(o.err, /\bk\b.*bills/, 'the key itself is never printed');

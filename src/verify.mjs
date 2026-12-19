@@ -33,19 +33,39 @@ export class VerifyError extends Error {
 
 // --- scratch folder ---------------------------------------------------------------------------------------------
 
-const realOrResolved = (p) => {
-  try {
-    return realpathSync(p);
-  } catch {
-    return resolve(p);
+/**
+ * The forms of `p` that name the same place: as resolved, and with its nearest existing ancestor through realpath and
+ * realpath.native (symlinks such as macOS /var → /private/var; Windows 8.3 short names such as RUNNER~1).
+ */
+function pathForms(p) {
+  const abs = resolve(p);
+  const forms = [abs];
+  let base = abs;
+  const rest = [];
+  for (;;) {
+    if (existsSync(base)) {
+      for (const real of [realpathSync, realpathSync.native]) {
+        try {
+          forms.push(join(real(base), ...rest));
+        } catch {
+          // keep the other forms
+        }
+      }
+      break;
+    }
+    const up = dirname(base);
+    if (up === base) break;
+    rest.unshift(base.slice(up.length).replace(/^[\\/]+/, ''));
+    base = up;
   }
-};
+  return [...new Set(forms)];
+}
 
 /** The system temp directories, resolved: sessions whose working directory lies in one loaded no project instructions. */
 export function tempRoots(env = process.env) {
   const roots = [tmpdir(), env.TMPDIR, env.TEMP, env.TMP];
   if (process.platform !== 'win32') roots.push('/tmp', '/private/tmp', '/var/folders', '/private/var/folders');
-  return [...new Set(roots.filter(Boolean).flatMap((r) => [resolve(r), realOrResolved(r)]))];
+  return [...new Set(roots.filter(Boolean).flatMap(pathForms))];
 }
 
 const isInside = (dir, path) => {
@@ -55,7 +75,7 @@ const isInside = (dir, path) => {
 
 /** True when `path` (or what it resolves to) lies inside one of `roots`. */
 export function insideTempDir(path, roots = tempRoots()) {
-  const candidates = [resolve(path), realOrResolved(path)];
+  const candidates = pathForms(path);
   return roots.some((root) => candidates.some((p) => isInside(root, p)));
 }
 
@@ -76,12 +96,13 @@ const ANCESTOR_INSTRUCTIONS = ['CLAUDE.md', 'CLAUDE.local.md', '.claude'];
  * user layer, excepted), or null. Such a file would load into every probe session and send it to the model.
  */
 export function ancestorInstructions(dir, { home = homedir() } = {}) {
-  const userDir = resolve(home, '.claude');
+  const fold = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
+  const userDirs = new Set(pathForms(join(home, '.claude')).map(fold));
   let d = dirname(resolve(dir));
   for (;;) {
     for (const name of ANCESTOR_INSTRUCTIONS) {
       const p = join(d, name);
-      if (p !== userDir && existsSync(p)) return p;
+      if (existsSync(p) && !pathForms(p).some((f) => userDirs.has(fold(f)))) return p;
     }
     const up = dirname(d);
     if (up === d) return null;
@@ -321,14 +342,21 @@ export async function runSessions(dir, { repo, flagSettings }, { runner = spawnC
 
 // --- observations -----------------------------------------------------------------------------------------------
 
-/** `path` as a POSIX path relative to the fixture repository, or null when it lies outside. */
-function relToRepo(repo, path) {
+/**
+ * `path` as a POSIX path relative to the fixture repository `repo`, or null when it lies outside. Both sides are
+ * compared in every form (`pathForms`) with `/` separators, and case-insensitively on Windows; the result keeps the
+ * case of `path`, so it can be compared with the fixture's names (`app/CLAUDE.md`).
+ */
+export function relToRepo(repo, path, { platform = process.platform } = {}) {
   if (typeof path !== 'string' || path === '') return null;
-  const norm = (p) => slash(p).replace(/\\/g, '/');
-  const fold = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
-  const p = fold(norm(path));
-  for (const base of new Set([repo, realOrResolved(repo)].map((b) => fold(norm(b))))) {
-    if (p.startsWith(`${base}/`)) return p.slice(base.length + 1);
+  const win = platform === 'win32';
+  const norm = (p) => p.replace(/\\/g, '/').replace(/\/+$/, '');
+  const key = (p) => (win ? p.toLowerCase() : p);
+  const forms = (p) => [...new Set([p, ...pathForms(p)].map(norm))];
+  const bases = forms(repo).map(key);
+  for (const form of forms(path)) {
+    const k = key(form);
+    for (const b of bases) if (k.startsWith(`${b}/`)) return form.slice(b.length + 1);
   }
   return null;
 }
