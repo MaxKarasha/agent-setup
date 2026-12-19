@@ -144,3 +144,12 @@ test('PB028 ignores an absolute import: it points outside the repository', () =>
   const r = run(makeRepo({ 'CLAUDE.md': '# Root\n\n@/etc/hosts\n@C:/Windows/win.ini\n', 'pkg/CLAUDE.md': '# Pkg\n' }));
   assert.deepEqual(byId(r, 'PB028'), []);
 });
+
+test('PB027 is silent when facts.sharedSettingsApplyBelowRoot is true (re-measured by verify)', () => {
+  const root = materialize('subdir-traps');
+  writeFileSync(join(root, '.agent-setup.json'), JSON.stringify({ facts: { sharedSettingsApplyBelowRoot: true } }));
+  const r = run(root);
+  assert.equal(byId(r, 'PB027').length, 0);
+  assert.equal(byId(r, 'PB028').length, 2, 'PB028 does not depend on that fact');
+  assert.equal(r.facts.sharedSettingsApplyBelowRoot, true);
+});

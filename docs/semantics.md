@@ -26,6 +26,31 @@ subdirectories (measured: loading facts, addendum "Shared versus local settings"
 local deny rule was not tested). The scanner still models a start directory's own
 local file only; see the gate record.
 
+## Loading facts
+
+The load model and two findings rest on boolean facts held in `facts` of `.agent-setup.json`. The defaults were
+measured on Claude Code 2.1.353 (loading facts). `agent-setup verify` re-measures them on the installed version with a
+few headless sessions on a synthetic repository, and `verify --write` stores the observed values together with
+`factsMeasured: {claudeVersion, model, date}`. When `factsMeasured` names a version and the installed `claude --version`
+differs, `scan` and `check` print one line saying so; without `factsMeasured`, or without the `claude` CLI, they print
+nothing. The HTML report names the source: "facts measured on Claude Code X", or "facts as measured by agent-setup on
+Claude Code 2.1.353 (default)".
+
+| Key | Default | What it changes | `verify` probe |
+|-----|---------|-----------------|----------------|
+| `inheritDotClaudeFromAncestors` | `true` | The `.claude/rules` of the start directory's ancestors load (false: only the start directory's own). Ancestor `CLAUDE.md` files are always modelled as loading. | `ancestor-rules`: a rule without `paths` in the root `.claude/rules` loads for a session started in `app/` |
+| `ancestorImportsLoad` | `false` | `@imports` of an ancestor `CLAUDE.md` load for a session started below it; PB028 is silent when true. | `ancestor-import`: the root `CLAUDE.md`'s `@imp/imported.md` loads for a session started in `app/` |
+| `sharedSettingsApplyBelowRoot` | `false` | The root shared `.claude/settings.json` applies to sessions started in a subdirectory; PB027 is silent when true. | `shared-settings-subdir`: an `InstructionsLoaded` hook in the root `.claude/settings.json` fires for a session started in `app/` |
+| `grepTriggersPathRules` | `false` | Recorded only: the load model triggers path rules and nested `CLAUDE.md` on Read and Write, whatever the value. | `grep-no-path-rule`: a Grep over `*.scss` at the root loads the rule with `paths: ["**/*.scss"]` |
+| `globTriggersPathRules` | `false` | Recorded only, as above. | none |
+| `startupFilesTruncated` | `false` | Recorded only: startup files are modelled whole. | none |
+
+`verify` also runs two probes without a key, for behaviour the load model assumes outright: `read-loads-path-rule`
+(Read of `app/x.scss` loads the path rule and `app/CLAUDE.md`) and `local-settings-subdir` (a hook in the root
+`.claude/settings.local.json` fires for a session started in `app/`). A probe is "unclear", and `--write` stores nothing,
+when its control fails: the probed tool did not run, the session loaded no project instructions, or a project hook did
+not fire even at the root.
+
 Each finding's `fingerprint` hashes its id, its file and an identity key inside that file: the pointer target, the
 glob, the registry row and issue, the start directory, or a digest of a secret (never the secret). Line numbers and
 other numbers are not part of it, so a `keep` verdict survives edits that move lines.
@@ -366,7 +391,8 @@ not a source: a hook in it was logged for subdirectory sessions. A directory's o
 they are one developer's, not the team's. Only command hooks count; prompt and http hooks are not. Severity high.
 Confidence is high when the lost set includes a `Read(...)` deny rule or an `InstructionsLoaded` hook event (the kinds
 measured) and medium otherwise. Default mode `warn`. A `keep` verdict or `off` mode on PB027 also silences the PB022
-report of the same gap, because PB022 never repeats a gap the root's edit hook leaves in a subdirectory.
+report of the same gap, because PB022 never repeats a gap the root's edit hook leaves in a subdirectory. Silent when
+`facts.sharedSettingsApplyBelowRoot` is true (see [Loading facts](#loading-facts)).
 
 **Basis (vendor documentation):** "Claude Code reads the shared `.claude/settings.json` from the session's primary
 working directory, so to use a file committed at the repository root, start Claude Code there."

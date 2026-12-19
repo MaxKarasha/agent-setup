@@ -37,8 +37,15 @@ export const DEFAULTS = {
     globTriggersPathRules: false,
     startupFilesTruncated: false,
     ancestorImportsLoad: false,
+    sharedSettingsApplyBelowRoot: false,
   },
+  // Where `facts` were measured: {claudeVersion, model, date}, written by `agent-setup verify --write`. null: the
+  // defaults above, measured by agent-setup on Claude Code FACTS_VERSION.
+  factsMeasured: null,
 };
+
+/** The Claude Code version the default `facts` were measured on (docs/research/2026-12-19-loading-facts.md). */
+export const FACTS_VERSION = '2.1.353';
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -141,6 +148,12 @@ export function configProblem(user) {
   if ('facts' in user) {
     if (!isPlainObject(user.facts)) return `facts must be an object, got ${describe(user.facts)}`;
     for (const [k, v] of Object.entries(user.facts)) if (typeof v !== 'boolean') return `facts.${k} must be true or false, got ${describe(v)}`;
+  }
+  if ('factsMeasured' in user && user.factsMeasured !== null) {
+    if (!isPlainObject(user.factsMeasured)) return `factsMeasured must be an object or null, got ${describe(user.factsMeasured)}`;
+    for (const k of ['claudeVersion', 'model', 'date']) {
+      if (k in user.factsMeasured && typeof user.factsMeasured[k] !== 'string') return `factsMeasured.${k} must be a string, got ${describe(user.factsMeasured[k])}`;
+    }
   }
   return null;
 }

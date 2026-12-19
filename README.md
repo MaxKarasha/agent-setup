@@ -36,6 +36,16 @@ exist or exists only on the author's machine (PB007, PB008). The [smell catalog]
 lists all 28 deterministic checks, and [docs/semantics.md](docs/semantics.md) cites the documented or measured
 behaviour each relies on.
 
+## Facts go stale? Re-measure them
+
+These facts come from one Claude Code version, and the scanner relies on them. `npx agent-setup verify` re-measures
+them on the version you have installed: it writes a small synthetic repository to your user cache (not the system
+temp dir), runs three headless `claude -p` sessions on `haiku` with hooks that log what loads, and prints each probe
+with what the scanner expects, what was observed and whether they match. It asks first; our run took 15 seconds and
+cost under a cent (measured, as reported by Claude Code). `--write` stores the observed facts and the version in
+`.agent-setup.json`, and from then on `scan` and `check` print one line when the installed Claude Code differs from
+it. It needs your Claude Code login, so it never runs in CI by itself.
+
 ## The CI gate
 
 `dist/agent-setup-check.mjs` is the scanner as one file with no dependencies. Copy it into your repository as
@@ -161,9 +171,11 @@ until the text it is about changes.
 
 ## Privacy
 
-The CLI sends nothing anywhere, with one exception you have to invoke: `agent-setup calibrate`, run with
+The CLI sends nothing anywhere, with two exceptions you have to invoke. `agent-setup calibrate`, run with
 `ANTHROPIC_API_KEY` set, sends the 10 largest instruction files (`CLAUDE.md` and `AGENTS.md` at any depth, and
-`.claude/rules`), with secrets redacted, to the Anthropic API's token-counting endpoint. It runs no repository code
+`.claude/rules`), with secrets redacted, to the Anthropic API's token-counting endpoint. `agent-setup verify` runs
+headless Claude Code sessions that send its synthetic repository, its probe prompts and, as in any session, your
+`~/.claude/CLAUDE.md` to the model; nothing from your repository. It runs no repository code
 unless you pass `scan --run-hooks`, which executes the repository's SessionStart hooks to measure their output.
 
 By default the scan also reads your personal layer: `~/.claude/CLAUDE.md`, the rules in `~/.claude/rules` that have no

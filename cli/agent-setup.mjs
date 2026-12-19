@@ -23,6 +23,8 @@ import { SEVERITIES } from '../src/catalog.mjs';
 import { fmt } from '../src/findings/common.mjs';
 import { formatSummary, measureStatus, MeasureError, startMeasure, stopMeasure, STATE_FILE, WORK_DIR } from '../src/measure.mjs';
 import { calibrate, CalibrateError, DEFAULT_MODEL, NO_FILES, NO_KEY, pickSamples } from '../src/calibrate.mjs';
+import { factsNotice } from '../src/claude-version.mjs';
+import { runVerify } from '../src/verify-cli.mjs';
 import { safeText } from '../src/safe-text.mjs';
 import { DEFAULT_MAX_SESSIONS, extractSessions } from '../src/sessions.mjs';
 import { backup, BACKUP_DIR, BackupError, recordApplied, revert } from '../src/backup.mjs';
@@ -60,6 +62,11 @@ Usage:
       Compare the estimate with the token count of the Anthropic API on the repository's CLAUDE.md, AGENTS.md and
       .claude/rules files. Needs ANTHROPIC_API_KEY; sends the text of those files (secrets redacted) to the API and
       prints the ratio (model: $AGENT_SETUP_MODEL, default ${DEFAULT_MODEL}).
+  agent-setup verify [--model haiku] [--yes] [--write] [--keep] [--root dir]
+      Re-measure the loading facts the scanner relies on, on your installed Claude Code: a few headless "claude -p"
+      sessions on a synthetic repository in the user cache (a few cents, on your login; it asks first, needs --yes
+      outside a terminal, never runs in CI by itself). Prints probe, expected, observed, match; exit 0 all match, 1 a
+      difference, 2 an error. --write stores the observed facts and the version in .agent-setup.json. See "verify --help".
   agent-setup sessions [root] [--since YYYY-MM-DD] [--max ${DEFAULT_MAX_SESSIONS}] [--out file] [--home dir]
       What agents actually did in this repository: the Bash commands and the Edit/Write/MultiEdit changes recorded in your
       local Claude Code transcripts (~/.claude/projects). Prints JSON, or writes it to --out. Never prints prose or tool
@@ -130,6 +137,8 @@ function cmdScan(args, out) {
     home: values.home ? resolve(values.home) : homedir(),
     exclude: [values.out, values.html].map((f) => insideRoot(root, f)).filter(Boolean),
   });
+  const notice = factsNotice(result.factsMeasured);
+  if (notice) out.stderr(notice);
   const json = `${JSON.stringify(result, null, 2)}\n`;
   if (values.html !== undefined) {
     const summary = writeReport(root, result, values.html, out);
@@ -403,7 +412,7 @@ function cmdDefault(out) {
   return cmdScan(['.', '--html', REPORT_FILE], out);
 }
 
-/** Runs `argv`. Returns the exit code, or a promise of it for the commands that wait for the network (`calibrate`). */
+/** Runs `argv`. Returns the exit code, or a promise of it for the commands that wait (`calibrate`, `verify`). */
 export function main(argv, out = { stdout: (s) => process.stdout.write(s), stderr: (s) => process.stderr.write(s) }) {
   try {
     const code = dispatch(argv, out);
@@ -432,6 +441,8 @@ function dispatch(argv, out) {
       return cmdCalibrate(args, out);
     case 'sessions':
       return cmdSessions(args, out);
+    case 'verify':
+      return runVerify(args, out);
     case 'backup':
       return cmdBackup(args, out);
     case 'revert':

@@ -343,6 +343,7 @@ export function scan(root, opts = {}) {
       truncationLimit: core.config.truncationLimit,
       truncationLimit200k: core.config.truncationLimit200k,
     },
+    factsMeasured: core.config.factsMeasured,
     profile: { ...p, locLabel: p.locExact ? 'measured' : 'estimated' },
     startDirs: core.startDirs.map((d) => ({
       dir: showDir(d.dir),

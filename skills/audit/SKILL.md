@@ -44,8 +44,10 @@ Ground rules for every step:
    `--run-hooks` only with consent (a). Without consent (b), first create the empty directory
    `.agent-setup/empty-home` and add `--home .agent-setup/empty-home`, so the scan reads no personal file. Keep its terminal summary: money, context share, unseen rules and maturity
    come from there. With consent (b), run `agent-setup sessions --out .agent-setup/sessions.json`. If
-   `.agent-setup/loads.jsonl` exists (from `/agent-setup:measure`), it is measured load evidence: use it. Done when
-   the files exist.
+   `.agent-setup/loads.jsonl` exists (from `/agent-setup:measure`), it is measured load evidence: use it. If the scan
+   prints "facts were measured on X; installed Y", or `claude --version` differs from the facts' version
+   (`factsMeasured.claudeVersion` in scan.json, else 2.1.353), propose `agent-setup verify` to the user (a few cents on
+   their login; run it only on a yes). Done when the files exist.
 
 4. Scale. Class S or M (`profile.class`): judge inline. Class L or XL: read `references/fan-out.md` and dispatch
    one subagent per area. Done when every area has returned its findings.

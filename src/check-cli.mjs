@@ -6,7 +6,8 @@ import { realpathSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { CONFIG_FILE, ConfigError } from './config.mjs';
+import { factsNotice } from './claude-version.mjs';
+import { CONFIG_FILE, ConfigError, loadConfig } from './config.mjs';
 import { BASELINE_FILE, check, CheckError, MAX_LEVEL, WriteError, writeChecked } from './check.mjs';
 import { formatGithub, formatGitlab, formatSarif, formatText } from './formats.mjs';
 import { safeText } from './safe-text.mjs';
@@ -100,6 +101,8 @@ export function runCheck(args, out, name = 'agent-setup check') {
     const result = check(root, { updateBaseline: values['update-baseline'], prune: values.prune, minLevel });
     if (file) writeChecked(values.out ?? file.out, file.render(result), '--out');
     out.stdout(values.format === 'github' ? formatGithub(result) : formatText(result));
+    const notice = factsNotice(loadConfig(root).factsMeasured);
+    if (notice) out.stderr(notice);
     return result.exitCode;
   } catch (e) {
     if (e instanceof ConfigError) {

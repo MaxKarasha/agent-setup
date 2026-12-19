@@ -9,7 +9,7 @@ import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } fro
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { byId, EFFORTS, SEVERITIES } from './catalog.mjs';
-import { DEFAULTS } from './config.mjs';
+import { DEFAULTS, FACTS_VERSION } from './config.mjs';
 import { contextShare, costOf, loadPricing, pricesFor } from './cost.mjs';
 import { maturity } from './maturity.mjs';
 import { PACKAGE } from './package.mjs';
@@ -554,6 +554,14 @@ function footer(m) {
  * `root` (repository path: maturity needs it, and the page names the repository after its directory), `history`
  * (earlier history records, for the trend table), `lang` (only 'en' in v0.1).
  */
+/** Which loading facts the report rests on: this repository's own measurement (`verify --write`) or the defaults. */
+export function factsSource(measured) {
+  if (typeof measured?.claudeVersion === 'string') {
+    return `facts measured on Claude Code ${measured.claudeVersion}${typeof measured.date === 'string' ? ` (${measured.date})` : ''}`;
+  }
+  return `facts as measured by agent-setup on Claude Code ${FACTS_VERSION} (default)`;
+}
+
 // v0.1 has English strings only: any `lang` renders English.
 const htmlLang = () => 'en';
 
@@ -562,7 +570,7 @@ export function renderHtml(scan, { cost = DEFAULTS.cost, prices = loadPricing(),
   const repo = m.repo ?? 'Repository';
   const date = String(m.date ?? '').slice(0, 10);
   const prof = m.profile ?? {};
-  const facts = [date, `agent-setup ${m.version}`, prof.class ? `class ${prof.class}` : null, Number.isFinite(prof.files) ? `${fmt(prof.files)} files` : null, m.git === false ? 'not a git repository' : null].filter(Boolean);
+  const facts = [date, `agent-setup ${m.version}`, prof.class ? `class ${prof.class}` : null, Number.isFinite(prof.files) ? `${fmt(prof.files)} files` : null, m.git === false ? 'not a git repository' : null, factsSource(scan.factsMeasured)].filter(Boolean);
   return `<!DOCTYPE html>
 <html lang="${h(htmlLang(lang))}">
 <head>

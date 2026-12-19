@@ -272,7 +272,9 @@ test('DEFAULTS carry the measured values from the brief', () => {
     globTriggersPathRules: false,
     startupFilesTruncated: false,
     ancestorImportsLoad: false,
+    sharedSettingsApplyBelowRoot: false,
   });
+  assert.equal(DEFAULTS.factsMeasured, null, 'no project measurement: the defaults were measured on 2.1.353');
 });
 
 test('loadConfig merges nested objects: budgets S overridden, M kept', () => {

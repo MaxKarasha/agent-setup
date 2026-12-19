@@ -11,6 +11,31 @@ import { resolve as resolve4 } from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 
+// src/claude-version.mjs
+import { spawnSync } from "node:child_process";
+function parseVersion(text2) {
+  const first = String(text2 ?? "").trim().split("\n")[0] ?? "";
+  return /\d+\.\d+\.\d+(?:[-+][\w.]+)?/.exec(first)?.[0] ?? (first.slice(0, 40) || null);
+}
+function askClaudeVersion() {
+  const r = spawnSync("claude", ["--version"], { encoding: "utf8", timeout: 1e4, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+  return r.error || r.status !== 0 ? null : parseVersion(r.stdout);
+}
+var cached;
+function installedClaudeVersion() {
+  if (cached === void 0) cached = askClaudeVersion();
+  return cached;
+}
+function factsNotice(factsMeasured, version = installedClaudeVersion) {
+  const measured = typeof factsMeasured?.claudeVersion === "string" ? factsMeasured.claudeVersion : null;
+  if (measured === null) return null;
+  const installed = version();
+  if (installed === null || installed === parseVersion(measured)) return null;
+  return `agent-setup: facts were measured on ${clean(measured)}; installed ${clean(installed)} — run \`agent-setup verify\`
+`;
+}
+var clean = (s) => String(s).replace(/[^\w.+\- ()]/g, "").slice(0, 40);
+
 // src/files.mjs
 import { execFileSync } from "node:child_process";
 import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -119,8 +144,12 @@ var DEFAULTS = {
     grepTriggersPathRules: false,
     globTriggersPathRules: false,
     startupFilesTruncated: false,
-    ancestorImportsLoad: false
-  }
+    ancestorImportsLoad: false,
+    sharedSettingsApplyBelowRoot: false
+  },
+  // Where `facts` were measured: {claudeVersion, model, date}, written by `agent-setup verify --write`. null: the
+  // defaults above, measured by agent-setup on Claude Code FACTS_VERSION.
+  factsMeasured: null
 };
 var isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 function clone(v) {
@@ -212,6 +241,12 @@ function configProblem(user) {
     if (!isPlainObject(user.facts)) return `facts must be an object, got ${describe(user.facts)}`;
     for (const [k, v] of Object.entries(user.facts)) if (typeof v !== "boolean") return `facts.${k} must be true or false, got ${describe(v)}`;
   }
+  if ("factsMeasured" in user && user.factsMeasured !== null) {
+    if (!isPlainObject(user.factsMeasured)) return `factsMeasured must be an object or null, got ${describe(user.factsMeasured)}`;
+    for (const k of ["claudeVersion", "model", "date"]) {
+      if (k in user.factsMeasured && typeof user.factsMeasured[k] !== "string") return `factsMeasured.${k} must be a string, got ${describe(user.factsMeasured[k])}`;
+    }
+  }
   return null;
 }
 function loadConfig(root) {
@@ -263,7 +298,7 @@ function areaOf(rel) {
 }
 
 // src/settings.mjs
-import { execFileSync as execFileSync2, spawnSync } from "node:child_process";
+import { execFileSync as execFileSync2, spawnSync as spawnSync2 } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, realpathSync, statSync as statSync3 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
@@ -1226,7 +1261,7 @@ function runSessionStartHooks(root, dir, { timeoutMs = 3e4 } = {}) {
     return hooks.map((h) => {
       const result = { command: h.command, outChars: 0, outTokens: 0, exitCode: null, timedOut: false, outputTruncated: false };
       try {
-        const r = spawnSync(h.rawCommand, {
+        const r = spawnSync2(h.rawCommand, {
           cwd,
           shell: true,
           detached: process.platform !== "win32",
@@ -1256,7 +1291,7 @@ function runSessionStartHooks(root, dir, { timeoutMs = 3e4 } = {}) {
 }
 function killTree(pid) {
   try {
-    if (process.platform === "win32") spawnSync("taskkill", ["/T", "/F", "/PID", String(pid)], { stdio: "ignore", windowsHide: true });
+    if (process.platform === "win32") spawnSync2("taskkill", ["/T", "/F", "/PID", String(pid)], { stdio: "ignore", windowsHide: true });
     else process.kill(-pid, "SIGKILL");
   } catch {
   }
@@ -2793,7 +2828,7 @@ var CATALOG = Object.freeze([
     "high",
     "The shared root `.claude/settings.json` has deny rules or hooks, but a session started in a subdirectory with its own `CLAUDE.md` runs without them.",
     "Repeat the guardrails in `<dir>/.claude/settings.json`; for bans that must hold everywhere use managed settings. These remedies are not measured.",
-    "The root shared `.claude/settings.json` has `permissions.deny` entries or hook events and a start directory below the root (its own `CLAUDE.md`, or a `startDirs` entry) has a shared `.claude/settings.json` that lacks some of them. One finding per start directory. The root `settings.local.json` is not a source: it applied in the measurement. Measured on Claude Code 2.1.353 for an `InstructionsLoaded` hook and a `Read` deny rule; other rule types untested.",
+    "The root shared `.claude/settings.json` has `permissions.deny` entries or hook events and a start directory below the root (its own `CLAUDE.md`, or a `startDirs` entry) has a shared `.claude/settings.json` that lacks some of them. One finding per start directory. The root `settings.local.json` is not a source: it applied in the measurement. Silent when `facts.sharedSettingsApplyBelowRoot` is true. Measured on Claude Code 2.1.353 for an `InstructionsLoaded` hook and a `Read` deny rule; other rule types untested.",
     "The subdirectory is never a session start, or the team runs sessions only from the repository root."
   ),
   det(
@@ -3656,6 +3691,7 @@ var below = (core) => core.startDirs.map((d) => d.dir).filter((d) => d !== "");
 var denyOf = (shared) => Array.isArray(shared?.permissions?.deny) ? [...new Set(shared.permissions.deny.filter((r) => typeof r === "string"))] : [];
 var sharedEvents = (core, dir) => new Set(core.hooks.filter((h) => h.startDir === dir && h.source === "shared").map((h) => h.event));
 function guardrailFindings(core) {
+  if (core.config.facts.sharedSettingsApplyBelowRoot) return [];
   const root = core.settings.find((s) => s.dir === "");
   if (!root) return [];
   const rootDeny = denyOf(root.shared);
@@ -4056,6 +4092,7 @@ function scan(root, opts = {}) {
       truncationLimit: core.config.truncationLimit,
       truncationLimit200k: core.config.truncationLimit200k
     },
+    factsMeasured: core.config.factsMeasured,
     profile: { ...p, locLabel: p.locExact ? "measured" : "estimated" },
     startDirs: core.startDirs.map((d) => ({
       dir: showDir(d.dir),
@@ -4381,6 +4418,8 @@ function runCheck(args, out, name = "agent-setup check") {
     const result = check(root, { updateBaseline: values["update-baseline"], prune: values.prune, minLevel });
     if (file) writeChecked(values.out ?? file.out, file.render(result), "--out");
     out.stdout(values.format === "github" ? formatGithub(result) : formatText(result));
+    const notice = factsNotice(loadConfig(root).factsMeasured);
+    if (notice) out.stderr(notice);
     return result.exitCode;
   } catch (e) {
     if (e instanceof ConfigError) {

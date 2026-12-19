@@ -24,6 +24,11 @@ First release.
   alternatives including doing nothing, and confidence, and that every scan finding is covered.
 - `measure start|stop|status`: logs real loads with an `InstructionsLoaded` hook in `.claude/settings.local.json`.
 - `calibrate`: compares the token estimate with the Anthropic API's count (sends text only when run with a key).
+- `verify`: re-measures the loading facts on the installed Claude Code with three headless `claude -p` sessions on a
+  synthetic repository in the user cache, and prints probe, expected, observed and match (exit 0 all match, 1 a
+  difference). `--write` stores the observed facts and `factsMeasured` (version, model, date) in `.agent-setup.json`;
+  `scan` and `check` then print one line when the installed version differs. New fact `sharedSettingsApplyBelowRoot`
+  (default false): when true, PB027 is silent.
 - `sessions`: Bash commands and edits from local Claude Code transcripts, secrets masked.
 - `backup` and `revert`, with SHA-256 manifests; revert refuses to overwrite hand edits unless forced.
 - Claude Code plugin with three skills, all `disable-model-invocation: true`: `/agent-setup:run`,

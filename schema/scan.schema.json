@@ -17,18 +17,24 @@
     "generatedAt": { "type": "string" },
     "facts": {
       "type": "object",
-      "required": ["inheritDotClaudeFromAncestors", "grepTriggersPathRules", "globTriggersPathRules", "startupFilesTruncated", "ancestorImportsLoad", "git", "contextWindow", "truncationLimit", "truncationLimit200k"],
+      "required": ["inheritDotClaudeFromAncestors", "grepTriggersPathRules", "globTriggersPathRules", "startupFilesTruncated", "ancestorImportsLoad", "sharedSettingsApplyBelowRoot", "git", "contextWindow", "truncationLimit", "truncationLimit200k"],
       "properties": {
         "inheritDotClaudeFromAncestors": { "type": "boolean" },
         "grepTriggersPathRules": { "type": "boolean" },
         "globTriggersPathRules": { "type": "boolean" },
         "startupFilesTruncated": { "type": "boolean" },
         "ancestorImportsLoad": { "type": "boolean" },
+        "sharedSettingsApplyBelowRoot": { "type": "boolean" },
         "git": { "type": "boolean" },
         "contextWindow": { "type": "number" },
         "truncationLimit": { "type": "number" },
         "truncationLimit200k": { "type": "number" }
       }
+    },
+    "factsMeasured": {
+      "description": "Where the facts were measured, from `.agent-setup.json` (written by `agent-setup verify --write`); null: the defaults, measured by agent-setup on Claude Code 2.1.353.",
+      "type": ["object", "null"],
+      "properties": { "claudeVersion": { "type": "string" }, "model": { "type": "string" }, "date": { "type": "string" } }
     },
     "profile": {
       "type": "object",

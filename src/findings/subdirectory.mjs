@@ -22,9 +22,11 @@ const sharedEvents = (core, dir) => new Set(core.hooks.filter((h) => h.startDir 
 /**
  * One finding per start directory below the root whose own shared settings repeat fewer of the root's shared deny
  * rules and hook events than the root defines. The root's `settings.local.json` is not a source: measured as applying
- * to subdirectory sessions in a git repository. Hook commands are not quoted.
+ * to subdirectory sessions in a git repository. Hook commands are not quoted. With `facts.sharedSettingsApplyBelowRoot`
+ * (re-measured by `agent-setup verify`) the root's shared settings reach those sessions, and there is nothing to report.
  */
 function guardrailFindings(core) {
+  if (core.config.facts.sharedSettingsApplyBelowRoot) return [];
   const root = core.settings.find((s) => s.dir === '');
   if (!root) return [];
   const rootDeny = denyOf(root.shared);
