@@ -1,20 +1,23 @@
 # Field study: how often the findings occur in public repositories
 
-Date: 2026-12-19. Tool: `agent-setup` 0.1.0 at commit `840a39e`, branch `feat/v0.1`. Loading facts: the scanner defaults, measured on Claude Code 2.1.353 (see [loading facts](2026-12-19-loading-facts.md)).
+Date: 2026-12-19. Tool: `agent-setup` 0.1.0, branch `feat/v0.1`. Loading facts: the scanner defaults, measured on Claude Code 2.1.353 (see [loading facts](2026-12-19-loading-facts.md)).
 
 The question: are the traps the tool looks for only a feature of our own fixtures, or do they occur in real repositories? This note scans 60 popular public repositories that ship Claude Code instructions and counts the deterministic findings (PB001 to PB028).
 
+The study ran twice on the same 60 repositories. The first run (scanner at commit `840a39e`) showed that three findings were noisy or too blunt, and the scanner was changed. The second run (scanner at commit `1bba7c4`) is the one the tables below report. Section [Before and after](#before-and-after-the-scanner-changes) gives both.
+
 ## Summary
 
-- 60 repositories scanned. 55 of them (91.7%) have at least one deterministic finding.
-- The two traps that depend on the directory tree are common once a repository has nested `CLAUDE.md` files. 17 of 60 repositories (28.3%) have at least one. Among those 17, `@imports` of an ancestor `CLAUDE.md` would be lost below the root (PB028) in 8 (47.1%), and shared root hooks would be lost (PB027) in 2 (11.8%). Over all 60 repositories: PB028 13.3%, PB027 3.3%.
-- Every PB028 hit has the same shape: the root `CLAUDE.md` is exactly the line `@AGENTS.md` (all 8 repositories, 11 characters each), and a nested `CLAUDE.md` does not repeat the import. This bridge is common: 23 of 60 repositories (38.3%) have a root `CLAUDE.md` that imports `AGENTS.md`.
+- 60 repositories scanned. 52 of them (86.7%) have at least one deterministic finding with the final scanner (55 with the first one).
+- The `CLAUDE.md` → `@AGENTS.md` bridge is common: 23 of 60 repositories (38.3%, 95% interval 27 to 51%) have a root `CLAUDE.md` that imports `AGENTS.md`, and in 22 of them that file is three lines or fewer.
+- The directory-tree trap follows from it. 17 of 60 repositories (28.3%) have a nested `CLAUDE.md`. In 8 of those 17 (47.1%, interval 26 to 69%) the root `CLAUDE.md` is exactly `@AGENTS.md`, so a session started in a nested directory loads the bridge and none of the root instructions (PB028, now high severity for this case). Over all 60 repositories: 13.3%. The behaviour was measured on Claude Code 2.1.353 in 5 runs and once more with exactly this shape ([addendum](2026-12-19-loading-facts.md#bridge-to-agentsmd-below-the-root)).
+- Shared root settings lost below the root (PB027): 2 of 60 (3.3%). In one of them the lost hooks can block (a guardrail); in the other the only lost hook records skill usage, and the finding is now low severity and says "hook", not "guardrail".
 - Truncation (PB003) is rare: 1 of 60 (1.7%), and only at medium severity (it matters on a 200K-window model, not at the 1M default).
-- Three traps did not occur at all in this sample: broken rule frontmatter (PB010), history in context (PB011) and a secret in agent config (PB015), each 0 of 60. With 60 repositories, "0 found" only says the rate is below about 6% (95% interval).
-- PB001 (eager import) fires in 19 of 60 repositories (31.7%), but 17 of those only import `AGENTS.md` from `CLAUDE.md`, where the imported file is the instructions themselves. Only 2 of 60 (3.3%) import some other large document. Read the raw 31.7% with care.
+- Three traps did not occur at all: broken rule frontmatter (PB010), history in context (PB011) and a secret in agent config (PB015), each 0 of 60. With 60 repositories, "0 found" says only that the rate is below about 6% (95% interval).
+- Two findings were mostly noise on the first run, and were fixed. PB001 (eager import) fired in 19 repositories (31.7%), but 17 of them only bridged to `AGENTS.md`, which the documentation recommends; it is now 3 repositories, 2 of which import another large document. PB007 (broken pointer) fired in 31 repositories (51.7%) with 679 findings; reading 20 of them gave 1 real one (5%). After the changes it fires in 8 repositories with 25 findings, 7 of them real by hand check (28%).
 - Always-on tokens at the root start (estimated): median 1,220, p90 7,728, max 28,646.
 
-The answer to the reviewers' objection is partly yes and partly no. PB028, PB018 and PB002 occur often enough in real repositories to matter (PB001 too, but see the caveat above). PB027 and PB003 occur, but rarely. PB010, PB011 and PB015 did not occur here, so this study gives no support for them.
+The answer to the reviewers' objection is partly yes and partly no. The loading traps PB028, PB018 and PB002 occur often enough in real repositories to matter, and PB028 in particular follows a documented, popular pattern. PB027 and PB003 occur, but rarely. PB010, PB011 and PB015 did not occur here, so this study gives no support for them.
 
 ## Method
 
@@ -22,7 +25,7 @@ The answer to the reviewers' objection is partly yes and partly no. PB028, PB018
 
 - `node cli/agent-setup.mjs scan <clone> --out <file> --home <empty dir>`. The empty `--home` means no personal files were read. `--run-hooks` was never passed, so no command from any repository was executed. Nothing else from the clones was run either: no install, no scripts.
 - Deterministic findings only. The model-judged PB1xx findings were not run.
-- Symlinks in a clone that resolve outside the clone were deleted before the scan (one repository in the whole run had any). Symlinks inside the clone were kept.
+- Symlinks in a clone that resolve outside the clone were deleted before the scan (one repository had any). Symlinks inside the clone were kept.
 - The scanner reads the published tree at the default branch head. Each clone was deleted after its scan. The per-repository JSON files stayed in a scratch folder and are not published.
 
 ### Sampling
@@ -42,27 +45,46 @@ The answer to the reviewers' objection is partly yes and partly no. PB028, PB018
 
 Sample by primary language as GitHub reports it: Go 11, Rust 11, Python 10, Java 10, JavaScript 9, TypeScript 8, Dart 1. Stars: 24,793 to 340,974, median 93,009. The list is in Appendix A, without results.
 
+### Second run
+
+The same 60 repositories were cloned again the same day, later the same day, and each clone was scanned twice, by the scanner of the first run (commit `840a39e`) and by the final scanner (commit `1bba7c4`). Both scans of a clone see the same tree, so the differences in the next section come from the scanner alone. The scan with the first scanner reproduced the first run's counts for PB001, PB002, PB003, PB006, PB007, PB017, PB018, PB022, PB027 and PB028, the nested share and the token distribution (the repositories did not change in a way that mattered). The tables in this note are the final scanner's.
+
 ### Aggregation
 
-`tools/field-study.mjs <scans-dir>` reads the scan files and prints the tables below. It prints only counts, shares and quantiles: no repository name, path, message or evidence. It has no test of its own; the repository tests (545, 544 pass, 1 skipped) were run after adding it. Quantiles are nearest-rank. Intervals quoted in the text are 95% Wilson intervals.
+`tools/field-study.mjs <scans-dir>` reads the scan files and prints the tables below. It prints only counts, shares and quantiles: no repository name, path, message or evidence. It has no test of its own; the repository tests (559 pass, 1 skipped) were run after the last change to the scanner. Quantiles are nearest-rank. Intervals quoted in the text are 95% Wilson intervals.
+
+## Before and after the scanner changes
+
+Same 60 repositories, same clones. "Before" is the scanner of the first run, "after" the final one.
+
+| Finding | Before | After | What changed |
+|---|---|---|---|
+| PB001 eager import | 19 repos, 50 findings | 3 repos, 9 findings | `@AGENTS.md` imported by the `CLAUDE.md` next to it is the bridge the documentation recommends, not an eager import. 17 of the 19 were only that. The 2 repositories that import another large document (README, design, contributing and testing guides, 3,400 to 10,300 tokens each) are still reported. |
+| PB007 broken pointer | 31 repos, 679 findings | 8 repos, 25 findings | Prose that only names a file is no longer a pointer (see [PB007 precision](#pb007-precision)). |
+| PB027 | 2 repos, both high | 1 high, 1 low | Deny rules and hooks that can block (`PreToolUse`, `UserPromptSubmit`, `Stop` …, by the hooks reference) are guardrails. A repository that loses only a `PostToolUse` tracker gets a low finding about hooks. |
+| PB028 | 8 repos, medium | 8 repos, 8 of them high | A `CLAUDE.md` that is only a bridge to `AGENTS.md` gets its own message and high severity: below it none of the root instructions arrive. |
+| Any finding | 55 repos | 52 repos | |
+| PB002, PB003, PB006, PB017, PB018, PB022 and the rest | unchanged | unchanged | |
+
+The first scanner's numbers for the other ids were identical in the first run and in the second scan, so the table above is not an effect of repository drift.
 
 ## Results
 
-N = 60 scanned. Shares are of the 60 unless a row says otherwise.
+N = 60 scanned, final scanner. Shares are of the 60 unless a row says otherwise.
 
-Scans: 60. Repositories with at least one deterministic finding: 55 (91.7%).
+Scans: 60. Repositories with at least one deterministic finding: 52 (86.7%).
 
 #### Findings per id
 
 | Id | Repos with ≥1 | Share | Median per repo (all) | Median per affected repo | Max per repo | Findings total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| PB001 | 19 | 31.7% | 0 | 1 | 15 | 50 |
+| PB001 | 3 | 5.0% | 0 | 1 | 7 | 9 |
 | PB002 | 16 | 26.7% | 0 | 1 | 10 | 33 |
 | PB003 | 1 | 1.7% | 0 | 1 | 1 | 1 |
 | PB004 | 0 | 0.0% | 0 | – | 0 | 0 |
 | PB005 | 0 | 0.0% | 0 | – | 0 | 0 |
 | PB006 | 3 | 5.0% | 0 | 1 | 7 | 9 |
-| PB007 | 31 | 51.7% | 1 | 4 | 173 | 679 |
+| PB007 | 8 | 13.3% | 0 | 2 | 8 | 25 |
 | PB008 | 0 | 0.0% | 0 | – | 0 | 0 |
 | PB009 | 0 | 0.0% | 0 | – | 0 | 0 |
 | PB010 | 0 | 0.0% | 0 | – | 0 | 0 |
@@ -125,7 +147,20 @@ Repos over their budget class at the root (PB018): 12 (20.0%).
 | Both PB027 and PB028 | 1 |
 | PB027 / PB028 in repos without a nested start directory (should be 0) | 0 / 0 |
 
-PB001 (eager import): 19 repos; 2 of them import a file other than `AGENTS.md` (the rest only bridge `CLAUDE.md` to `AGENTS.md`).
+PB001 (eager import): 3 repos; 2 of them import a file other than `AGENTS.md` (the rest only bridge `CLAUDE.md` to `AGENTS.md`).
+
+#### Subtypes (repos with at least one)
+
+| Subtype | Repos |
+| --- | ---: |
+| PB028 where the importing file is a bridge to `AGENTS.md` (high) | 8 (13.3%) |
+| PB027 that loses a deny rule or a blocking hook (high) | 1 (1.7%) |
+| PB027 that loses only other hooks (low) | 1 (1.7%) |
+| PB007 with high confidence | 7 (11.7%) |
+| PB007 with medium confidence | 0 (0.0%) |
+| PB007 with low confidence | 2 (3.3%) |
+| PB003 at medium severity (200K window only) | 1 (1.7%) |
+| PB003 at high or critical severity | 0 (0.0%) |
 
 #### What the sample ships
 
@@ -143,61 +178,96 @@ PB001 (eager import): 19 repos; 2 of them import a file other than `AGENTS.md` (
 
 | Severity | Findings | Repos with ≥1 |
 | --- | ---: | ---: |
-| high | 94 | 27 (45.0%) |
-| medium | 807 | 36 (60.0%) |
-| low | 432 | 43 (71.7%) |
+| high | 107 | 19 (31.7%) |
+| medium | 85 | 24 (40.0%) |
+| low | 446 | 44 (73.3%) |
 
 Notes on the tables:
 
 - "Median per repo (all)" is 0 for most ids because most repositories have none. "Median per affected repo" is the usual number to read.
 - Rows PB027 and PB028 count one finding per start directory, so a repository with many nested directories has many findings. Use "Repos with ≥1" as the prevalence.
-- "Can fire" in the nested table is our approximation of each finding's precondition (shared deny rules or hooks at the root; a root memory file with `@imports`). Both findings are structural: when the precondition holds and a nested start directory lacks the same thing, they fire. So "fired" being 100% of "can fire" is expected and is not a hit rate. The real prevalence numbers are "can fire" among nested repositories (2 of 17 and 8 of 17) and the overall share.
+- "Can fire" in the nested table is our approximation of each finding's precondition (shared deny rules or hooks at the root, including trackers; a root memory file with `@imports`). Both findings are structural: when the precondition holds and a nested start directory lacks the same thing, they fire. So "fired" being 100% of "can fire" is expected and is not a hit rate. The real prevalence numbers are "can fire" among nested repositories (2 of 17 and 8 of 17) and the overall share.
 - PB018 counts any start directory over its budget; the line below the distribution counts only the root start (12 of 60).
 
 ### Headline numbers with intervals
 
 | Finding | Repos | Share | 95% interval |
 |---|---:|---:|---|
-| PB003 truncation | 1 | 1.7% | 0.3 to 8.9% |
-| PB027 guardrail lost below the root | 2 | 3.3% | 0.9 to 11.4% |
-| PB028 ancestor import lost | 8 | 13.3% | 6.9 to 24.2% |
-| PB001 eager import (raw) | 19 | 31.7% | 21.3 to 44.2% |
+| Root `CLAUDE.md` imports `AGENTS.md` | 23 | 38.3% | 27.1 to 51.0% |
+| Nested `CLAUDE.md` present | 17 | 28.3% | 18.5 to 40.8% |
+| PB028 ancestor import lost (all bridges to `AGENTS.md`, high) | 8 | 13.3% | 6.9 to 24.2% |
+| PB028 among nested | 8 of 17 | 47.1% | 26.2 to 69.0% |
+| PB027 shared root settings lost below the root | 2 | 3.3% | 0.9 to 11.4% |
+| PB027 that loses a deny rule or a blocking hook | 1 | 1.7% | 0.3 to 8.9% |
+| PB003 truncation (medium only) | 1 | 1.7% | 0.3 to 8.9% |
+| PB001 eager import, final | 3 | 5.0% | 1.7 to 13.7% |
 | PB001 on a file other than `AGENTS.md` | 2 | 3.3% | 0.9 to 11.4% |
+| PB007 broken pointer, final (7 of 25 findings real, in 5 repositories) | 8 | 13.3% | 6.9 to 24.2% |
 | PB010 broken rule frontmatter | 0 | 0% | 0 to 6.0% |
 | PB011 history in context | 0 | 0% | 0 to 6.0% |
 | PB015 secret in agent config | 0 | 0% | 0 to 6.0% |
-| Nested `CLAUDE.md` present | 17 | 28.3% | 18.5 to 40.8% |
-| PB027 among nested | 2 of 17 | 11.8% | 3.3 to 34.3% |
-| PB028 among nested | 8 of 17 | 47.1% | 26.2 to 69.0% |
+
+## PB007 precision
+
+PB007 is on the default CI gate (`DEFAULT_ENFORCE`), so a false positive fails a merge request. The first run reported 679 findings in 31 repositories, and a first read of the evidence lines suggested most were prose. To measure it, three samples of 20 findings were classified by reading the instruction file and the repository's file list (no checkout needed: `git ls-tree` on a tree-only clone). "Real" means a pointer to a file or directory that the repository does not have and that the line presents as part of it.
+
+| Sample | Drawn from | Real |
+|---|---|---:|
+| 1 | the first scanner's 679 findings, one per repository for 20 of the 31 repositories, random order | 1 of 20 (5%) |
+| 2 | the 75 findings left after the first round of changes, at most 2 per repository, random order | 6 of 20 (30%) |
+| 3 | the 58 findings left after the second round, not in sample 2, at most 2 per repository, random order | 4 of 20 (20%) |
+| Final | all 25 findings of the final scanner (a census, not a sample) | 7 of 25 (28%; 14 to 48%) |
+
+The rules were built from samples 1 to 3, so the final census is not an independent test of them; it only says what remains. Sample 1 is the unbiased "before" number. Of the 11 real findings in the three samples, 5 (3 of sample 3's 4, and 1 each in samples 1 and 2) are in one vendored third-party instruction file that cites its own repository; they are real but of little value, and the final scanner skips the instruction files of dependencies on purpose. Every other real finding seen in samples 1 to 3 (6 of 6) is still reported by the final scanner.
+
+False-positive patterns in sample 1 (19 of 20 not real), and the change that answers each:
+
+| Pattern | In sample 1 | Change |
+|---|---:|---|
+| The path exists below another directory (`src/client.ts` for `packages/cli/src/client.ts`, a bare `SUMMARY.md`, `claude.yml`) | 10 | A target that is the tail of a tracked path is not broken. |
+| A file or format named in a sentence, not to be read (`tokenizer.json`, `caveman.yaml`) | 2 | A bare file name in backticks is a pointer only after a cue ("see", "read", "refer to", "documented in"). A markdown link always is one. |
+| Example names after "for example" (English, Spanish, German, Ukrainian) | 1 | Not a pointer after an example marker. |
+| Dependency path (`node_modules/…`) | 1 | Build, output and dependency directories are skipped. |
+| Module specifier (`./lib`) | 1 | A single-segment name without an extension is not a path. |
+| A bare extension (`.md`) | 1 | Not a file. |
+| A folder users create (`.rtk/filters/`) | 1 | A dot directory without an extension is not a path. |
+| A file of another repository (`standards/x.md in org/repo`) | 1 | "in owner/repo" and "in the … repo" after the target. |
+| A generated directory mentioned as generated | 1 | A line that says the target is generated. |
+
+Further patterns found in samples 2 and 3 and handled: code symbols (`file.rs::fn()`), paths with `$VAR` or `~`, machine-local files (`*.local.*`), placeholder names (`useX`, `YYYY-MM-DD`, `use[Name].ts`, `a/.../b.java`), output directories such as `target`, "create X", "if it exists", "the old X", `../` paths that leave the repository, directories that a tool creates at run time in the user's project, and instruction files under `vendor/`.
+
+What still passes, in the final 25 (18 of them): files of another repository that the line does not mark as one (a private sibling, 4 findings), personalization files that a user creates (one repository lists 8 of them), run-time files inside a dot directory that the repository itself has (2), a directory "built at package time" (2), a placeholder `SWIP-N` (1), and an optional file whose "if it exists" is not next to the name (1). Recall is not measured: the rules can hide a real broken pointer that sits in a line with the wrong word ("old", "generated"). They do not apply to markdown links, except the "generated" rule.
 
 ## Hand check of subdirectory findings
 
-Four repositories with PB027 or PB028 were opened and read: three for PB028 and two for PB027 (one repository has both). No repository is named here.
+Four repositories with PB027 or PB028 were opened and read in the first run: three for PB028 and two for PB027 (one repository has both). No repository is named here.
 
 PB028, three repositories. In each, the root `CLAUDE.md` is only `@AGENTS.md` and the root `AGENTS.md` holds the rules (about 2 to 12 KB). A nested `CLAUDE.md` exists next to its own local `AGENTS.md` (imported with `@AGENTS.md` in two of them, named in a sentence in the third), and it does not import the root file. So under the measured fact (ancestor imports are not expanded below the file), a session started in that directory loads the root `CLAUDE.md`, which is one line, and none of the root rules. All three are correct. In one of them, other start directories sit inside a project template (files that are copied to users) and in a CI-configuration folder, where few people start a session. So a share of the hits is about directories where sessions are unlikely.
 
-PB027, two repositories. In one, the root `settings.json` defines eight hook events (including a `PreToolUse` hook on Bash), the nested directory has its own `settings.json` with deny rules and no hooks, so the root hooks are lost there. Correct. In the other, the only root hook is a `PostToolUse` hook that records skill usage. The finding is technically correct, but it is not a guardrail; PB027 counts any hook event, so "guardrail" overstates it.
+PB027, two repositories. In one, the root `settings.json` defines eight hook events (including a `PreToolUse` hook on Bash), the nested directory has its own `settings.json` with deny rules and no hooks, so the root hooks are lost there. Correct. In the other, the only root hook is a `PostToolUse` hook that records skill usage. The first scanner called it a lost guardrail; it was technically correct but overstated, and the final scanner reports it as a low finding about hooks.
 
-Verdict: 5 of 5 findings correct as statements about the files, given the loading facts. None of them is a false positive in the sense of misreading the tree. Two limits apply: the facts themselves (below), and the relevance of the start directory.
-
-Outside this check, the first PB007 (broken pointer) finding of seven repositories was read from its evidence line only. Most look like path-like prose rather than a broken link: a generated file, a file in the user's home directory, a package-relative path, a file named in a sentence. They were not verified in the repositories. PB007 (51.7% of repositories) is probably over-reported in the wild and should not be quoted as evidence until its precision is measured.
+Verdict: 5 of 5 findings correct as statements about the files, given the loading facts. The bridge case was then confirmed with a live session on Claude Code 2.1.353 (`haiku`, an `InstructionsLoaded` hook): in a session started below a root `CLAUDE.md` that holds only `@AGENTS.md`, the bridge loaded, `AGENTS.md` did not, and the model could not name a codename kept in `AGENTS.md`; from the root it could ([addendum](2026-12-19-loading-facts.md#bridge-to-agentsmd-below-the-root)).
 
 ## What was surprising
 
-- The `CLAUDE.md` → `@AGENTS.md` bridge is the dominant pattern: 23 of 60 repositories, and in 22 of them the root `CLAUDE.md` is three lines or fewer. It drives PB028 (all 8 repositories) and nearly all of PB001 (17 of 19). It makes PB001 noisy: the whenNot of PB001 ("short prose every session needs") is exactly this case, and the finding is still high severity. That needs a fix in the tool before PB001 is used as evidence.
+- The `CLAUDE.md` → `@AGENTS.md` bridge is the dominant pattern: 23 of 60 repositories. It drives PB028 (all 8 repositories) and drove 17 of the 19 first-run PB001 hits. The documentation recommends the bridge, so PB001 was wrong to flag it, and PB028 is right that it does not survive a start below the root.
+- The documentation (read 2026-12-19) also says that by default `AGENTS.md` is read natively only when no `CLAUDE.md` exists in the working directory or above, and describes a personal setting, `instructionFiles: claude-md-and-agents-md`, that loads every `AGENTS.md` above the working directory. A developer with that setting does not lose the root instructions. It was not measured here and a repository cannot set it, so PB028 does not model it.
 - Most repositories have no nested `CLAUDE.md` (43 of 60), so PB027 and PB028 cannot fire in them.
 - PB010, PB011 and PB015 were never seen. A secret in agent config in 0 of 60 is good news for the sample, not a defect of the tool.
+- The first PB007 numbers (51.7% of repositories) would have been quoted as evidence if they had not been read. 95% of the first sample was prose.
 - 20% of repositories exceed their root budget class (12 of 60), and the median root start is small (1,220 tokens). The distribution has a long tail: p90 7,728, max 28,646.
 
 ## Limitations
 
 - Sample bias. The sample is popular repositories (24,793 stars and up), pushed since 2026-06-01, with a root `CLAUDE.md` or `.claude/`. Thirteen large repositories were skipped for size, and large monorepos are the ones most likely to have nested `CLAUDE.md` files, so the nested share may be underestimated. Small private repositories and company repositories are not represented. Within the top 300 of each stream, taking qualifying repositories in star order favours the most visible projects.
 - Sample size. 60 repositories give wide intervals (for example PB028 among nested: 8 of 17, 26 to 69%). Small differences between ids mean nothing.
-- Static scan of the published tree at one commit per repository. `CLAUDE.local.md`, personal files, `settings.local.json` and untracked files are not there. Sessions were not run.
-- Findings model behaviour measured on one Claude Code version. PB027, PB028 and PB003 depend on loading facts measured on 2.1.353 in a synthetic repository (PB028: 5 runs). The facts were not re-measured on the sampled repositories. A later version that loads ancestor imports would turn PB028 into 0.
+- Static scan of the published tree at one commit per repository. `CLAUDE.local.md`, personal files, `settings.local.json` and untracked files are not there. Sessions were not run (apart from the one synthetic bridge test).
+- Findings model behaviour measured on one Claude Code version. PB027, PB028 and PB003 depend on loading facts measured on 2.1.353 in synthetic repositories (PB028: 5 runs, plus the bridge run). The facts were not re-measured on the sampled repositories. A later version that loads ancestor imports would turn PB028 into 0.
 - Presence is not harm. A finding says the file layout has a pattern; it does not say a session went wrong. Whether anyone starts sessions in the affected directories is unknown.
 - Deterministic findings only. PB1xx (conflicting instructions, duplication and the rest) were not run, so the 60 repositories carry more issues than counted here.
-- Precision of the other ids was not measured. Only PB027 and PB028 were hand-checked, and a quick read of PB007 raised doubts (above).
+- Precision was measured for PB007 (above) and hand-checked for PB027 and PB028 (5 findings). The other ids were not checked, and PB001's remaining hits were not read.
+- The PB007 rules were tuned on the same 60 repositories they are measured on, and recall was not measured.
+- The scanner changed between the two runs. The "before" numbers are the first scanner's and are kept for the record; the tables report the final scanner.
 - Estimated tokens. The numbers use the tool's estimate, not the API count.
 
 ## Reproducing

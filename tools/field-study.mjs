@@ -67,6 +67,18 @@ const nestedImp = nested.filter(rootImports);
 // The basename of the lost import of a PB028 finding ("<file>: <import>; start directory <dir>"); only a boolean leaves this script.
 const lostImportName = (f) => { const m = /: (.+?); start directory/.exec(String(f.evidence || '')); return m ? m[1].split('/').pop() : null; };
 const pb028Repos = scans.filter((s) => has(s, 'PB028'));
+// Subtypes of one id, counted as repositories with at least one finding of that kind. Only booleans leave this script.
+const repoWith = (pred) => scans.filter((s) => s.findings.some(pred)).length;
+const subtypes = {
+  pb028Bridge: repoWith((f) => f.id === 'PB028' && /is a bridge to AGENTS\.md/.test(f.message)),
+  pb027High: repoWith((f) => f.id === 'PB027' && f.severity === 'high'),
+  pb027Low: repoWith((f) => f.id === 'PB027' && f.severity === 'low'),
+  pb007High: repoWith((f) => f.id === 'PB007' && f.confidence === 'high'),
+  pb007Medium: repoWith((f) => f.id === 'PB007' && f.confidence === 'medium'),
+  pb007Low: repoWith((f) => f.id === 'PB007' && f.confidence === 'low'),
+  pb003Medium: repoWith((f) => f.id === 'PB003' && f.severity === 'medium'),
+  pb003HighOrCritical: repoWith((f) => f.id === 'PB003' && (f.severity === 'high' || f.severity === 'critical')),
+};
 const pb028AgentsMd = pb028Repos.filter((s) => s.findings.filter((f) => f.id === 'PB028').every((f) => lostImportName(f) === 'AGENTS.md')).length;
 // PB001 on a target other than AGENTS.md ("<file>:<line>: @x → <target>, N chars, hop h"); an `@AGENTS.md` bridge imports the instruction file itself.
 const importTarget = (f) => { const m = /→ (.+?), [\d,]+ chars/.exec(String(f.evidence || '')); return m ? m[1].split('/').pop() : null; };
@@ -107,6 +119,7 @@ const result = {
     pb027OutsideNested: scans.filter((s) => has(s, 'PB027') && !nested.includes(s)).length,
     pb028OutsideNested: scans.filter((s) => has(s, 'PB028') && !nested.includes(s)).length,
   },
+  subtypes,
   pb001: { repos: pb001Repos.length, withTargetOtherThanAgentsMd: pb001OtherThanAgents },
   ships: { rootClaudeMd: shipsRootClaudeMd, rootWithImports, rootImportsAgentsMd, sharedSettings, withHooks, withSkills, withPathRules },
   severity: { findings: sev, repos: sevRepos },
@@ -154,6 +167,17 @@ row('PB028 repos whose every lost import is `AGENTS.md`', `${p.pb028OnlyAgentsMd
 row('Both PB027 and PB028', p.both);
 row('PB027 / PB028 in repos without a nested start directory (should be 0)', `${p.pb027OutsideNested} / ${p.pb028OutsideNested}`);
 out.push('', `PB001 (eager import): ${pb001Repos.length} repos; ${pb001OtherThanAgents} of them import a file other than \`AGENTS.md\` (the rest only bridge \`CLAUDE.md\` to \`AGENTS.md\`).`);
+out.push('', '### Subtypes (repos with at least one)', '');
+row('Subtype', 'Repos');
+row('---', '---:');
+row('PB028 where the importing file is a bridge to `AGENTS.md` (high)', `${subtypes.pb028Bridge} (${pct(subtypes.pb028Bridge)})`);
+row('PB027 that loses a deny rule or a blocking hook (high)', `${subtypes.pb027High} (${pct(subtypes.pb027High)})`);
+row('PB027 that loses only other hooks (low)', `${subtypes.pb027Low} (${pct(subtypes.pb027Low)})`);
+row('PB007 with high confidence', `${subtypes.pb007High} (${pct(subtypes.pb007High)})`);
+row('PB007 with medium confidence', `${subtypes.pb007Medium} (${pct(subtypes.pb007Medium)})`);
+row('PB007 with low confidence', `${subtypes.pb007Low} (${pct(subtypes.pb007Low)})`);
+row('PB003 at medium severity (200K window only)', `${subtypes.pb003Medium} (${pct(subtypes.pb003Medium)})`);
+row('PB003 at high or critical severity', `${subtypes.pb003HighOrCritical} (${pct(subtypes.pb003HighOrCritical)})`);
 out.push('', '### What the sample ships', '');
 row('Measure', 'Repos');
 row('---', '---:');
