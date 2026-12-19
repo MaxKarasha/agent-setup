@@ -181,7 +181,7 @@ the rest warn; each ID can be set to `off`, `warn` or `enforce` in `.agent-setup
 fingerprints without line numbers, so edits elsewhere in a file do not churn it, and `--prune` drops fixed entries.
 Output formats: text, GitHub annotations, GitLab Code Quality and SARIF 2.1.0 for GitHub code scanning. Copy-paste jobs
 for GitHub Actions and GitLab CI are in [ci/](ci/), and this repository runs the same check on itself in
-[its workflow](.github/workflows/ci.yml). Its own setup ([CLAUDE.md](CLAUDE.md), [decisions](docs/decisions/),
+[its workflow](.github/workflows/ci.yml). Its own setup ([.claude/CLAUDE.md](.claude/CLAUDE.md), [decisions](docs/decisions/),
 [.claude/settings.json](.claude/settings.json)) reaches maturity level 4 of 5; level 5 needs loads logged from real
 sessions, which stay on each contributor's machine.
 

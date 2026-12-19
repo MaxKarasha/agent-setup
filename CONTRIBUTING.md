@@ -29,7 +29,7 @@ node tools/make-icon.mjs --check       # .claude-plugin/icon.png matches its dra
 node dist/agent-setup-check.mjs .      # the check passes on this repository
 ```
 
-CI runs the same on Linux, macOS and Windows. Claude Code sessions in this repository load `CLAUDE.md` and run a
+CI runs the same on Linux, macOS and Windows. Claude Code sessions in this repository load `.claude/CLAUDE.md` and run a
 syntax check after each edit of a `.mjs` file (`.claude/settings.json`); decisions are in `docs/decisions/`.
 
 ## Conventions
