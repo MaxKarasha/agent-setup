@@ -19,7 +19,7 @@ variable does not expand, the CLI is `bin/agent-setup.mjs` two directories above
 Ground rules for every step:
 - Each number carries its label: `estimated`, `calibrated` or `measured`. Quote the scanner's numbers; compute only
   projections, and label them `estimated`.
-- Until step 8 the only writes are under `.agent-setup/`. Ask the user to add `.agent-setup/` to `.gitignore`.
+- Until step 8 the only writes are under `.agent-setup/` (plus the scan history file in the user cache). Ask the user to add `.agent-setup/` to `.gitignore`.
 - Prose goes in the chosen language; ids, enums and JSON keys stay English. In a non-English report each "do nothing"
   alternative starts with the marker `[do-nothing]`.
 - Privacy: quote at most one line of session evidence, never a transcript. For a credential, name the file and line,
@@ -55,8 +55,8 @@ Ground rules for every step:
      on the event's path. Session evidence leads to a hook only for defiance.
    - Read `references/pattern-cards.md`; propose a pattern only when its signal is present here (a prose ban on a
      whole command is the signal for `permissions.deny`, with or without session evidence).
-   - Skip any PB1xx finding whose fingerprint has a `keep` verdict in `.agent-setup.json` (the scan already drops
-     PB0xx ones).
+   - Skip any PB1xx finding whose fingerprint (recipe in `references/report-template.md`) has a `keep` verdict in
+     `.agent-setup.json` (the scan already drops PB0xx ones).
    Done when every scan finding and candidate has a verdict, and every always-on file and every pointer target over
    10,000 chars has been read in the sections the findings cite.
 

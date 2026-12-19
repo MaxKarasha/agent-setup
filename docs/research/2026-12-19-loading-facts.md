@@ -4,8 +4,8 @@ This note records what Claude Code actually loads into context, measured with he
 
 - **Version:** Claude Code `2.1.353`, model `claude-haiku-5-5` (alias `haiku`). Loading is decided by the client, not the model.
 - **Platform:** macOS, headless `claude -p --max-turns 3 --disallowedTools Bash`. Sessions `a`–`f` use `--allowedTools Read,Grep,Glob` and the default permission mode; sessions `g`–`l` (write/edit) also pass `--permission-mode acceptEdits` and `Write,Edit`. Bash is disabled so the model cannot read a file by itself and mask what it was given.
-- **Re-run:** `CLAUDE_BIN=claude MODEL=haiku tools/spike-loading.sh` (see [Reproducing](#reproducing)).
-- Every path below is shortened: the work dir is `<tmp>`, the home directory is `~`.
+- **Re-run:** `CLAUDE_BIN=claude MODEL=haiku tools/spike-loading.sh ~/spike-work`, with a work dir outside the system temp dir (see [Reproducing](#reproducing)).
+- Every path below is shortened: the home directory is `~`, and `<tmp>` is the original run's work dir, a `mktemp -d` directory; sessions there no longer load project instructions (see the [addendum](#addendum-2026-12-19-later-the-same-day)).
 - **Side effects of re-running:** about 15 real model sessions on your authenticated account (small API cost, mostly the 300,000-char fixture); each session is saved in your Claude Code history; your own user-level `CLAUDE.md` applies and shows up in the logs.
 
 ## The four facts
@@ -233,11 +233,11 @@ Two further measurements on the same version (Claude Code 2.1.353, model `haiku`
 - **Observed:** in the temp dirs every session logged exactly one event, the user `~/.claude/CLAUDE.md`, and the session's `instructions` attachment listed only that file: no project `CLAUDE.md`, `CLAUDE.local.md` or `.claude/rules`. In the non-temp folder the project files loaded as described above.
 - **Behaviour changed between runs on the same version.** The runs recorded in the body of this note were made in a `mktemp -d` work dir and logged five or more events per session. A rerun of `tools/spike-loading.sh` in `mktemp -d` the same day gave one event per session. The client version did not change, so the switch is probably server-side (a feature flag); treat temp-dir behaviour as unstable and measure outside temp dirs. The spike script now requires a work dir outside the system temp dir.
 - **Rerun outside temp:** the full spike run in a non-temp work dir the same day reproduced the body's results: 5 events for the Grep and Glob sessions with no `path_glob_match`, 0 events for the project hook from `app/` and 6 with `--settings`, `nested_traversal` and `path_glob_match` on Read of `app/x.scss`, and `huge/` and `longlines/` delivered cut at about 150,200 chars with the end marker absent.
-- **Consequence:** CI jobs or scripts that clone into a temp dir and run `claude -p` there work without the project's instructions.
+- **Consequence:** on the measured macOS setup, scripts that clone into a temp dir and run `claude -p` there work without the project's instructions. Linux `/tmp` and CI runners are untested, and the behaviour changed between runs, so measure before relying on it either way.
 
 ### Root `permissions.deny` does not protect sessions started in a subdirectory
 
 - **Method:** root `.claude/settings.json` with `{"permissions":{"deny":["Read(/secret.txt)","Read(/app/secret.txt)","Read(**/secret.txt)"]}}`, files `secret.txt` and `app/secret.txt`. One session started at the root asked to read `secret.txt`; one session started in `app/` asked to read `app/secret.txt`.
 - **Observed:** from the root, the Read was refused as denied by the permission settings. From `app/`, the Read returned the file's content.
-- **Result:** project settings, permissions included, are read from the start directory only, as caveat 1 found for hooks. Read was tested; Bash and Edit rules were not.
+- **Result:** one `Read` deny rule in the root settings did not apply to a session started in `app/`, consistent with caveat 1 for hooks. Bash and Edit rules were not tested.
 

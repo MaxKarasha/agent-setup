@@ -44,9 +44,9 @@ A ban on an argument (`git push --force`) slips past prefix rules: `git push -f`
 reads `tool_input.command` from the JSON on stdin, parses it, and on a match prints the reason to stderr and exits 2,
 which blocks the call and shows Claude the reason; it exits 0 otherwise. Such a hook is for defiance (`evidence.md`).
 
-Describe the effect as "blocks the listed forms", never as "enforced". Tell the user that a session started in a
-subdirectory reads that directory's settings, not the root's, so root deny rules and hooks do not protect it
-(measured, Claude Code 2.1.353).
+Describe the effect as "blocks the listed forms", never as "enforced". Tell the user that for a session started in a
+subdirectory, root hooks and a root `Read` deny rule do not protect it (measured, Claude Code 2.1.353); other deny
+rules are untested.
 
 ## Decisions view (PB012)
 
