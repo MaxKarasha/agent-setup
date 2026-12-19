@@ -39,7 +39,7 @@
     },
     "profile": {
       "type": "object",
-      "required": ["files", "locExact", "locByLang", "workspaces", "maxDepth", "contributors", "instructionChars", "areas", "class", "locLabel"],
+      "required": ["files", "locExact", "locByLang", "workspaces", "maxDepth", "contributors", "instructionChars", "areas", "class", "locLabel", "linksOutside"],
       "properties": {
         "files": { "type": "integer" },
         "locExact": { "type": "boolean" },
@@ -50,7 +50,8 @@
         "instructionChars": { "type": "integer" },
         "areas": { "type": "integer" },
         "class": { "enum": ["S", "M", "L", "XL"] },
-        "locLabel": { "$ref": "#/$defs/label" }
+        "locLabel": { "$ref": "#/$defs/label" },
+        "linksOutside": { "type": "integer", "description": "Files the scan did not read because a symlink resolves them outside the repository." }
       }
     },
     "startDirs": {
@@ -334,7 +335,7 @@
         "status": { "enum": ["ok", "external", "personal", "skipped", "missing"] },
         "importedBy": { "type": "string" },
         "hop": { "type": "integer" },
-        "skipReason": { "enum": ["too-large", "max-hops"] }
+        "skipReason": { "enum": ["too-large", "max-hops", "outside-link"] }
       }
     },
     "pathRule": {

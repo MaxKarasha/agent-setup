@@ -35,6 +35,9 @@ First release.
 - `sessions`: Bash commands and edits from local Claude Code transcripts; known token formats and key=value secrets
   are masked, other secrets may not be.
 - `backup` and `revert`, with SHA-256 manifests; revert refuses to overwrite hand edits unless forced.
+- No write goes through a symlink: `measure`, `verify --write`, `backup` and `revert` refuse a target that is one.
+  The scan does not read an instruction or settings file that a symlink sends outside the repository; it marks it
+  `skipped` (`outside-link`) and counts it in `profile.linksOutside`.
 - Claude Code plugin with three skills, all `disable-model-invocation: true`: `/agent-setup:run`,
   `/agent-setup:audit`, `/agent-setup:measure`. The CLI lives in `cli/`, since claude.ai refuses plugins with files in
   `bin/`.

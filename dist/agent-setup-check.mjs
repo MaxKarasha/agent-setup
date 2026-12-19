@@ -6,7 +6,7 @@ var __export = (target, all) => {
 };
 
 // src/check-cli.mjs
-import { realpathSync as realpathSync2, statSync as statSync8 } from "node:fs";
+import { realpathSync as realpathSync3, statSync as statSync8 } from "node:fs";
 import { resolve as resolve4 } from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
@@ -64,8 +64,8 @@ var clean = (s) => String(s).replace(/[^\w.+\- ()]/g, "").slice(0, 40);
 
 // src/files.mjs
 import { execFileSync } from "node:child_process";
-import { lstatSync, readdirSync, readFileSync as readFileSync2, statSync } from "node:fs";
-import { join as join2 } from "node:path";
+import { lstatSync, readdirSync, readFileSync as readFileSync2, realpathSync, statSync } from "node:fs";
+import { isAbsolute, join as join2, relative, sep } from "node:path";
 var MAX_TEXT_BYTES = 4 * 1024 * 1024;
 var WALK_SKIP = /* @__PURE__ */ new Set([".git", "node_modules", ".agent-setup"]);
 function git(root, args) {
@@ -124,15 +124,34 @@ function isIgnored(root, rel) {
     return false;
   }
 }
-function readText(root, rel) {
+var linksOutside = /* @__PURE__ */ new Set();
+function takeLinksOutside() {
+  const out = [...linksOutside].sort();
+  linksOutside.clear();
+  return out;
+}
+function resolvesOutside(abs, within) {
+  const rel = relative(realpathSync(within), realpathSync(abs));
+  return rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
+}
+function readTextState(root, rel, { within = root } = {}) {
   const abs = join2(root, rel);
   try {
     const st = statSync(abs);
-    if (!st.isFile() || st.size > MAX_TEXT_BYTES) return null;
-    return readFileSync2(abs, "utf8").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+    if (!st.isFile()) return { state: "missing" };
+    if (within !== null && resolvesOutside(abs, within)) {
+      linksOutside.add(abs);
+      return { state: "outside" };
+    }
+    if (st.size > MAX_TEXT_BYTES) return { state: "skipped" };
+    return { state: "ok", text: readFileSync2(abs, "utf8").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n") };
   } catch {
-    return null;
+    return { state: "missing" };
   }
+}
+function readText(root, rel, opts) {
+  const r = readTextState(root, rel, opts);
+  return r.state === "ok" ? r.text : null;
 }
 
 // src/config.mjs
@@ -327,9 +346,9 @@ function areaOf(rel) {
 // src/settings.mjs
 import { execFileSync as execFileSync2, spawnSync as spawnSync2 } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync as existsSync2, realpathSync, statSync as statSync3 } from "node:fs";
+import { existsSync as existsSync2, realpathSync as realpathSync2, statSync as statSync3 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { isAbsolute as isAbsolute2, join as join4, relative as relative2, resolve as resolve2 } from "node:path";
+import { isAbsolute as isAbsolute3, join as join4, relative as relative3, resolve as resolve2 } from "node:path";
 
 // src/globs.mjs
 var MIXED_EXTENSIONS = /* @__PURE__ */ new Set(["vue", "svelte", "astro", "tsx", "jsx", "html", "cshtml", "razor", "php", "erb", "cs"]);
@@ -400,7 +419,7 @@ function ignoreMatcher(patterns) {
 // src/loadmodel.mjs
 import { readdirSync as readdirSync2, statSync as statSync2 } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join as join3, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute as isAbsolute2, join as join3, relative as relative2, resolve, sep as sep2 } from "node:path";
 
 // src/tokens.mjs
 var CYRILLIC = new RegExp("\\p{Script=Cyrillic}", "u");
@@ -710,7 +729,7 @@ function extractImports(text2) {
   }
   return out;
 }
-var toPosix = (p) => p.split(sep).join("/");
+var toPosix = (p) => p.split(sep2).join("/");
 function normDir(dir) {
   const d = String(dir ?? "").replace(/\\/g, "/").replace(/^(\.\/)+/, "").replace(/\/+$/, "");
   return d === "." ? "" : d;
@@ -762,17 +781,8 @@ function stripHtmlCommentsMapped(text2) {
 function stripHtmlComments(text2) {
   return stripHtmlCommentsMapped(text2).text;
 }
-function readAbs(abs) {
-  let st;
-  try {
-    st = statSync2(abs);
-  } catch {
-    return { state: "missing" };
-  }
-  if (!st.isFile()) return { state: "missing" };
-  if (st.size > MAX_TEXT_BYTES) return { state: "skipped" };
-  const text2 = readText(dirname(abs), basename(abs));
-  return text2 === null ? { state: "missing" } : { state: "ok", text: text2 };
+function readAbs(abs, within) {
+  return readTextState(dirname(abs), basename(abs), { within });
 }
 function loaded(path, { reason, status = "ok", personal = false, text: text2 = "", disk = text2, importedBy, hop, skipReason }) {
   const f = {
@@ -791,11 +801,12 @@ function loaded(path, { reason, status = "ok", personal = false, text: text2 = "
   return f;
 }
 var tooLarge = (path, opts) => loaded(path, { ...opts, status: "skipped", skipReason: "too-large" });
+var linkedOutside = (path, opts) => loaded(path, { ...opts, status: "skipped", skipReason: "outside-link" });
 function resolveTarget(root, parentRel, target, home) {
   if (target.startsWith("~/")) return { kind: "personal", abs: join3(home, target.slice(2)), path: target };
-  const abs = isAbsolute(target) ? target : resolve(root, dirname(parentRel), target);
-  const rel = toPosix(relative(root, abs));
-  const external = rel === ".." || rel.startsWith("../") || isAbsolute(rel);
+  const abs = isAbsolute2(target) ? target : resolve(root, dirname(parentRel), target);
+  const rel = toPosix(relative2(root, abs));
+  const external = rel === ".." || rel.startsWith("../") || isAbsolute2(rel);
   return { kind: external ? "external" : "repo", abs, path: rel };
 }
 var looksLikePath = (target) => /^(\.{1,2}\/|~\/|\/)/.test(target) || (target.includes("/") ? /\.[A-Za-z0-9]{1,8}$/ : /\.(md|mdx|txt|json|ya?ml)$/i).test(target);
@@ -808,7 +819,7 @@ function expandImports(root, parents, seen, ctx, out, texts) {
     for (const { target } of extractImports(parent.text)) {
       const r = resolveTarget(root, parent.path, target, home);
       if (seen.has(r.path)) continue;
-      const res = readAbs(r.abs);
+      const res = readAbs(r.abs, r.kind === "repo" ? root : null);
       const meta = { reason: "import", importedBy: parent.path, hop };
       if (res.state === "missing" && r.kind === "repo" && !looksLikePath(target)) continue;
       seen.add(r.path);
@@ -819,6 +830,8 @@ function expandImports(root, parents, seen, ctx, out, texts) {
           const text2 = res.state === "ok" ? stripHtmlComments(res.text) : "";
           out.push(loaded(r.path, { ...meta, personal, status: r.kind, text: text2, disk: res.state === "ok" ? res.text : "" }));
         }
+      } else if (res.state === "outside") {
+        out.push(linkedOutside(r.path, meta));
       } else if (res.state === "missing") {
         out.push(loaded(r.path, { ...meta, status: "missing" }));
       } else if (hop > MAX_HOPS) {
@@ -887,13 +900,13 @@ function ruleGlobs(data) {
   else if (typeof v === "string") list2 = splitGlobs(v);
   return list2 && list2.length > 0 ? list2 : null;
 }
-function readRules(root, dir) {
+function readRules(root, dir, { within = root } = {}) {
   const rels = [];
   walkRules(join3(root, joinPath(dir, RULES_DIR)), joinPath(dir, RULES_DIR), 0, rels);
   const rules = [];
   for (const rel of rels) {
-    const res = readAbs(join3(root, rel));
-    if (res.state === "missing") continue;
+    const res = readAbs(join3(root, rel), within);
+    if (res.state === "missing" || res.state === "outside") continue;
     if (res.state === "skipped") {
       rules.push({ rel, skipped: true });
       continue;
@@ -915,11 +928,11 @@ var MEMORY_FILES = [
 function loadMemoryFiles(root, d, { out, seen, parents, texts, follow }) {
   for (const [name, reason, personal] of MEMORY_FILES) {
     const rel = joinPath(d, name);
-    const res = readAbs(join3(root, rel));
+    const res = readAbs(join3(root, rel), root);
     if (res.state === "missing") continue;
     seen.add(rel);
-    if (res.state === "skipped") {
-      out.push(tooLarge(rel, { reason, personal }));
+    if (res.state === "skipped" || res.state === "outside") {
+      out.push((res.state === "skipped" ? tooLarge : linkedOutside)(rel, { reason, personal }));
       continue;
     }
     const { text: text2, lineMap } = stripHtmlCommentsMapped(res.text);
@@ -1296,8 +1309,8 @@ function runSessionStartHooks(root, dir, { timeoutMs = 3e4 } = {}) {
   try {
     const absRoot = resolve2(root);
     const cwd = resolve2(absRoot, normDir2(dir));
-    const back = relative2(absRoot, cwd);
-    if (back.startsWith("..") || isAbsolute2(back)) return [];
+    const back = relative3(absRoot, cwd);
+    if (back.startsWith("..") || isAbsolute3(back)) return [];
     const s = readSettings(root, dir);
     const seen = /* @__PURE__ */ new Set();
     const hooks = [];
@@ -1360,7 +1373,7 @@ function capMemory(text2) {
 function memorySlugs(root) {
   const paths = /* @__PURE__ */ new Set([resolve2(root)]);
   try {
-    paths.add(realpathSync(root));
+    paths.add(realpathSync2(root));
   } catch {
   }
   const slugs = /* @__PURE__ */ new Set();
@@ -1376,9 +1389,9 @@ function memorySlugs(root) {
 function personalLayer(root, { home = homedir2() } = {}) {
   const out = [];
   const add = (path, text2, disk = text2) => out.push(loaded(path, { reason: "personal", personal: true, status: "personal", text: text2, disk }));
-  const claudeMd = readText(home, ".claude/CLAUDE.md");
+  const claudeMd = readText(home, ".claude/CLAUDE.md", { within: null });
   if (claudeMd !== null) add("~/.claude/CLAUDE.md", stripHtmlComments(claudeMd), claudeMd);
-  for (const rule of readRules(home, "")) {
+  for (const rule of readRules(home, "", { within: null })) {
     const path = `~/${rule.rel}`;
     if (rule.skipped) out.push(loaded(path, { reason: "personal", personal: true, status: "skipped", skipReason: "too-large" }));
     else if (rule.globs === null) add(path, rule.body, rule.text);
@@ -1387,7 +1400,7 @@ function personalLayer(root, { home = homedir2() } = {}) {
     const rel = `.claude/projects/${slug}/memory/MEMORY.md`;
     const abs = join4(home, rel);
     if (!existsSync2(abs) || !statSync3(abs).isFile()) continue;
-    const full = readText(home, rel);
+    const full = readText(home, rel, { within: null });
     if (full === null) continue;
     add(`~/${rel}`, capMemory(full), full);
     break;
@@ -4289,8 +4302,10 @@ function redactDeep(value) {
   return value;
 }
 function scan(root, opts = {}) {
+  takeLinksOutside();
   const core = collect(root, opts);
   const { findings, candidates } = resultFindings(core);
+  const linksOutside2 = takeLinksOutside().length;
   const p = core.profile;
   return redactDeep({
     schemaVersion: 1,
@@ -4306,7 +4321,7 @@ function scan(root, opts = {}) {
       truncationLimit200k: core.config.truncationLimit200k
     },
     factsMeasured: core.config.factsMeasured,
-    profile: { ...p, locLabel: p.locExact ? "measured" : "estimated" },
+    profile: { ...p, locLabel: p.locExact ? "measured" : "estimated", linksOutside: linksOutside2 },
     startDirs: core.startDirs.map((d) => ({
       dir: showDir(d.dir),
       startup: d.startup,
@@ -4664,7 +4679,7 @@ Run "${name} --help" for usage.
 function isEntry() {
   if (!process.argv[1]) return false;
   try {
-    return realpathSync2(process.argv[1]) === realpathSync2(fileURLToPath(import.meta.url));
+    return realpathSync3(process.argv[1]) === realpathSync3(fileURLToPath(import.meta.url));
   } catch {
     return false;
   }

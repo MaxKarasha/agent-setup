@@ -1,7 +1,7 @@
 // File inventory and safe text reads. Runtime imports: node:* only.
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { isAbsolute, join, relative, sep } from 'node:path';
 
 export const MAX_TEXT_BYTES = 4 * 1024 * 1024;
 // `.agent-setup` holds this tool's backups and logs: copies of instruction files there are not the repository's own.
@@ -77,14 +77,48 @@ export function isIgnored(root, rel) {
   }
 }
 
-/** File text with BOM stripped and CRLF → LF; null if missing, not a file, or larger than 4 MiB. */
-export function readText(root, rel) {
+// Absolute paths of the files `readTextState` refused because a symlink sends them outside `within`; `takeLinksOutside` empties it.
+const linksOutside = new Set();
+
+/** The files refused since the last call (sorted absolute paths), and a fresh start. A scan calls it before and after. */
+export function takeLinksOutside() {
+  const out = [...linksOutside].sort();
+  linksOutside.clear();
+  return out;
+}
+
+/** True when `abs`, with every symlink resolved, lies outside `within` (also resolved). */
+function resolvesOutside(abs, within) {
+  const rel = relative(realpathSync(within), realpathSync(abs));
+  return rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel);
+}
+
+/**
+ * `{state, text}` of `<root>/<rel>`: `ok` with the text (BOM stripped, CRLF → LF), `missing` (absent, not a file,
+ * unreadable), `skipped` (larger than 4 MiB) or `outside`: a symlink resolves it outside `within` (default `root`), so it
+ * is not read, and it is recorded for `takeLinksOutside`. `within: null` reads wherever the path leads (personal files).
+ */
+export function readTextState(root, rel, { within = root } = {}) {
   const abs = join(root, rel);
   try {
     const st = statSync(abs);
-    if (!st.isFile() || st.size > MAX_TEXT_BYTES) return null;
-    return readFileSync(abs, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+    if (!st.isFile()) return { state: 'missing' };
+    if (within !== null && resolvesOutside(abs, within)) {
+      linksOutside.add(abs);
+      return { state: 'outside' };
+    }
+    if (st.size > MAX_TEXT_BYTES) return { state: 'skipped' };
+    return { state: 'ok', text: readFileSync(abs, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n') };
   } catch {
-    return null;
+    return { state: 'missing' };
   }
+}
+
+/**
+ * File text with BOM stripped and CRLF → LF; null if missing, not a file, larger than 4 MiB, or a symlink that resolves
+ * outside `within` (default `root`; see `readTextState`).
+ */
+export function readText(root, rel, opts) {
+  const r = readTextState(root, rel, opts);
+  return r.state === 'ok' ? r.text : null;
 }

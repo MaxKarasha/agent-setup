@@ -6,7 +6,7 @@
 import { readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { MAX_TEXT_BYTES, readText } from './files.mjs';
+import { readTextState } from './files.mjs';
 import { charCount, estimateTokens } from './tokens.mjs';
 import { parseFrontmatter } from './frontmatter.mjs';
 import { globToRegExp, isMixedConcern } from './globs.mjs';
@@ -118,18 +118,13 @@ export function stripHtmlComments(text) {
   return stripHtmlCommentsMapped(text).text;
 }
 
-/** {state: 'ok', text} | {state: 'missing'} (absent, not a file, unreadable) | {state: 'skipped'} (over 4 MiB). */
-function readAbs(abs) {
-  let st;
-  try {
-    st = statSync(abs);
-  } catch {
-    return { state: 'missing' };
-  }
-  if (!st.isFile()) return { state: 'missing' };
-  if (st.size > MAX_TEXT_BYTES) return { state: 'skipped' };
-  const text = readText(dirname(abs), basename(abs));
-  return text === null ? { state: 'missing' } : { state: 'ok', text };
+/**
+ * {state: 'ok', text} | {state: 'missing'} (absent, not a file, unreadable) | {state: 'skipped'} (over 4 MiB) |
+ * {state: 'outside'} (a symlink resolves it outside `within`, the repository root; not read). `within: null` for files
+ * outside the repository by design: personal and external imports.
+ */
+function readAbs(abs, within) {
+  return readTextState(dirname(abs), basename(abs), { within });
 }
 
 /**
@@ -154,6 +149,7 @@ export function loaded(path, { reason, status = 'ok', personal = false, text = '
 }
 
 const tooLarge = (path, opts) => loaded(path, { ...opts, status: 'skipped', skipReason: 'too-large' });
+const linkedOutside = (path, opts) => loaded(path, { ...opts, status: 'skipped', skipReason: 'outside-link' });
 
 /** Where an `@target` found in the file `parentRel` points: repo file, `~/` file (personal) or outside the repo. */
 function resolveTarget(root, parentRel, target, home) {
@@ -187,7 +183,7 @@ function expandImports(root, parents, seen, ctx, out, texts) {
     for (const { target } of extractImports(parent.text)) {
       const r = resolveTarget(root, parent.path, target, home);
       if (seen.has(r.path)) continue;
-      const res = readAbs(r.abs);
+      const res = readAbs(r.abs, r.kind === 'repo' ? root : null);
       const meta = { reason: 'import', importedBy: parent.path, hop };
       if (res.state === 'missing' && r.kind === 'repo' && !looksLikePath(target)) continue; // a mention, not a pointer
       seen.add(r.path);
@@ -198,6 +194,8 @@ function expandImports(root, parents, seen, ctx, out, texts) {
           const text = res.state === 'ok' ? stripHtmlComments(res.text) : '';
           out.push(loaded(r.path, { ...meta, personal, status: r.kind, text, disk: res.state === 'ok' ? res.text : '' }));
         }
+      } else if (res.state === 'outside') {
+        out.push(linkedOutside(r.path, meta));
       } else if (res.state === 'missing') {
         out.push(loaded(r.path, { ...meta, status: 'missing' }));
       } else if (hop > MAX_HOPS) {
@@ -277,14 +275,15 @@ function ruleGlobs(data) {
 /**
  * Rules of `<dir>/.claude/rules/**.md`. `body` is what the model receives (frontmatter stripped);
  * a rule whose frontmatter does not parse delivers the whole file, and has `globs: null`: it loads at session start.
+ * A rule that a symlink sends outside `within` (default `root`) is left out; `within: null` reads it (personal rules).
  */
-export function readRules(root, dir) {
+export function readRules(root, dir, { within = root } = {}) {
   const rels = [];
   walkRules(join(root, joinPath(dir, RULES_DIR)), joinPath(dir, RULES_DIR), 0, rels);
   const rules = [];
   for (const rel of rels) {
-    const res = readAbs(join(root, rel));
-    if (res.state === 'missing') continue;
+    const res = readAbs(join(root, rel), within);
+    if (res.state === 'missing' || res.state === 'outside') continue; // a rule linked outside is counted, not modelled
     if (res.state === 'skipped') {
       rules.push({ rel, skipped: true });
       continue;
@@ -314,11 +313,11 @@ const MEMORY_FILES = [
 function loadMemoryFiles(root, d, { out, seen, parents, texts, follow }) {
   for (const [name, reason, personal] of MEMORY_FILES) {
     const rel = joinPath(d, name);
-    const res = readAbs(join(root, rel));
+    const res = readAbs(join(root, rel), root);
     if (res.state === 'missing') continue;
     seen.add(rel);
-    if (res.state === 'skipped') {
-      out.push(tooLarge(rel, { reason, personal }));
+    if (res.state === 'skipped' || res.state === 'outside') {
+      out.push((res.state === 'skipped' ? tooLarge : linkedOutside)(rel, { reason, personal }));
       continue;
     }
     const { text, lineMap } = stripHtmlCommentsMapped(res.text);

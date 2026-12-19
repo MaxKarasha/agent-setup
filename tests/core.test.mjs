@@ -1,15 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { listFiles, isIgnored, readText } from '../src/files.mjs';
+import { listFiles, isIgnored, readText, readTextState } from '../src/files.mjs';
+import { scan } from '../src/scan.mjs';
 import { charCount, estimateTokens } from '../src/tokens.mjs';
 import { parseFrontmatter } from '../src/frontmatter.mjs';
 import { DEFAULTS, loadConfig } from '../src/config.mjs';
 import { globToRegExp, matchesAny, isMixedConcern, ignoreMatcher } from '../src/globs.mjs';
-import { materialize, materializeNoGit } from './helpers.mjs';
+import { makeRepo, materialize, materializeNoGit, tempDir } from './helpers.mjs';
 
 const SKILL = '.claude/skills/demo/SKILL.md';
 
@@ -499,4 +500,46 @@ test('ignoreMatcher: a pattern without a trailing slash is a glob, not a prefix'
   assert.ok(!ignored('vendor/lib.md'));
   assert.ok(!ignoreMatcher([])('anything.md'));
   assert.ok(!ignoreMatcher(undefined)('anything.md'));
+});
+
+test('readText refuses a symlink that resolves outside the root and reads one that stays inside', () => {
+  const root = makeRepo({ 'docs/real.md': 'inside\n' }, { git: false });
+  const outside = tempDir('agent-setup-outside-');
+  writeFileSync(join(outside, 'secret.md'), 'OUTSIDE-TEXT\n');
+  mkdirSync(join(outside, 'dir'));
+  writeFileSync(join(outside, 'dir', 'x.md'), 'OUTSIDE-DIR\n');
+  try {
+    symlinkSync(join(outside, 'secret.md'), join(root, 'link.md'));
+    symlinkSync(join(outside, 'dir'), join(root, 'linkdir'));
+    symlinkSync(join(root, 'docs', 'real.md'), join(root, 'alias.md'));
+  } catch (e) {
+    if (e.code === 'EPERM') return; // Windows without symlink rights
+    throw e;
+  }
+  assert.equal(readText(root, 'link.md'), null);
+  assert.equal(readText(root, 'linkdir/x.md'), null);
+  assert.equal(readText(root, 'alias.md'), 'inside\n');
+  assert.deepEqual(readTextState(root, 'link.md'), { state: 'outside' });
+  assert.equal(readText(root, 'link.md', { within: null }), 'OUTSIDE-TEXT\n', 'personal files may live anywhere');
+});
+
+test('scan: an instruction file linked outside the repository is not read, is marked skipped and is counted', () => {
+  const root = makeRepo({ 'README.md': 'x\n', 'app/CLAUDE.md': '# App\n@notes.md\n' });
+  const outside = tempDir('agent-setup-outside-');
+  writeFileSync(join(outside, 'CLAUDE.md'), '# Outside\nOUTSIDE-TEXT\n');
+  try {
+    symlinkSync(join(outside, 'CLAUDE.md'), join(root, 'CLAUDE.md'));
+    symlinkSync(join(outside, 'CLAUDE.md'), join(root, 'app', 'notes.md'));
+  } catch (e) {
+    if (e.code === 'EPERM') return;
+    throw e;
+  }
+  const r = scan(root, { home: tempDir('agent-setup-home-') });
+  assert.ok(!JSON.stringify(r).includes('OUTSIDE-TEXT'));
+  const rootStart = r.startDirs.find((d) => d.dir === '.');
+  assert.deepEqual(rootStart.startup.filter((f) => f.path === 'CLAUDE.md').map((f) => [f.status, f.skipReason, f.chars]), [['skipped', 'outside-link', 0]]);
+  const app = r.startDirs.find((d) => d.dir === 'app');
+  assert.deepEqual(app.startup.filter((f) => f.path === 'app/notes.md').map((f) => [f.status, f.skipReason]), [['skipped', 'outside-link']]);
+  assert.equal(r.profile.linksOutside, 2);
+  assert.ok(!r.findings.some((f) => f.id === 'PB007'), 'a refused link is not a broken pointer');
 });

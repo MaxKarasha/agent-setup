@@ -451,10 +451,10 @@ export function personalLayer(root, { home = homedir() } = {}) {
   const out = [];
   const add = (path, text, disk = text) => out.push(loaded(path, { reason: 'personal', personal: true, status: 'personal', text, disk }));
 
-  const claudeMd = readText(home, '.claude/CLAUDE.md');
+  const claudeMd = readText(home, '.claude/CLAUDE.md', { within: null });
   if (claudeMd !== null) add('~/.claude/CLAUDE.md', stripHtmlComments(claudeMd), claudeMd);
 
-  for (const rule of readRules(home, '')) {
+  for (const rule of readRules(home, '', { within: null })) {
     const path = `~/${rule.rel}`;
     if (rule.skipped) out.push(loaded(path, { reason: 'personal', personal: true, status: 'skipped', skipReason: 'too-large' }));
     else if (rule.globs === null) add(path, rule.body, rule.text);
@@ -464,7 +464,7 @@ export function personalLayer(root, { home = homedir() } = {}) {
     const rel = `.claude/projects/${slug}/memory/MEMORY.md`;
     const abs = join(home, rel);
     if (!existsSync(abs) || !statSync(abs).isFile()) continue;
-    const full = readText(home, rel);
+    const full = readText(home, rel, { within: null });
     if (full === null) continue;
     add(`~/${rel}`, capMemory(full), full);
     break;

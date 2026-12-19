@@ -3,7 +3,7 @@
 // every string of the result passes through `redactSecretsStrict` at the end. Nothing is written into the repository. Runtime imports: node:* and sibling modules only.
 import { homedir } from 'node:os';
 import { basename } from 'node:path';
-import { listFiles, readText } from './files.mjs';
+import { listFiles, readText, takeLinksOutside } from './files.mjs';
 import { loadConfig } from './config.mjs';
 import { PACKAGE } from './package.mjs';
 import { ignoreMatcher } from './globs.mjs';
@@ -327,8 +327,10 @@ function redactDeep(value) {
  * Throws a ConfigError when `.agent-setup.json` is invalid.
  */
 export function scan(root, opts = {}) {
+  takeLinksOutside(); // a fresh count for this scan
   const core = collect(root, opts);
   const { findings, candidates } = resultFindings(core);
+  const linksOutside = takeLinksOutside().length;
   const p = core.profile;
   return redactDeep({
     schemaVersion: 1,
@@ -344,7 +346,7 @@ export function scan(root, opts = {}) {
       truncationLimit200k: core.config.truncationLimit200k,
     },
     factsMeasured: core.config.factsMeasured,
-    profile: { ...p, locLabel: p.locExact ? 'measured' : 'estimated' },
+    profile: { ...p, locLabel: p.locExact ? 'measured' : 'estimated', linksOutside },
     startDirs: core.startDirs.map((d) => ({
       dir: showDir(d.dir),
       startup: d.startup,
