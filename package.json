@@ -1,5 +1,5 @@
 {
-  "name": "agent-setup",
+  "name": "@maxkarasha/agent-setup",
   "version": "0.1.0",
   "description": "Audit how a repository's Claude Code instructions load into context.",
   "type": "module",
@@ -9,6 +9,9 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/MaxKarasha/agent-setup.git"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "engines": {
     "node": ">=20"

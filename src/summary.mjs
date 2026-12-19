@@ -4,6 +4,7 @@
 import { SEVERITIES } from './catalog.mjs';
 import { DEFAULTS } from './config.mjs';
 import { loadPricing } from './cost.mjs';
+import { PACKAGE } from './package.mjs';
 import { cutWindowOf, fmt, pct, reportMetrics, safeText, usd, windowName } from './html-report.mjs';
 
 const WIDTH = 110;
@@ -45,7 +46,7 @@ export function renderSummary(scan, cost = DEFAULTS.cost, { prices = loadPricing
     lines.push('Top proposals:');
     m.top.forEach((f, i) => lines.push(`  ${i + 1}. ${f.severity} ${f.id} ${f.smell} · ${where(f)}`));
   }
-  lines.push('Next: /agent-setup:audit in Claude Code; keep it with `npx agent-setup check` in CI');
+  lines.push(`Next: /agent-setup:audit in Claude Code; keep it with \`npx ${PACKAGE.name} check\` in CI`);
   const out = lines.map((l) => clip(clean(l)));
   if (htmlPath) out.push(`Report: ${clean(htmlPath)}`);
   return `${out.join('\n')}\n`;

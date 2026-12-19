@@ -18,7 +18,7 @@ import { safeText, stripControls } from './safe-text.mjs';
 export const PROJECT_URL = PACKAGE.homepage;
 /** `owner/repo` of the plugin marketplace, from the same homepage. */
 const MARKETPLACE = new URL(PROJECT_URL).pathname.replace(/^\/|\/$/g, '');
-const PLUGIN = `${PACKAGE.name}@${PACKAGE.name}`;
+const PLUGIN = `${PACKAGE.cli}@${PACKAGE.cli}`;
 const VERSION = PACKAGE.version;
 
 export const CACHE_ENV = 'AGENT_SETUP_CACHE_DIR';
@@ -544,7 +544,7 @@ function footer(m) {
   const pricing = m.pricing.source ? ` · prices: <a href="${h(m.pricing.source)}">${h(m.pricing.source)}</a>` : '';
   return `<footer>
 <p><b>Next step.</b> In Claude Code, run <code>/agent-setup:audit</code> (plugin: <code>/plugin marketplace add ${h(MARKETPLACE)}</code>, then <code>/plugin install ${h(PLUGIN)}</code>). It turns this evidence into conclusions and proposals and applies only the items you pick, with a backup first.</p>
-<p><b>Keep it.</b> <code>npx agent-setup check</code> in CI fails a merge request on new findings; record today's state once with <code>npx agent-setup check --update-baseline</code>.</p>
+<p><b>Keep it.</b> <code>npx ${h(PACKAGE.name)} check</code> in CI fails a merge request on new findings; record today's state once with <code>npx ${h(PACKAGE.name)} check --update-baseline</code>.</p>
 <p class="small">agent-setup ${h(m.version)} · <a href="${h(PROJECT_URL)}">${h(PROJECT_URL)}</a>${pricing}</p>
 </footer>`;
 }

@@ -22,7 +22,7 @@ two directories above this skill's folder.
      `bootstrap` (a skeleton for a new repository) in v0.3 (the README's planned releases), and offer what works now:
      - the audit of what exists (settings, hooks, skills and the personal layer still load into every session);
      - `/agent-setup:measure`, to log what real sessions load;
-     - `npx agent-setup` in a terminal, for the one-page executive report: no model, nothing leaves the machine; it
+     - `npx @maxkarasha/agent-setup` in a terminal, for the one-page executive report: no model, nothing leaves the machine; it
        writes one HTML file in the current directory and a history file in the user cache, and changes nothing else.
    - Not a git repository: say the scan counts every file on disk instead of tracked ones, then route as above.
 

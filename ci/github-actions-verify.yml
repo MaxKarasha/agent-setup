@@ -22,7 +22,7 @@
 #   1. In the repository's Settings > Secrets and variables > Actions, add the secret ANTHROPIC_API_KEY (a key from
 #      the Claude Console; a key with a low spending limit is enough).
 #   2. Copy this file to .github/workflows/agent-setup-verify.yml.
-#   3. Optional: after a run you agree with, record its result locally with "npx agent-setup verify --write" and
+#   3. Optional: after a run you agree with, record its result locally with "npx @maxkarasha/agent-setup verify --write" and
 #      commit .agent-setup.json; from then on "scan" and "check" print one line when the installed Claude Code
 #      differs from the version the facts were measured on.
 
@@ -57,7 +57,7 @@ jobs:
 
       # --yes: a CI job cannot answer the confirmation, and verify never asks when CI is set.
       - name: agent-setup verify
-        run: npx --yes agent-setup@0.1 verify --yes --model haiku
+        run: npx --yes @maxkarasha/agent-setup@0.1 verify --yes --model haiku
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           DISABLE_AUTOUPDATER: "1"

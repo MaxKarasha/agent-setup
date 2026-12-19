@@ -23,7 +23,7 @@
 #      spending limit is enough), masked and protected.
 #   2. Add the job below to .gitlab-ci.yml (and "test" to its stages if it has none).
 #   3. In Build > Pipeline schedules, create a weekly schedule for the default branch.
-#   4. Optional: after a run you agree with, record its result locally with "npx agent-setup verify --write" and
+#   4. Optional: after a run you agree with, record its result locally with "npx @maxkarasha/agent-setup verify --write" and
 #      commit .agent-setup.json; from then on "scan" and "check" print one line when the installed Claude Code
 #      differs from the version the facts were measured on.
 
@@ -43,7 +43,7 @@ agent-setup-verify:
 
   # --yes: a CI job cannot answer the confirmation, and verify never asks when CI is set.
   script:
-    - npx --yes agent-setup@0.1 verify --yes --model haiku
+    - npx --yes @maxkarasha/agent-setup@0.1 verify --yes --model haiku
 
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
