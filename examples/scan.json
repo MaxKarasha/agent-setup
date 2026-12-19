@@ -1,0 +1,729 @@
+{
+  "schemaVersion": 1,
+  "tool": {
+    "name": "agent-setup",
+    "version": "0.1.0"
+  },
+  "root": ".",
+  "area": null,
+  "generatedAt": "2026-12-19T10:26:02.698Z",
+  "facts": {
+    "inheritDotClaudeFromAncestors": true,
+    "grepTriggersPathRules": false,
+    "globTriggersPathRules": false,
+    "startupFilesTruncated": false,
+    "ancestorImportsLoad": false,
+    "git": true,
+    "contextWindow": 1000000,
+    "truncationLimit": 150000,
+    "truncationLimit200k": 40000
+  },
+  "profile": {
+    "files": 52,
+    "locExact": true,
+    "locByLang": {
+      "Vue": 40,
+      "SCSS": 2
+    },
+    "workspaces": 0,
+    "maxDepth": 2,
+    "contributors": 1,
+    "instructionChars": 205673,
+    "areas": 2,
+    "class": "M",
+    "locLabel": "measured"
+  },
+  "startDirs": [
+    {
+      "dir": ".",
+      "startup": [
+        {
+          "path": "CLAUDE.md",
+          "reason": "ancestor",
+          "chars": 415,
+          "diskChars": 415,
+          "tokens": 119,
+          "lines": 21,
+          "personal": false,
+          "status": "ok"
+        },
+        {
+          "path": ".claude/rules/always.md",
+          "reason": "rule",
+          "chars": 51,
+          "diskChars": 51,
+          "tokens": 15,
+          "lines": 3,
+          "personal": false,
+          "status": "ok"
+        },
+        {
+          "path": ".claude/rules/broken.md",
+          "reason": "rule",
+          "chars": 117,
+          "diskChars": 117,
+          "tokens": 34,
+          "lines": 6,
+          "personal": false,
+          "status": "ok"
+        },
+        {
+          "path": "docs/registry.yaml",
+          "reason": "import",
+          "chars": 9000,
+          "diskChars": 9000,
+          "tokens": 2572,
+          "lines": 410,
+          "personal": false,
+          "status": "ok",
+          "importedBy": "CLAUDE.md",
+          "hop": 1
+        },
+        {
+          "path": "notes/a.md",
+          "reason": "import",
+          "chars": 34,
+          "diskChars": 34,
+          "tokens": 10,
+          "lines": 3,
+          "personal": false,
+          "status": "ok",
+          "importedBy": "CLAUDE.md",
+          "hop": 1
+        },
+        {
+          "path": "~/.claude/personal.md",
+          "reason": "import",
+          "chars": 0,
+          "diskChars": 0,
+          "tokens": 0,
+          "lines": 0,
+          "personal": true,
+          "status": "personal",
+          "importedBy": "CLAUDE.md",
+          "hop": 1
+        },
+        {
+          "path": "../outside.md",
+          "reason": "import",
+          "chars": 0,
+          "diskChars": 0,
+          "tokens": 0,
+          "lines": 0,
+          "personal": false,
+          "status": "external",
+          "importedBy": "CLAUDE.md",
+          "hop": 1
+        },
+        {
+          "path": "web/huge.bin",
+          "reason": "import",
+          "chars": 0,
+          "diskChars": 0,
+          "tokens": 0,
+          "lines": 0,
+          "personal": false,
+          "status": "missing",
+          "importedBy": "CLAUDE.md",
+          "hop": 1
+        },
+        {
+          "path": "notes/b.md",
+          "reason": "import",
+          "chars": 35,
+          "diskChars": 35,
+          "tokens": 10,
+          "lines": 3,
+          "personal": false,
+          "status": "ok",
+          "importedBy": "notes/a.md",
+          "hop": 2
+        }
+      ],
+      "total": {
+        "chars": 9652,
+        "tokens": 2760,
+        "label": "estimated"
+      },
+      "tracked": {
+        "chars": 9652,
+        "tokens": 2760,
+        "label": "estimated"
+      },
+      "budget": {
+        "class": "M",
+        "limit": 3500,
+        "tokens": 2760,
+        "over": false,
+        "label": "estimated"
+      },
+      "pathRules": [
+        {
+          "path": ".claude/rules/broken.md",
+          "chars": 117,
+          "tokens": 34,
+          "globs": [],
+          "matchCount": 0,
+          "matchShare": 0,
+          "mixedConcern": false,
+          "parseError": "line 2: paths: flow list is not closed with \"]\""
+        },
+        {
+          "path": ".claude/rules/style.md",
+          "chars": 62,
+          "tokens": 18,
+          "globs": [
+            "**/*.vue"
+          ],
+          "matchCount": 40,
+          "matchShare": 0.7692307692307693,
+          "mixedConcern": true,
+          "parseError": null
+        }
+      ],
+      "lazy": [
+        {
+          "dir": "api",
+          "files": [
+            {
+              "path": "api/CLAUDE.md",
+              "reason": "ancestor",
+              "chars": 45000,
+              "diskChars": 45000,
+              "tokens": 12858,
+              "lines": 901,
+              "personal": false,
+              "status": "ok"
+            }
+          ],
+          "chars": 45000,
+          "tokens": 12858,
+          "truncation": [
+            {
+              "path": "api/CLAUDE.md",
+              "t": {
+                "cutLine": 800,
+                "lostChars": 5039,
+                "lostSafetyHits": [
+                  {
+                    "line": 871,
+                    "word": "Do not"
+                  },
+                  {
+                    "line": 871,
+                    "word": "delete"
+                  }
+                ]
+              },
+              "window": "200K"
+            }
+          ]
+        },
+        {
+          "dir": "web",
+          "files": [
+            {
+              "path": "web/CLAUDE.md",
+              "reason": "ancestor",
+              "chars": 160000,
+              "diskChars": 160000,
+              "tokens": 45715,
+              "lines": 3201,
+              "personal": false,
+              "status": "ok"
+            }
+          ],
+          "chars": 160000,
+          "tokens": 45715,
+          "truncation": [
+            {
+              "path": "web/CLAUDE.md",
+              "t": {
+                "cutLine": 3000,
+                "lostChars": 10039,
+                "lostSafetyHits": [
+                  {
+                    "line": 3101,
+                    "word": "git commit"
+                  },
+                  {
+                    "line": 3101,
+                    "word": "Never"
+                  }
+                ]
+              },
+              "window": "1M"
+            },
+            {
+              "path": "web/CLAUDE.md",
+              "t": {
+                "cutLine": 800,
+                "lostChars": 120039,
+                "lostSafetyHits": [
+                  {
+                    "line": 3101,
+                    "word": "git commit"
+                  },
+                  {
+                    "line": 3101,
+                    "word": "Never"
+                  }
+                ]
+              },
+              "window": "200K"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "dir": "api",
+      "startup": [
+        {
+          "path": "CLAUDE.md",
+          "reason": "ancestor",
+          "chars": 415,
+          "diskChars": 415,
+          "tokens": 119,
+          "lines": 21,
+          "personal": false,
+          "status": "ok"
+        },
+        {
+          "path": "api/CLAUDE.md",
+          "reason": "ancestor",
+          "chars": 45000,
+          "diskChars": 45000,
+          "tokens": 12858,
+          "lines": 901,
+          "personal": false,
+          "status": "ok"
+        },
+        {
+          "path": ".claude/rules/always.md",
+          "reason": "rule",
+          "chars": 51,
+          "diskChars": 51,
+          "tokens": 15,
+          "lines": 3,
+          "personal": false,
+          "status": "ok"
+        },
+        {
+          "path": ".claude/rules/broken.md",
+          "reason": "rule",
+          "chars": 117,
+          "diskChars": 117,
+          "tokens": 34,
+          "lines": 6,
+          "personal": false,
+          "status": "ok"
+        }
+      ],
+      "total": {
+        "chars": 45583,
+        "tokens": 13026,
+        "label": "estimated"
+      },
+      "tracked": {
+        "chars": 45583,
+        "tokens": 13026,
+        "label": "estimated"
+      },
+      "budget": {
+        "class": "M",
+        "limit": 3500,
+        "tokens": 13026,
+        "over": true,
+        "label": "estimated"
+      },
+      "pathRules": [
+        {
+          "path": ".claude/rules/broken.md",
+          "chars": 117,
+          "tokens": 34,
+          "globs": [],
+          "matchCount": 0,
+          "matchShare": 0,
+          "mixedConcern": false,
+          "parseError": "line 2: paths: flow list is not closed with \"]\""
+        },
+        {
+          "path": ".claude/rules/style.md",
+          "chars": 62,
+          "tokens": 18,
+          "globs": [
+            "**/*.vue"
+          ],
+          "matchCount": 40,
+          "matchShare": 0.7692307692307693,
+          "mixedConcern": true,
+          "parseError": null
+        }
+      ],
+      "lazy": []
+    },
+    {
+      "dir": "web",
+      "startup": [
+        {
+          "path": "CLAUDE.md",
+          "reason": "ancestor",
+          "chars": 415,
+          "diskChars": 415,
+          "tokens": 119,
+          "lines": 21,
+          "personal": false,
+          "status": "ok"
+        },
+        {
+          "path": "web/CLAUDE.md",
+          "reason": "ancestor",
+          "chars": 160000,
+          "diskChars": 160000,
+          "tokens": 45715,
+          "lines": 3201,
+          "personal": false,
+          "status": "ok"
+        },
+        {
+          "path": ".claude/rules/always.md",
+          "reason": "rule",
+          "chars": 51,
+          "diskChars": 51,
+          "tokens": 15,
+          "lines": 3,
+          "personal": false,
+          "status": "ok"
+        },
+        {
+          "path": ".claude/rules/broken.md",
+          "reason": "rule",
+          "chars": 117,
+          "diskChars": 117,
+          "tokens": 34,
+          "lines": 6,
+          "personal": false,
+          "status": "ok"
+        }
+      ],
+      "total": {
+        "chars": 160583,
+        "tokens": 45883,
+        "label": "estimated"
+      },
+      "tracked": {
+        "chars": 160583,
+        "tokens": 45883,
+        "label": "estimated"
+      },
+      "budget": {
+        "class": "M",
+        "limit": 3500,
+        "tokens": 45883,
+        "over": true,
+        "label": "estimated"
+      },
+      "pathRules": [
+        {
+          "path": ".claude/rules/broken.md",
+          "chars": 117,
+          "tokens": 34,
+          "globs": [],
+          "matchCount": 0,
+          "matchShare": 0,
+          "mixedConcern": false,
+          "parseError": "line 2: paths: flow list is not closed with \"]\""
+        },
+        {
+          "path": ".claude/rules/style.md",
+          "chars": 62,
+          "tokens": 18,
+          "globs": [
+            "**/*.vue"
+          ],
+          "matchCount": 40,
+          "matchShare": 0.7692307692307693,
+          "mixedConcern": true,
+          "parseError": null
+        }
+      ],
+      "lazy": []
+    }
+  ],
+  "personal": [],
+  "skills": [],
+  "settings": {
+    "shared": {
+      "path": ".claude/settings.json",
+      "present": false,
+      "error": null,
+      "allowCount": 0,
+      "askCount": 0,
+      "denyCount": 0
+    },
+    "local": {
+      "path": ".claude/settings.local.json",
+      "present": false,
+      "error": null,
+      "allowCount": 0,
+      "askCount": 0,
+      "denyCount": 0,
+      "tracked": false
+    },
+    "localAllowCount": 0,
+    "gotchas": [],
+    "byStartDir": [
+      {
+        "dir": ".",
+        "shared": {
+          "path": ".claude/settings.json",
+          "present": false,
+          "error": null,
+          "allowCount": 0,
+          "askCount": 0,
+          "denyCount": 0
+        },
+        "local": {
+          "path": ".claude/settings.local.json",
+          "present": false,
+          "error": null,
+          "allowCount": 0,
+          "askCount": 0,
+          "denyCount": 0,
+          "tracked": false
+        },
+        "localAllowCount": 0,
+        "gotchas": []
+      },
+      {
+        "dir": "api",
+        "shared": {
+          "path": "api/.claude/settings.json",
+          "present": false,
+          "error": null,
+          "allowCount": 0,
+          "askCount": 0,
+          "denyCount": 0
+        },
+        "local": {
+          "path": "api/.claude/settings.local.json",
+          "present": false,
+          "error": null,
+          "allowCount": 0,
+          "askCount": 0,
+          "denyCount": 0,
+          "tracked": false
+        },
+        "localAllowCount": 0,
+        "gotchas": []
+      },
+      {
+        "dir": "web",
+        "shared": {
+          "path": "web/.claude/settings.json",
+          "present": false,
+          "error": null,
+          "allowCount": 0,
+          "askCount": 0,
+          "denyCount": 0
+        },
+        "local": {
+          "path": "web/.claude/settings.local.json",
+          "present": false,
+          "error": null,
+          "allowCount": 0,
+          "askCount": 0,
+          "denyCount": 0,
+          "tracked": false
+        },
+        "localAllowCount": 0,
+        "gotchas": []
+      }
+    ],
+    "secrets": []
+  },
+  "hooks": [],
+  "hookRuns": null,
+  "adr": {
+    "locations": [],
+    "records": [],
+    "embedded": [],
+    "statusVocab": [],
+    "decisionsView": null
+  },
+  "registry": {
+    "path": null,
+    "rows": [],
+    "issues": []
+  },
+  "pointers": [],
+  "drift": [],
+  "interop": {
+    "ruler": false,
+    "rulesync": false,
+    "generated": [],
+    "agentsMdEffective": []
+  },
+  "overlap": [],
+  "findings": [
+    {
+      "id": "PB003",
+      "smell": "truncation-loss",
+      "severity": "critical",
+      "confidence": "high",
+      "file": "web/CLAUDE.md",
+      "line": 3101,
+      "message": "web/CLAUDE.md is 160,000 chars; on 1M-window models Claude Code delivers only lines 1-3,000, so 10,039 chars never reach the model, including 1 safety rule line. On 200K-window models the cut comes after line 800.",
+      "evidence": "web/CLAUDE.md:3101: \"Never run git commit without asking first.\" (past the cut at line 3000; limit 150,000 chars)",
+      "tokens": null,
+      "label": "estimated",
+      "fingerprint": "544b37904bd3"
+    },
+    {
+      "id": "PB001",
+      "smell": "eager-import",
+      "severity": "high",
+      "confidence": "high",
+      "file": "CLAUDE.md",
+      "line": 7,
+      "message": "CLAUDE.md imports docs/registry.yaml (a data file) with @: its 2,572 estimated tokens load at every session start, and an import does not defer loading.",
+      "evidence": "CLAUDE.md:7: @docs/registry.yaml → docs/registry.yaml, 9,000 chars, hop 1",
+      "tokens": 2572,
+      "label": "estimated",
+      "fingerprint": "ff0b452e1849",
+      "importedPath": "docs/registry.yaml"
+    },
+    {
+      "id": "PB010",
+      "smell": "broken-rule-frontmatter",
+      "severity": "high",
+      "confidence": "high",
+      "file": ".claude/rules/broken.md",
+      "line": 2,
+      "message": ".claude/rules/broken.md has frontmatter that does not parse, so its paths are ignored and the rule loads at every session start (34 estimated tokens).",
+      "evidence": ".claude/rules/broken.md:2: paths: flow list is not closed with \"]\"",
+      "tokens": 34,
+      "label": "estimated",
+      "fingerprint": "b813bbbea157"
+    },
+    {
+      "id": "PB018",
+      "smell": "budget-exceeded",
+      "severity": "high",
+      "confidence": "high",
+      "file": "api/CLAUDE.md",
+      "line": null,
+      "message": "A session started in api loads 13,026 estimated tokens of committed instructions before the first prompt; the class M budget is 3,500.",
+      "evidence": "largest startup files (estimated tokens): api/CLAUDE.md 12,858; CLAUDE.md 119; .claude/rules/broken.md 34",
+      "tokens": 9526,
+      "label": "estimated",
+      "fingerprint": "6c2a2acfbd9f"
+    },
+    {
+      "id": "PB018",
+      "smell": "budget-exceeded",
+      "severity": "high",
+      "confidence": "high",
+      "file": "web/CLAUDE.md",
+      "line": null,
+      "message": "A session started in web loads 45,883 estimated tokens of committed instructions before the first prompt; the class M budget is 3,500.",
+      "evidence": "largest startup files (estimated tokens): web/CLAUDE.md 45,715; CLAUDE.md 119; .claude/rules/broken.md 34",
+      "tokens": 42383,
+      "label": "estimated",
+      "fingerprint": "16923add31e8"
+    },
+    {
+      "id": "PB003",
+      "smell": "truncation-loss",
+      "severity": "medium",
+      "confidence": "high",
+      "file": "api/CLAUDE.md",
+      "line": 801,
+      "message": "api/CLAUDE.md is 45,000 chars; on 200K-window models Claude Code cuts it after line 800 (limit 40,000 chars) and 5,039 chars are lost, including 1 safety rule line. Models with the configured 1M window get the whole file.",
+      "evidence": "api/CLAUDE.md:871: \"Do not delete applied migrations.\" (past the 200K cut at line 800)",
+      "tokens": null,
+      "label": "estimated",
+      "fingerprint": "04b71948f306"
+    },
+    {
+      "id": "PB006",
+      "smell": "over-loading",
+      "severity": "medium",
+      "confidence": "low",
+      "file": ".claude/rules/style.md",
+      "line": 2,
+      "message": ".claude/rules/style.md (18 estimated tokens) loads on 40 tracked files, 77% of the files under its directory, through a mixed-concern glob.",
+      "evidence": ".claude/rules/style.md: paths **/*.vue; 40 matches, share 77%",
+      "tokens": 18,
+      "label": "estimated",
+      "fingerprint": "629f85452800"
+    },
+    {
+      "id": "PB007",
+      "smell": "broken-pointer",
+      "severity": "medium",
+      "confidence": "high",
+      "file": "CLAUDE.md",
+      "line": 11,
+      "message": "CLAUDE.md imports @web/huge.bin, which does not exist in the repository.",
+      "evidence": "CLAUDE.md:11: @web/huge.bin → web/huge.bin (not found)",
+      "tokens": null,
+      "label": "estimated",
+      "fingerprint": "3eb73248cce8"
+    },
+    {
+      "id": "PB009",
+      "smell": "mixed-concern-glob",
+      "severity": "medium",
+      "confidence": "medium",
+      "file": ".claude/rules/style.md",
+      "line": 2,
+      "message": ".claude/rules/style.md loads on every **/*.vue file; that file type mixes markup and logic, so the rule also loads for changes it is not about.",
+      "evidence": ".claude/rules/style.md:2: paths **/*.vue, 40 tracked files match",
+      "tokens": null,
+      "label": "estimated",
+      "fingerprint": "10420afba67e"
+    },
+    {
+      "id": "PB028",
+      "smell": "ancestor-import-lost",
+      "severity": "medium",
+      "confidence": "high",
+      "file": "CLAUDE.md",
+      "line": 7,
+      "message": "CLAUDE.md imports 2 files, but sessions started in api do not receive them: Claude Code did not load the imports of an ancestor CLAUDE.md for a session started below it (measured on 2.1.353, 5 runs).",
+      "evidence": "CLAUDE.md: docs/registry.yaml, notes/a.md; start directory api",
+      "tokens": null,
+      "label": "estimated",
+      "fingerprint": "ef7068e1b355"
+    },
+    {
+      "id": "PB028",
+      "smell": "ancestor-import-lost",
+      "severity": "medium",
+      "confidence": "high",
+      "file": "CLAUDE.md",
+      "line": 7,
+      "message": "CLAUDE.md imports 2 files, but sessions started in web do not receive them: Claude Code did not load the imports of an ancestor CLAUDE.md for a session started below it (measured on 2.1.353, 5 runs).",
+      "evidence": "CLAUDE.md: docs/registry.yaml, notes/a.md; start directory web",
+      "tokens": null,
+      "label": "estimated",
+      "fingerprint": "4bda4c81a699"
+    }
+  ],
+  "candidates": [
+    {
+      "id": "PB106",
+      "file": "api/CLAUDE.md",
+      "line": 1,
+      "detail": "section \"Api area\" (44,990 chars) loads in every session"
+    },
+    {
+      "id": "PB106",
+      "file": "web/CLAUDE.md",
+      "line": 1,
+      "detail": "section \"Web area\" (159,990 chars) loads in every session"
+    }
+  ]
+}

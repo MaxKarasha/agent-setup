@@ -1,0 +1,215 @@
+{
+  "schemaVersion": 1,
+  "language": "en",
+  "generatedAt": "2026-12-19T12:00:00.000Z",
+  "profile": { "class": "M", "files": 52, "workspaces": 0 },
+  "summary": {
+    "costBefore": 72.59,
+    "costAfter": 0,
+    "contextShareBefore": 0.3,
+    "contextShareAfter": 0.02,
+    "unseenRules": 2,
+    "maturity": 1,
+    "label": "estimated"
+  },
+  "startup": [
+    { "dir": ".", "tokensBefore": 2760, "tokensProjected": 185, "label": "estimated" },
+    { "dir": "api", "tokensBefore": 13026, "tokensProjected": 255, "label": "estimated" },
+    { "dir": "web", "tokensBefore": 45883, "tokensProjected": 257, "label": "estimated" }
+  ],
+  "findings": [
+    {
+      "id": "PB003", "severity": "critical", "file": "web/CLAUDE.md", "line": 3101, "fingerprint": "544b37904bd3",
+      "title": "The only safety rule in web/CLAUDE.md sits past the truncation cut",
+      "evidence": "web/CLAUDE.md is 160,000 chars; on 1M-window models Claude Code delivers lines 1-3,000 and 10,039 chars never arrive. Line 3101, \"Never run git commit without asking first.\", is past the cut (scan; limit 150,000 chars).",
+      "conclusion": "A session that touches web/ never sees the one rule in this file that protects something. Reading the file shows why it got that long: its 3,199 rule lines are 8 distinct sentences repeated about 400 times each, so the cut removes only repeats and that one line.",
+      "proposal": "Rewrite web/CLAUDE.md as its 8 distinct rules with the git line first (10 lines, 322 chars), and put the git line in the root CLAUDE.md as well, so every session gets it.",
+      "effect": "The git rule reaches every session that touches web/; a session started in web/ drops from 45,883 to about 257 estimated tokens at start.",
+      "cost": "S", "confidence": "high", "label": "estimated", "verdict": "proposed",
+      "alternatives": [
+        "do nothing: not while the only safety rule of the area is past the cut; it is never delivered.",
+        "Move only the git line to the top and leave the repeats: the rule arrives, but 45,715 tokens still load for every session started in web/.",
+        "Add \"Bash(git commit:*)\" to permissions.ask in a committed .claude/settings.json: the tool asks instead of the prose. Sessions started in web/ did not apply the shared root settings in our measurements, so keep the prose line too."
+      ]
+    },
+    {
+      "id": "PB003", "severity": "medium", "file": "api/CLAUDE.md", "line": 801, "fingerprint": "04b71948f306",
+      "title": "The migrations rule in api/CLAUDE.md is lost on 200K-window models",
+      "evidence": "api/CLAUDE.md is 45,000 chars; on 200K-window models Claude Code cuts it after line 800 (limit 40,000 chars) and 5,039 chars are lost, including line 871 \"Do not delete applied migrations.\" (scan).",
+      "conclusion": "Anyone on the team who runs a 200K-window model loses the migrations rule when touching api/. Like web/CLAUDE.md, the file is 8 distinct sentences repeated about 112 times each plus that one line.",
+      "proposal": "Rewrite api/CLAUDE.md as its 8 distinct rules with the migrations line first (10 lines, 313 chars).",
+      "effect": "The migrations rule reaches every session that touches api/ on any window size; a session started in api/ drops from 13,026 to about 255 estimated tokens at start.",
+      "cost": "S", "confidence": "high", "label": "estimated", "verdict": "proposed",
+      "alternatives": [
+        "do nothing: acceptable only if nobody uses a 200K-window model; the configured 1M window gets the whole file.",
+        "Move only the migrations line to the top: the rule survives the cut, the 12,858 tokens of repeats stay."
+      ]
+    },
+    {
+      "id": "PB018", "severity": "high", "file": "web/CLAUDE.md", "line": null, "fingerprint": "16923add31e8",
+      "title": "Sessions started in web/ load 45,883 tokens before the first prompt",
+      "evidence": "Start directory web: web/CLAUDE.md 45,715, CLAUDE.md 119, .claude/rules/broken.md 34 estimated tokens; class M budget 3,500 (scan).",
+      "conclusion": "Every session someone starts inside web/ spends 13 times the budget on repeated sentences. Whether Claude Code truncates a startup file this large was not measured (startup files were delivered whole up to 45,000 chars).",
+      "proposal": "Resolved by the web/CLAUDE.md rewrite in plan step 1; nothing else is needed.",
+      "effect": "About 45,600 estimated tokens leave every session started in web/.",
+      "cost": "S", "confidence": "high", "label": "estimated", "verdict": "proposed",
+      "alternatives": [
+        "do nothing: only if nobody starts sessions in web/; then the cost is the lazy load on first touch, which PB003 already covers.",
+        "Pin a larger budget in .agent-setup.json: hides the number, does not change what loads."
+      ]
+    },
+    {
+      "id": "PB018", "severity": "high", "file": "api/CLAUDE.md", "line": null, "fingerprint": "6c2a2acfbd9f",
+      "title": "Sessions started in api/ load 13,026 tokens before the first prompt",
+      "evidence": "Start directory api: api/CLAUDE.md 12,858, CLAUDE.md 119, .claude/rules/broken.md 34 estimated tokens; class M budget 3,500 (scan).",
+      "conclusion": "Sessions started in api/ pay almost four times the budget, all of it repeats of 8 sentences.",
+      "proposal": "Resolved by the api/CLAUDE.md rewrite in plan step 1.",
+      "effect": "About 12,770 estimated tokens leave every session started in api/.",
+      "cost": "S", "confidence": "high", "label": "estimated", "verdict": "proposed",
+      "alternatives": [
+        "do nothing: only if nobody starts sessions in api/.",
+        "Pin a larger budget in .agent-setup.json: hides the number, does not change what loads."
+      ]
+    },
+    {
+      "id": "PB001", "severity": "high", "file": "CLAUDE.md", "line": 7, "fingerprint": "ff0b452e1849",
+      "title": "A data registry is imported into every session",
+      "evidence": "CLAUDE.md:7: @docs/registry.yaml → docs/registry.yaml, 9,000 chars, 2,572 estimated tokens at every session start (scan).",
+      "conclusion": "The registry is 136 YAML entries of id, title and status. No rule in the repository refers to it, so sessions pay for it whether or not the task involves an item. It is the whole of the $72.59 per team-month the HTML report prices.",
+      "proposal": "Replace line 7 with a routing row: \"- `docs/registry.yaml`: the item registry (data, 410 lines). Read it when a task names an ITEM id.\"",
+      "effect": "2,572 estimated tokens leave every session started at the root; the excess-context figure drops to $0 (estimated).",
+      "cost": "S", "confidence": "high", "label": "estimated", "verdict": "proposed",
+      "alternatives": [
+        "do nothing: the import costs 2,572 tokens per root session and delivers data most tasks do not use.",
+        "Move the registry into a path rule: it would still load on unrelated edits, since no single file type is tied to items."
+      ]
+    },
+    {
+      "id": "PB007", "severity": "medium", "file": "CLAUDE.md", "line": 11, "fingerprint": "3eb73248cce8",
+      "title": "Import of a file that does not exist",
+      "evidence": "CLAUDE.md:11: @web/huge.bin → web/huge.bin (not found) (scan).",
+      "conclusion": "The line loads nothing and tells a reader that a binary belongs in the context. In the original fixture the tests generate a 5 MiB file there; nothing in this copy says the target is generated.",
+      "proposal": "Delete line 11 of CLAUDE.md.",
+      "effect": "One misleading pointer less; no token change.",
+      "cost": "S", "confidence": "high", "label": "estimated", "verdict": "proposed",
+      "alternatives": [
+        "do nothing: harmless to the context today, but if a build ever writes web/huge.bin the import would try to pull a 5 MiB file into every session.",
+        "Keep the line with a comment that a build step generates the file: still imports a binary."
+      ]
+    },
+    {
+      "id": "PB010", "severity": "high", "file": ".claude/rules/broken.md", "line": 2, "fingerprint": "b813bbbea157",
+      "title": "A path rule loads everywhere because its frontmatter does not parse",
+      "evidence": ".claude/rules/broken.md:2: paths: flow list is not closed with \"]\"; the rule loads at every session start (34 estimated tokens, scan).",
+      "conclusion": "The author meant this rule for src/**/*.ts. The repository has no TypeScript files, so a fixed glob would match nothing; the 34 tokens are small, but the file shows that nobody noticed the rule was always on.",
+      "proposal": "Close the list (paths: [\"src/**/*.ts\"]), or delete the file if TypeScript is not coming.",
+      "effect": "34 estimated tokens leave every session; the rule loads only where its author intended.",
+      "cost": "S", "confidence": "high", "label": "estimated", "verdict": "proposed",
+      "alternatives": [
+        "do nothing: the rule keeps loading everywhere and its glob keeps being ignored.",
+        "Drop the frontmatter if it should be always-on."
+      ]
+    },
+    {
+      "id": "PB009", "severity": "medium", "file": ".claude/rules/style.md", "line": 2, "fingerprint": "10420afba67e",
+      "title": "Vue rule on *.vue: kept",
+      "evidence": ".claude/rules/style.md:2: paths **/*.vue, 40 tracked files match (scan). The rule reads \"Use the composition API and keep templates flat.\"",
+      "conclusion": "Dismissed. The rule is about the script and the template, which every .vue file has; it is not a CSS rule riding on a mixed-concern glob. The smell's own exception holds: the rule concerns every aspect of those files.",
+      "proposal": "No change: keep the rule and its glob as they are.",
+      "effect": "None; the rule keeps costing 18 estimated tokens on the first touch of a .vue file.",
+      "cost": "S", "confidence": "high", "label": "estimated", "verdict": "keep",
+      "alternatives": [
+        "do nothing: recommended, for the reason above.",
+        "Route it by kind of work instead: costs a routing row in CLAUDE.md to save 18 tokens."
+      ]
+    },
+    {
+      "id": "PB006", "severity": "medium", "file": ".claude/rules/style.md", "line": 2, "fingerprint": "629f85452800",
+      "title": "Vue rule matches 78% of files: kept",
+      "evidence": ".claude/rules/style.md: paths **/*.vue; 40 matches, share 78% (scan).",
+      "conclusion": "Dismissed for the same reason as PB009: the rule applies to every component, and 78% of the files are components. Loading it on every component edit is the intended behaviour.",
+      "proposal": "No change: keep the rule and its glob as they are.",
+      "effect": "None; the rule keeps loading on component edits, as intended.",
+      "cost": "S", "confidence": "high", "label": "estimated", "verdict": "keep",
+      "alternatives": [
+        "do nothing: recommended; the rule genuinely applies to every matching file.",
+        "Narrow the glob to a directory: there is only one, web/src, so nothing changes."
+      ]
+    },
+    {
+      "id": "PB028", "severity": "medium", "file": "CLAUDE.md", "line": 7, "fingerprint": "ef7068e1b355",
+      "title": "Root imports missing in sessions started in api/: kept",
+      "evidence": "CLAUDE.md imports docs/registry.yaml and notes/a.md; a session started in api does not receive them (scan; behaviour measured on Claude Code 2.1.353, 5 runs).",
+      "conclusion": "Dismissed: what is lost is the data registry (which plan step 2 stops importing anyway) and notes/a.md, a three-line note with no rule in it. Nothing a session in api/ needs goes missing.",
+      "proposal": "No change beyond plan step 2.",
+      "effect": "None; after step 2 the routing row lives in the root CLAUDE.md, which sessions started in api/ do load.",
+      "cost": "S", "confidence": "high", "label": "estimated", "verdict": "keep",
+      "alternatives": [
+        "do nothing: recommended, for the reason above.",
+        "Copy the imports into api/CLAUDE.md: would add 2,582 tokens of data to every api session."
+      ]
+    },
+    {
+      "id": "PB028", "severity": "medium", "file": "CLAUDE.md", "line": 7, "fingerprint": "4bda4c81a699",
+      "title": "Root imports missing in sessions started in web/: kept",
+      "evidence": "CLAUDE.md imports docs/registry.yaml and notes/a.md; a session started in web does not receive them (scan; behaviour measured on Claude Code 2.1.353, 5 runs).",
+      "conclusion": "Dismissed for the same reason as the api/ finding: the lost imports are data and an empty note.",
+      "proposal": "No change beyond plan step 2.",
+      "effect": "None; the routing row from step 2 reaches sessions started in web/ through the root CLAUDE.md.",
+      "cost": "S", "confidence": "high", "label": "estimated", "verdict": "keep",
+      "alternatives": [
+        "do nothing: recommended, for the reason above.",
+        "Copy the imports into web/CLAUDE.md: would add 2,582 tokens of data to every web session."
+      ]
+    },
+    {
+      "id": "PB106", "severity": "medium", "file": "api/CLAUDE.md", "line": 1, "fingerprint": "7a4ec43da039",
+      "title": "Api area section always on: kept",
+      "evidence": "Scan candidate: section \"Api area\" (44,990 chars) in api/CLAUDE.md:1.",
+      "conclusion": "Dismissed: the section is the whole area file, which already loads only for sessions started in or touching api/. Its size is the problem, and PB003 and PB018 cover that.",
+      "proposal": "No change beyond plan step 1.",
+      "effect": "None beyond what plan step 1 already saves.",
+      "cost": "S", "confidence": "high", "label": "estimated", "verdict": "keep",
+      "alternatives": [
+        "do nothing: recommended; the knowledge is already scoped to its area.",
+        "Move it to a topic document: adds a hop for every api task to save nothing once the file is 10 lines."
+      ]
+    },
+    {
+      "id": "PB106", "severity": "medium", "file": "web/CLAUDE.md", "line": 1, "fingerprint": "d944c6e90ee4",
+      "title": "Web area section always on: kept",
+      "evidence": "Scan candidate: section \"Web area\" (159,990 chars) in web/CLAUDE.md:1.",
+      "conclusion": "Dismissed for the same reason as the api/ section: it is the area file itself, already scoped; PB003 and PB018 cover its size.",
+      "proposal": "No change beyond plan step 1.",
+      "effect": "None beyond what plan step 1 already saves.",
+      "cost": "S", "confidence": "high", "label": "estimated", "verdict": "keep",
+      "alternatives": [
+        "do nothing: recommended; the knowledge is already scoped to its area.",
+        "Move it to a topic document: adds a hop for every web task to save nothing once the file is 10 lines."
+      ]
+    }
+  ],
+  "goodPractices": [
+    { "title": "Area knowledge lives in area files", "evidence": "web/CLAUDE.md and api/CLAUDE.md load only for sessions that start in or touch their area; a root session starts with 2,760 estimated tokens, 2,572 of them the import in PB001." },
+    { "title": "Short root file", "evidence": "CLAUDE.md is 21 lines, 119 estimated tokens." },
+    { "title": "A path rule with valid frontmatter", "evidence": ".claude/rules/style.md parses and is scoped to **/*.vue (PB006 and PB009 dismissed above)." }
+  ],
+  "plan": [
+    { "order": 1, "findingIds": ["PB003", "PB018"], "summary": "Rewrite web/CLAUDE.md and api/CLAUDE.md as their 8 distinct rules each, safety line first; copy the git line into the root CLAUDE.md. Cost S." },
+    { "order": 2, "findingIds": ["PB001", "PB007"], "summary": "In CLAUDE.md, replace @docs/registry.yaml with a routing row and delete @web/huge.bin. Cost S." },
+    { "order": 3, "findingIds": ["PB010"], "summary": "Close the paths list in .claude/rules/broken.md, or delete the file. Cost S." }
+  ],
+  "builtins": [
+    "/context in a session started in web/ and one started at the root: the measured version of the startup table.",
+    "/doctor prompt-audit for wording conflicts between the area files once they are short enough to compare.",
+    "/doctor for unused plugins and MCP servers, which this audit does not see."
+  ],
+  "notVerified": [
+    "Token numbers are estimated from characters; calibrate was not run.",
+    "Whether Claude Code truncates a startup file over 45,000 chars was not measured; the startup numbers for web/ assume it loads whole.",
+    "No session history: this is a synthetic repository with no sessions, so no rule was checked against what agents did.",
+    "SessionStart hooks: none are configured, so nothing was run.",
+    "~/.claude/personal.md and ../outside.md are imported from outside the repository; their contents were not read.",
+    "Which window size the team uses: PB003 on api/CLAUDE.md matters only for 200K-window models."
+  ]
+}
