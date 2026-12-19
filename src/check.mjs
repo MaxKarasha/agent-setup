@@ -4,7 +4,7 @@
 // Modes per finding id: `config.checks[id]`, else `enforce` for the ids in DEFAULT_ENFORCE (they lose instructions or
 // leak secrets, and have been checked for precision) and `warn` for the rest; `off` drops the id. PB018 (over budget)
 // warns by default: the budgets are heuristics and the estimate's error is not measured. PB007 (broken pointer) warns
-// too: a field study of 60 public repositories found 7 real findings in 25 (28%), too many false positives for a check
+// too: a field study of 60 public repositories found 8 real findings in 32 (25%), too many false positives for a check
 // that fails a merge request (docs/research/2026-12-19-field-study.md). Verdicts of kind `keep` in `.agent-setup.json` are dropped by
 // the scan itself, before this gate sees the findings.
 //

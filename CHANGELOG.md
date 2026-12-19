@@ -39,10 +39,10 @@ First release.
 - Field study of 60 public repositories (`docs/research/2026-12-19-field-study.md`, `tools/field-study.mjs`) and the
   scanner changes it caused: PB001 no longer reports `@AGENTS.md` imported by the `CLAUDE.md` next to it; PB028 says
   when the file is only a bridge to `AGENTS.md` and is high then; PB007 skips prose that only names a file (679 findings
-  in 31 repositories became 25 in 8, with 7 real by hand check); PB027 counts deny rules and blocking hooks as
+  in 31 repositories became 32 in 9, with 8 real by hand check, and a constructed set of 28 broken pointers is all reported); PB027 counts deny rules and blocking hooks as
   guardrails and reports other hooks as low.
 - `check` enforces PB003, PB008, PB010, PB015 and PB019 by default. PB007 (broken pointer) warns: its precision in
-  the field study was 28%, too low for a check that fails a merge request. Enforce it per repository with
+  the field study was 25%, too low for a check that fails a merge request. Enforce it per repository with
   `"checks": {"PB007": "enforce"}`.
 - This repository's own setup: `.claude/CLAUDE.md` (kept out of the plugin root, where the plugin validator flags a
   `CLAUDE.md`), `.claude/settings.json` (fixture exclusions, an edit-time syntax

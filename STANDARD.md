@@ -242,7 +242,7 @@ in two ways: it adds rules that are not in `CLAUDE.md`, and it does not file a b
 
 `agent-setup check` runs the scanner in CI with no model and no network. A team rolls it out one finding at a time:
 each ID is `off`, `warn` or `enforce` in `.agent-setup.json` (`"checks": {"PB018": "enforce"}`). By default PB003,
-PB008, PB010, PB015 and PB019 are enforced and the rest warn (PB007 warns: its precision on public repositories was 28%). `--update-baseline` records today's findings as
+PB008, PB010, PB015 and PB019 are enforced and the rest warn (PB007 warns: its precision on public repositories was 25%). `--update-baseline` records today's findings as
 legacy, so only new ones fail; fingerprints hold no line numbers, so unrelated edits do not churn the baseline, and
 `--prune` drops entries that were fixed. Output formats are text, GitHub annotations, GitLab Code Quality and SARIF;
 snippets for both hosts are in [ci/](ci/). The check is vendored as `tools/agent-setup-check.mjs`, whose first line

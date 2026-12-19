@@ -250,11 +250,35 @@ Two further measurements on the same version (Claude Code 2.1.353, model `haiku`
 
 ### Bridge to `AGENTS.md` below the root
 
-Added the same day, after the field study ([study](2026-12-19-field-study.md)) showed that the most common shape behind PB028 is a root `CLAUDE.md` that holds only `@AGENTS.md`. This run was made by the project owner's session and reported to the author of this note; the hook lines and transcript were not kept, so the result is *unquoted*, like the earlier run counts above.
+Added the same day, after the field study ([study](2026-12-19-field-study.md)) showed that the most common shape behind PB028 is a root `CLAUDE.md` that holds only `@AGENTS.md`. The run was made by the project owner's session; the hook lines of three of the four sessions are quoted below with the repository path shortened to `<repo>`.
 
-- **Method:** Claude Code 2.1.353, model `haiku`, headless `claude -p`, an `InstructionsLoaded` hook logging every load. A synthetic git repository: the root `CLAUDE.md` is the single line `@AGENTS.md`; the root `AGENTS.md` holds a codename; `packages/web/` has its own `CLAUDE.md`. One session started at the root and one in `packages/web`, both asked for the codename.
-- **Observed, root session:** the hook logged the root `CLAUDE.md` and `AGENTS.md` (the import); the model answered the codename.
-- **Observed, `packages/web` session:** the hook logged the root `CLAUDE.md` and no load of the root `AGENTS.md`; the model answered `UNKNOWN`.
-- **Result:** for a session started below a bridge, the bridge file loads and the `AGENTS.md` it points to does not. This agrees with caveat 2 of the main note (imports of an ancestor `CLAUDE.md` are not expanded) and is the case PB028 now reports as high severity.
+- **Method:** Claude Code 2.1.353, model `haiku`, headless `claude -p`, `--tools ""`, an `InstructionsLoaded` hook passed with `--settings` that logs every load, one session per start directory. The prompt asked for both codenames and told the model not to read files. A synthetic git repository:
+  - root `CLAUDE.md`: `@AGENTS.md`; root `AGENTS.md`: "release codename ZEBRA-4417".
+  - `packages/web/CLAUDE.md`.
+  - `svc/CLAUDE.md`: `@AGENTS.md`; `svc/AGENTS.md`: "service codename OTTER-8823".
+  - `svc/sub/CLAUDE.md`.
+- **Observed** (the model's answer, then the project files the hook logged):
+
+  | Session started in | Answer | Project files loaded |
+  |---|---|---|
+  | root | release=ZEBRA-4417, service=UNKNOWN | `AGENTS.md`, `CLAUDE.md` |
+  | `packages/web` | release=UNKNOWN | `CLAUDE.md`, `packages/web/CLAUDE.md` |
+  | `svc` | release=UNKNOWN, service=OTTER-8823 | `svc/AGENTS.md`, `CLAUDE.md`, `svc/CLAUDE.md` |
+  | `svc/sub` | release=UNKNOWN, service=UNKNOWN | `svc/sub/CLAUDE.md`, `svc/CLAUDE.md`, `CLAUDE.md` |
+
+- **Hook lines** (`packages/web`, `svc` and `svc/sub` sessions; the root session's lines were not kept):
+
+  ```
+  packages/web: {"file_path":"<repo>/CLAUDE.md","memory_type":"Project","load_reason":"session_start"}
+                {"file_path":"<repo>/packages/web/CLAUDE.md","memory_type":"Project","load_reason":"session_start"}
+  svc:          {"file_path":"<repo>/svc/AGENTS.md","memory_type":"Project","load_reason":"include"}
+                {"file_path":"<repo>/CLAUDE.md","memory_type":"Project","load_reason":"session_start"}
+                {"file_path":"<repo>/svc/CLAUDE.md","memory_type":"Project","load_reason":"session_start"}
+  svc/sub:      {"file_path":"<repo>/svc/sub/CLAUDE.md","memory_type":"Project","load_reason":"session_start"}
+                {"file_path":"<repo>/svc/CLAUDE.md","memory_type":"Project","load_reason":"session_start"}
+                {"file_path":"<repo>/CLAUDE.md","memory_type":"Project","load_reason":"session_start"}
+  ```
+
+- **Result:** a session started below a `CLAUDE.md` that imports `AGENTS.md` loads that `CLAUDE.md` and not the `AGENTS.md`: `packages/web` got the root `CLAUDE.md` and no root `AGENTS.md`; `svc/sub` got `svc/CLAUDE.md` and `CLAUDE.md` and neither `svc/AGENTS.md` nor the root `AGENTS.md`. The same holds for a nested bridge (`svc`'s own `AGENTS.md` loaded only for the session started in `svc`, with `load_reason: include`). A session never loaded an `AGENTS.md` of a directory it was not started in. This agrees with caveat 2 of the main note and is the case PB028 reports as high severity.
 - **Documentation:** the [memory page](https://code.claude.com/docs/en/memory#agents-md) (read 2026-12-19) says that by default `AGENTS.md` is read only when there is no `CLAUDE.md` in the working directory or above, and that a `CLAUDE.md` which imports it gets it through the import. It also describes a personal setting, `instructionFiles: claude-md-and-agents-md`, that loads each `AGENTS.md` in the working directory and above it. That setting was not measured. It lives in the user's settings, not in the repository, so a repository cannot rely on it.
-- **Limits:** one run per shape, one model, one platform, a synthetic repository. A nested `CLAUDE.md` that is itself a bridge to its own `AGENTS.md` was not run.
+- **Limits:** one run per session, one model, one platform, a synthetic repository, a prompt that asks for a fact only the imported file holds. Tools were disabled, so the model could not read an `AGENTS.md` on its own: in a real session it might open the file after seeing the bridge.

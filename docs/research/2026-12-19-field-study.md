@@ -4,7 +4,7 @@ Date: 2026-12-19. Tool: `agent-setup` 0.1.0, branch `feat/v0.1`. Loading facts: 
 
 The question: are the traps the tool looks for only a feature of our own fixtures, or do they occur in real repositories? This note scans 60 popular public repositories that ship Claude Code instructions and counts the deterministic findings (PB001 to PB028).
 
-The study ran twice on the same 60 repositories. The first run (scanner at commit `840a39e`) showed that three findings were noisy or too blunt, and the scanner was changed. The second run (scanner at commit `1bba7c4`) is the one the tables below report. Section [Before and after](#before-and-after-the-scanner-changes) gives both.
+The study ran twice on the same 60 repositories. The first run (scanner at commit `840a39e`) showed that three findings were noisy or too blunt, and the scanner was changed. A review then found that the PB007 rules suppressed too much, and a third scan with the recall fix (scanner at commit `418a9d9`) is the one the tables below report. Section [Before and after](#before-and-after-the-scanner-changes) gives both.
 
 ## Summary
 
@@ -14,7 +14,7 @@ The study ran twice on the same 60 repositories. The first run (scanner at commi
 - Shared root settings lost below the root (PB027): 2 of 60 (3.3%). In one of them the lost hooks can block (a guardrail); in the other the only lost hook records skill usage, and the finding is now low severity and says "hook", not "guardrail".
 - Truncation (PB003) is rare: 1 of 60 (1.7%), and only at medium severity (it matters on a 200K-window model, not at the 1M default).
 - Three traps did not occur at all: broken rule frontmatter (PB010), history in context (PB011) and a secret in agent config (PB015), each 0 of 60. With 60 repositories, "0 found" says only that the rate is below about 6% (95% interval).
-- Two findings were mostly noise on the first run, and were fixed. PB001 (eager import) fired in 19 repositories (31.7%), but 17 of them only bridged to `AGENTS.md`, which the documentation recommends; it is now 3 repositories, 2 of which import another large document. PB007 (broken pointer) fired in 31 repositories (51.7%) with 679 findings; reading 20 of them gave 1 real one (5%). After the changes it fires in 8 repositories with 25 findings, 7 of them real by hand check (28%).
+- Two findings were mostly noise on the first run, and were fixed. PB001 (eager import) fired in 19 repositories (31.7%), but 17 of them only bridged to `AGENTS.md`, which the documentation recommends; it is now 3 repositories, 2 of which import another large document. PB007 (broken pointer) fired in 31 repositories (51.7%) with 679 findings; reading 20 of them gave 1 real one (5%). The final scanner reports 32 findings in 9 repositories, 8 of them real by hand check (25%). A first round of prose rules went too far (25 findings, 7 real, but a reviewer's 18 hand-written broken pointers were reported 1 of 18); the final rules act only on words next to the target, report all 18, and report 28 of 28 constructed broken pointers. PB007 is no longer enforced by default.
 - Always-on tokens at the root start (estimated): median 1,220, p90 7,728, max 28,646.
 
 The answer to the reviewers' objection is partly yes and partly no. The loading traps PB028, PB018 and PB002 occur often enough in real repositories to matter, and PB028 in particular follows a documented, popular pattern. PB027 and PB003 occur, but rarely. PB010, PB011 and PB015 did not occur here, so this study gives no support for them.
@@ -47,7 +47,7 @@ Sample by primary language as GitHub reports it: Go 11, Rust 11, Python 10, Java
 
 ### Second run
 
-The same 60 repositories were cloned again the same day, later the same day, and each clone was scanned twice, by the scanner of the first run (commit `840a39e`) and by the final scanner (commit `1bba7c4`). Both scans of a clone see the same tree, so the differences in the next section come from the scanner alone. The scan with the first scanner reproduced the first run's counts for PB001, PB002, PB003, PB006, PB007, PB017, PB018, PB022, PB027 and PB028, the nested share and the token distribution (the repositories did not change in a way that mattered). The tables in this note are the final scanner's.
+The same 60 repositories were cloned again the same day, later the same day, and each clone was scanned twice, by the scanner of the first run (commit `840a39e`) and by a scanner after the first round of changes (commit `1bba7c4`). A third pass a few hours later cloned the repositories again and scanned them with the final scanner (commit `418a9d9`), after the review of PB007 recall; its tables are the ones reported. The final scanner changes only PB007 relative to `1bba7c4` (25 findings became 32); every other id has the same counts. Both scans of a clone in the second run see the same tree; the third pass saw trees a few hours newer, and no id other than PB007 changed. The scan with the first scanner reproduced the first run's counts for PB001, PB002, PB003, PB006, PB007, PB017, PB018, PB022, PB027 and PB028, the nested share and the token distribution (the repositories did not change in a way that mattered). The tables in this note are the final scanner's.
 
 ### Aggregation
 
@@ -60,7 +60,7 @@ Same 60 repositories, same clones. "Before" is the scanner of the first run, "af
 | Finding | Before | After | What changed |
 |---|---|---|---|
 | PB001 eager import | 19 repos, 50 findings | 3 repos, 9 findings | `@AGENTS.md` imported by the `CLAUDE.md` next to it is the bridge the documentation recommends, not an eager import. 17 of the 19 were only that. The 2 repositories that import another large document (README, design, contributing and testing guides, 3,400 to 10,300 tokens each) are still reported. |
-| PB007 broken pointer | 31 repos, 679 findings | 8 repos, 25 findings | Prose that only names a file is no longer a pointer (see [PB007 precision](#pb007-precision)). |
+| PB007 broken pointer | 31 repos, 679 findings | 9 repos, 32 findings | Prose that only names a file is no longer a pointer (see [PB007 precision](#pb007-precision)). |
 | PB027 | 2 repos, both high | 1 high, 1 low | Deny rules and hooks that can block (`PreToolUse`, `UserPromptSubmit`, `Stop` …, by the hooks reference) are guardrails. A repository that loses only a `PostToolUse` tracker gets a low finding about hooks. |
 | PB028 | 8 repos, medium | 8 repos, 8 of them high | A `CLAUDE.md` that is only a bridge to `AGENTS.md` gets its own message and high severity: below it none of the root instructions arrive. |
 | Any finding | 55 repos | 52 repos | |
@@ -84,7 +84,7 @@ Scans: 60. Repositories with at least one deterministic finding: 52 (86.7%).
 | PB004 | 0 | 0.0% | 0 | – | 0 | 0 |
 | PB005 | 0 | 0.0% | 0 | – | 0 | 0 |
 | PB006 | 3 | 5.0% | 0 | 1 | 7 | 9 |
-| PB007 | 8 | 13.3% | 0 | 2 | 8 | 25 |
+| PB007 | 9 | 15.0% | 0 | 2 | 12 | 32 |
 | PB008 | 0 | 0.0% | 0 | – | 0 | 0 |
 | PB009 | 0 | 0.0% | 0 | – | 0 | 0 |
 | PB010 | 0 | 0.0% | 0 | – | 0 | 0 |
@@ -158,7 +158,7 @@ PB001 (eager import): 3 repos; 2 of them import a file other than `AGENTS.md` (t
 | PB027 that loses only other hooks (low) | 1 (1.7%) |
 | PB007 with high confidence | 7 (11.7%) |
 | PB007 with medium confidence | 0 (0.0%) |
-| PB007 with low confidence | 2 (3.3%) |
+| PB007 with low confidence | 4 (6.7%) |
 | PB003 at medium severity (200K window only) | 1 (1.7%) |
 | PB003 at high or critical severity | 0 (0.0%) |
 
@@ -179,7 +179,7 @@ PB001 (eager import): 3 repos; 2 of them import a file other than `AGENTS.md` (t
 | Severity | Findings | Repos with ≥1 |
 | --- | ---: | ---: |
 | high | 107 | 19 (31.7%) |
-| medium | 85 | 24 (40.0%) |
+| medium | 92 | 25 (41.7%) |
 | low | 446 | 44 (73.3%) |
 
 Notes on the tables:
@@ -202,47 +202,60 @@ Notes on the tables:
 | PB003 truncation (medium only) | 1 | 1.7% | 0.3 to 8.9% |
 | PB001 eager import, final | 3 | 5.0% | 1.7 to 13.7% |
 | PB001 on a file other than `AGENTS.md` | 2 | 3.3% | 0.9 to 11.4% |
-| PB007 broken pointer, final (7 of 25 findings real, in 5 repositories) | 8 | 13.3% | 6.9 to 24.2% |
+| PB007 broken pointer, final (8 of 32 findings real, in 6 repositories) | 9 | 15.0% | 8.1 to 26.1% |
 | PB010 broken rule frontmatter | 0 | 0% | 0 to 6.0% |
 | PB011 history in context | 0 | 0% | 0 to 6.0% |
 | PB015 secret in agent config | 0 | 0% | 0 to 6.0% |
 
 ## PB007 precision
 
-PB007 was on the default CI gate (`DEFAULT_ENFORCE`) when the study began, so a false positive failed a merge request. The first run reported 679 findings in 31 repositories, and a first read of the evidence lines suggested most were prose. To measure it, three samples of 20 findings were classified by reading the instruction file and the repository's file list (no checkout needed: `git ls-tree` on a tree-only clone). "Real" means a pointer to a file or directory that the repository does not have and that the line presents as part of it.
+PB007 was on the default CI gate (`DEFAULT_ENFORCE`) when the study began, so a false positive failed a merge request. The first run reported 679 findings in 31 repositories, and a first read of the evidence lines suggested most were prose. To measure it, samples of 20 findings were classified by reading the instruction file and the repository's file list (no checkout needed: `git ls-tree` on a tree-only clone). "Real" means a pointer to a file or directory that the repository does not have and that the line presents as part of it.
 
 | Sample | Drawn from | Real |
 |---|---|---:|
 | 1 | the first scanner's 679 findings, one per repository for 20 of the 31 repositories, random order | 1 of 20 (5%) |
 | 2 | the 75 findings left after the first round of changes, at most 2 per repository, random order | 6 of 20 (30%) |
 | 3 | the 58 findings left after the second round, not in sample 2, at most 2 per repository, random order | 4 of 20 (20%) |
-| Final | all 25 findings of the final scanner (a census, not a sample) | 7 of 25 (28%; 14 to 48%) |
+| Intermediate census | all 25 findings after the third round (prose rules acting on the whole line) | 7 of 25 (28%) |
+| Final census | all 32 findings of the final scanner (a census, not a sample) | 8 of 32 (25%; 13 to 42%) |
 
-The rules were built from samples 1 to 3, so the final census is not an independent test of them; it only says what remains. Sample 1 is the unbiased "before" number. Of the 11 real findings in the three samples, 5 (3 of sample 3's 4, and 1 each in samples 1 and 2) are in one vendored third-party instruction file that cites its own repository; they are real but of little value, and the final scanner skips the instruction files of dependencies on purpose. Every other real finding seen in samples 1 to 3 (6 of 6) is still reported by the final scanner.
+The rules were built from samples 1 to 3, so the censuses are not independent tests of them; they only say what remains. Sample 1 is the unbiased "before" number. Of the real findings in the three samples, 5 (3 of sample 3's 4, and 1 each in samples 1 and 2) are in one vendored third-party instruction file that cites its own repository; they are real but of little value, and the scanner skips the instruction files of dependencies on purpose. The other 6 real findings of samples 1 to 3 are still reported by the final scanner, and so are all 7 real findings of the intermediate census plus one more (a missing `skill/scripts/bin/` that the intermediate scanner hid). Eight findings are new in the final scanner compared with the intermediate one; 1 is real and 7 are not (three point into another, private repository, one is a served URL, two name a gitignored local file and one a file copied from a template).
+
+### Recall: what the prose rules hid
+
+The intermediate scanner (25 findings, 28%) was reviewed by writing broken pointers by hand. Of 18 lines that each point at a file that does not exist, it reported 1. The cause was that a word rule such as "old", "optional", "generated" or "like" acted on the whole line instead of on the words next to the target, plus three smaller faults: placeholder segments matched case-insensitively (`ux`, `linux`, `index`), any `build` or `target` segment counted as output, and no cue for "see also", "X is in" or a label before a colon. The final scanner:
+
+- lets a word rule act only on the words right next to the target in the same clause (clauses end at `;`, `.`, a colon, a dash or a parenthesis), and never on a markdown link, except "generated";
+- matches placeholders case-sensitively (`useX`, `XX`, `foo`; not `ux`);
+- skips a build or output directory only when it is a known one at the root or is gitignored (so `docs/release/build/steps.md` and `docs/target/plan.md` are checked);
+- checks `.agents`, `.codex`, `.gemini`, `.cursor` and `.github` like `.claude`;
+- accepts "see also", "X is in" and a label with a colon as cues.
+
+Recall on the constructed set (`tests/pointer-recall.test.mjs`): 18 of 18 reviewer lines reported, and 10 of 10 near-misses of the study's false-positive patterns (a marker that is not next to the target, "create" in another clause, `foo-guide`, `useful`, a parenthesis that says more than "if it exists", `docs/dist/…` not ignored, three repository dot directories). The 10 were written after the fix, from the study's patterns, so they are not independent of it: 28 of 28 shows that the suppressions have counter-examples, not what share of real broken pointers a repository would show. Recall on real repositories was not measured: nobody listed the true broken pointers of the 60 repositories, so there is no denominator.
+
+The price of recall is precision: the final scanner reports 32 findings, 8 real. The 24 others are mainly prose about files of another repository or about files a user creates (one repository lists 8 personalization files), runtime paths, and a few statements that a file is "(local, gitignored)" or comes from a template. PB007 warns by default for this reason.
 
 False-positive patterns in sample 1 (19 of 20 not real), and the change that answers each:
 
 | Pattern | In sample 1 | Change |
 |---|---:|---|
 | The path exists below another directory (`src/client.ts` for `packages/cli/src/client.ts`, a bare `SUMMARY.md`, `claude.yml`) | 10 | A target that is the tail of a tracked path is not broken. |
-| A file or format named in a sentence, not to be read (`tokenizer.json`, `caveman.yaml`) | 2 | A bare file name in backticks is a pointer only after a cue ("see", "read", "refer to", "documented in"). A markdown link always is one. |
-| Example names after "for example" (English, Spanish, German, Ukrainian) | 1 | Not a pointer after an example marker. |
-| Dependency path (`node_modules/…`) | 1 | Build, output and dependency directories are skipped. |
+| A file or format named in a sentence, not to be read (`tokenizer.json`, `caveman.yaml`) | 2 | A bare file name in backticks is a pointer only after a cue ("see", "see also", "read", "refer to", "X is in", a label with a colon). A markdown link always is one. |
+| Example names after "for example" (English, Spanish, German, Ukrainian) | 1 | Not a pointer when the marker is right before the target or its list. |
+| Dependency path (`node_modules/…`) | 1 | A `node_modules` segment is skipped. |
 | Module specifier (`./lib`) | 1 | A single-segment name without an extension is not a path. |
 | A bare extension (`.md`) | 1 | Not a file. |
 | A folder users create (`.rtk/filters/`) | 1 | A dot directory without an extension is not a path. |
-| A file of another repository (`standards/x.md in org/repo`) | 1 | "in owner/repo" and "in the … repo" after the target. |
-| A generated directory mentioned as generated | 1 | A line that says the target is generated. |
+| A file of another repository (`standards/x.md in org/repo`) | 1 | "in owner/repo" and "in the … repo" right after the target. |
+| A generated directory mentioned as generated | 1 | "generated" within six words before or after the target. |
 
-Further patterns found in samples 2 and 3 and handled: code symbols (`file.rs::fn()`), paths with `$VAR` or `~`, machine-local files (`*.local.*`), placeholder names (`useX`, `YYYY-MM-DD`, `use[Name].ts`, `a/.../b.java`), output directories such as `target`, "create X", "if it exists", "the old X", `../` paths that leave the repository, directories that a tool creates at run time in the user's project, and instruction files under `vendor/`.
-
-What still passes, in the final 25 (18 of them): files of another repository that the line does not mark as one (a private sibling, 4 findings), personalization files that a user creates (one repository lists 8 of them), run-time files inside a dot directory that the repository itself has (2), a directory "built at package time" (2), a placeholder `SWIP-N` (1), and an optional file whose "if it exists" is not next to the name (1). Recall is not measured: the rules can hide a real broken pointer that sits in a line with the wrong word ("old", "generated"). They do not apply to markdown links, except the "generated" rule.
+Further patterns found in samples 2 and 3 and handled: code symbols (`file.rs::fn()`), paths with `$VAR` or `~`, machine-local files (`*.local.*`), placeholder names (`useX`, `YYYY-MM-DD`, `use[Name].ts`, `a/.../b.java`), gitignored output directories such as `target`, "create X", "(if it exists)", "the old X", `../` paths that leave the repository, directories that a tool creates at run time in the user's project, and instruction files under `vendor/`.
 
 ## Which checks fail the build by default
 
 A check that fails a merge request must be right nearly every time, so the default list follows measured precision (ruling of 2026-12-19: about 80% or better to be enforced by default).
 
-- PB007 (broken pointer): 7 of 25 real (28%, 95% interval 14 to 48%), after rules that had already removed 96% of the first run's findings. It left the default list and now warns. A team that wants it as a gate sets `"checks": {"PB007": "enforce"}`.
+- PB007 (broken pointer): 8 of 32 real (25%, 95% interval 13 to 42%), after rules that had already removed 95% of the first run's findings; recall on a constructed set is 28 of 28 (not independent, see above). It left the default list and now warns. A team that wants it as a gate sets `"checks": {"PB007": "enforce"}`.
 - PB008 (unshared pointer): 0 findings in all 60 repositories, in all three scans. This is not evidence of precision. A fresh shallow clone has no untracked and no gitignored files, so a static scan of a published tree cannot produce PB008; its precision cannot be measured with this method. It stays on the default list: it fires only for a pointer to a file that exists locally and is untracked (or ignored), and it cannot fire in a clean CI checkout unless an earlier step creates the file. Its precision is untested and should be measured on working copies, not on clones.
 - PB003, PB010, PB015 and PB019 were not measured here either (PB003: 1 finding in 60, PB010, PB015: none, PB019: none). They stay: each is decided by a parse, a size or a pattern, not by a reading of prose.
 
@@ -276,7 +289,7 @@ Verdict: 5 of 5 findings correct as statements about the files, given the loadin
 - Presence is not harm. A finding says the file layout has a pattern; it does not say a session went wrong. Whether anyone starts sessions in the affected directories is unknown.
 - Deterministic findings only. PB1xx (conflicting instructions, duplication and the rest) were not run, so the 60 repositories carry more issues than counted here.
 - Precision was measured for PB007 (above) and hand-checked for PB027 and PB028 (5 findings). The other ids were not checked, and PB001's remaining hits were not read.
-- The PB007 rules were tuned on the same 60 repositories they are measured on, and recall was not measured.
+- The PB007 rules were tuned on the same 60 repositories they are measured on. Recall was measured only on a constructed set (28 lines, 18 of them written by a reviewer), not on real repositories.
 - The scanner changed between the two runs. The "before" numbers are the first scanner's and are kept for the record; the tables report the final scanner.
 - Estimated tokens. The numbers use the tool's estimate, not the API count.
 

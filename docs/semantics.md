@@ -156,7 +156,7 @@ reads or writes, which the match count approximates.
 
 ## PB007 broken-pointer
 
-**Default mode:** `warn`. It was `enforce` until the field study ([PB007 precision](research/2026-12-19-field-study.md#pb007-precision)) found 7 real findings in 25 (28%, interval 14 to 48%) on public repositories, after prose rules had already removed 96% of the first run's findings. A check that fails a merge request must have a high precision, so a team enforces it by choice: `"checks": {"PB007": "enforce"}`.
+**Default mode:** `warn`. It was `enforce` until the field study ([PB007 precision](research/2026-12-19-field-study.md#pb007-precision)) found 8 real findings in 32 (25%, interval 13 to 42%) on public repositories, after prose rules had already removed 95% of the first run's findings. A check that fails a merge request must have a high precision, so a team enforces it by choice: `"checks": {"PB007": "enforce"}`.
 
 **Checks:** a markdown link, a backticked path (with a known extension, `./`, `../`, or a first segment that exists in
 the repository) or an `@import` in an instruction file that resolves to nothing under the root. A target is tried
