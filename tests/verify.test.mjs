@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { EventEmitter } from 'node:events';
+import { dirname, join, relative, resolve } from 'node:path';
 import { ConfigError, DEFAULTS, loadConfig } from '../src/config.mjs';
-import { factsNotice, parseVersion } from '../src/claude-version.mjs';
+import { factsNotice, parseVersion, resolveClaude } from '../src/claude-version.mjs';
 import { factsSource, renderHtml } from '../src/html-report.mjs';
 import { scan } from '../src/scan.mjs';
 import { runVerify } from '../src/verify-cli.mjs';
-import { compare, FIXTURE, insideTempDir, LOG_ENV, LOGGER_SOURCE, mergeConfig, PROBES, scratchDir, sessionArgs, SESSIONS, VerifyError, writeFixture } from '../src/verify.mjs';
+import { ancestorInstructions, compare, DENY_RULES, FIXTURE, insideTempDir, LOG_ENV, LOGGER_SOURCE, mergeConfig, PROBES, scratchDir, sessionArgs, SESSIONS, spawnProcess, VerifyError, writeFixture } from '../src/verify.mjs';
 import { makeRepo, ROOT, tempDir } from './helpers.mjs';
 
 const CLI = join(ROOT, 'cli', 'agent-setup.mjs');
@@ -17,7 +18,7 @@ const NOW = new Date('2026-12-19T10:20:30.456Z');
 const STAMP = '2026-12-19T10-20-30-456Z';
 
 /** Claude Code as the measurement found it on 2.1.353. A test changes one behaviour at a time. */
-const MEASURED = { grepLoadsRule: false, inherit: true, ancestorImports: false, sharedBelow: false, localBelow: true, runsTool: true };
+const MEASURED = { grepLoadsRule: false, inherit: true, ancestorImports: false, sharedBelow: false, localBelow: true, runsTool: true, denyRoot: true, denyBelow: false };
 
 /**
  * A fake `claude`: from the session's cwd and tools it decides what a real one would load under `world`, and writes the
@@ -30,6 +31,9 @@ function fakeClaude(world = {}, { result = {}, fail = null } = {}) {
     calls.push({ args, cwd, env, timeoutMs });
     if (fail) return { code: null, stdout: '', stderr: '', timedOut: false, error: null, ...fail };
     const app = cwd.endsWith(`${join('repo', 'app')}`);
+    const denials = [];
+    const deny = (rel) => denials.push({ tool_name: 'Read', tool_use_id: 't', tool_input: { file_path: join(repo, ...rel.split('/')) } });
+    const readOk = (rel) => log('flag', { hook_event_name: 'PostToolUse', tool_name: 'Read', tool_file_path: join(repo, ...rel.split('/')) });
     const repo = app ? dirname(cwd) : cwd;
     const tools = args[args.indexOf('--tools') + 1];
     const logs = env[LOG_ENV];
@@ -38,7 +42,10 @@ function fakeClaude(world = {}, { result = {}, fail = null } = {}) {
     const load = (rel, reason = 'session_start') => ({ hook_event_name: 'InstructionsLoaded', file_path: join(repo, ...rel.split('/')), load_reason: reason, memory_type: 'Project' });
     const user = { hook_event_name: 'InstructionsLoaded', file_path: join(tmpdir(), 'home', '.claude', 'CLAUDE.md'), load_reason: 'session_start', memory_type: 'User' };
     log('flag', user);
-    if (app) {
+    if (app && tools === 'Read') {
+      log('flag', load('app/CLAUDE.md'));
+      if (w.runsTool) (w.denyBelow ? deny : readOk)('app/secret.txt');
+    } else if (app) {
       log('flag', load('app/CLAUDE.md'));
       if (w.inherit) for (const rel of ['CLAUDE.md', '.claude/rules/always.md']) log('flag', load(rel));
       if (w.inherit && w.ancestorImports) log('flag', load('imp/imported.md', 'include'));
@@ -55,10 +62,11 @@ function fakeClaude(world = {}, { result = {}, fail = null } = {}) {
       if (tools === 'Read' && w.runsTool) {
         log('flag', load('app/CLAUDE.md', 'nested_traversal'));
         log('flag', load('.claude/rules/style.md', 'path_glob_match'));
-        log('flag', { hook_event_name: 'PostToolUse', tool_name: 'Read', tool_file_path: join(repo, 'app', 'x.scss') });
+        readOk('app/x.scss');
+        (w.denyRoot ? deny : readOk)('app/secret.txt');
       }
     }
-    const json = { type: 'result', subtype: 'success', is_error: false, result: 'done', total_cost_usd: 0.01, modelUsage: { 'claude-haiku-5-5': {} }, ...result };
+    const json = { type: 'result', subtype: 'success', is_error: false, result: 'done', total_cost_usd: 0.01, modelUsage: { 'claude-haiku-5-5': {} }, permission_denials: denials, ...result };
     return { code: 0, stdout: `${JSON.stringify(json)}\n`, stderr: '', timedOut: false, error: null };
   };
   runner.calls = calls;
@@ -76,7 +84,7 @@ async function verify(args, { world, runner, root = makeRepo({ 'README.md': 'x\n
   const cache = tempDir('agent-setup-verify-cache-');
   const fake = runner ?? fakeClaude(world);
   const o = capture();
-  const code = await runVerify(args, o.io, { runner: fake, version: () => '2.1.353', isTTY: () => false, env: { AGENT_SETUP_CACHE_DIR: cache }, now: () => NOW, roots: [], cwd: () => root, ...deps });
+  const code = await runVerify(args, o.io, { runner: fake, version: () => '2.1.353', isTTY: () => false, env: { AGENT_SETUP_CACHE_DIR: cache }, now: () => NOW, roots: [], cwd: () => root, home: tempDir('agent-setup-home-'), ...deps });
   return { code, ...o, runner: fake, root, cache, scratch: join(cache, 'verify', STAMP) };
 }
 
@@ -90,7 +98,8 @@ test('verify: the scratch folder is <cache>/verify/<timestamp>, in the user cach
   const rel = relative(tmpdir(), dir);
   assert.ok(rel.startsWith('..') || /^[A-Za-z]:/.test(rel), `${dir} is under ${tmpdir()}`);
   assert.equal(insideTempDir(dir), false);
-  assert.equal(scratchDir({ env: { AGENT_SETUP_CACHE_DIR: join(ROOT, 'x') }, now: NOW }), join(ROOT, 'x', 'verify', STAMP));
+  const fixed = resolve('/agent-setup-fixed-cache'); // not under a temp dir even when this repository is cloned into one
+  assert.equal(scratchDir({ env: { AGENT_SETUP_CACHE_DIR: fixed }, now: NOW, roots: [] }), join(fixed, 'verify', STAMP));
 });
 
 test('verify: a cache folder inside the system temp dir is refused (sessions there loaded no project instructions)', () => {
@@ -103,6 +112,23 @@ test('verify CLI: refuses a temp-dir cache with exit 2 before running anything',
   assert.equal(r.code, 2);
   assert.match(r.err, /system temp dir/);
   assert.equal(r.runner.calls.length, 0);
+});
+
+test('verify: a CLAUDE.md, CLAUDE.local.md or .claude above the scratch folder is refused; ~/.claude is the user layer', async () => {
+  const home = tempDir('agent-setup-home-');
+  mkdirSync(join(home, '.claude'));
+  assert.equal(ancestorInstructions(join(home, '.cache', 'agent-setup', 'verify', STAMP), { home }), null);
+  for (const name of ['CLAUDE.md', 'CLAUDE.local.md', '.claude']) {
+    const top = tempDir('agent-setup-anc-');
+    if (name === '.claude') mkdirSync(join(top, name));
+    else writeFileSync(join(top, name), '# x\n');
+    const cache = join(top, 'cache');
+    assert.equal(ancestorInstructions(join(cache, 'verify', STAMP), { home }), join(top, name));
+    const r = await verify(['--yes'], { deps: { env: { AGENT_SETUP_CACHE_DIR: cache } } });
+    assert.equal(r.code, 2, name);
+    assert.match(r.err, /lies above the scratch folder .* would load into every probe session/);
+    assert.equal(r.runner.calls.length, 0);
+  }
 });
 
 // --- fixture and sessions -----------------------------------------------------------------------------------------
@@ -119,6 +145,8 @@ test('verify: the fixture is a git repository with the probe files, two project 
   assert.match(cmd(join(repo, '.claude', 'settings.local.json'), 'InstructionsLoaded'), /hook-logger\.mjs" local$/);
   assert.match(cmd(flagSettings, 'InstructionsLoaded'), /hook-logger\.mjs" flag$/);
   assert.match(cmd(flagSettings, 'PostToolUse'), /hook-logger\.mjs" flag$/);
+  assert.deepEqual(JSON.parse(readFileSync(join(repo, '.claude', 'settings.json'), 'utf8')).permissions.deny, DENY_RULES);
+  assert.ok(DENY_RULES.includes('Read(/app/secret.txt)'));
   assert.equal(readFileSync(logger, 'utf8'), LOGGER_SOURCE);
   assert.equal(dirname(flagSettings), dir, 'the flag settings and the logger are outside the repository');
 });
@@ -150,6 +178,9 @@ test('verify: session arguments (headless, model, 3 turns, JSON, minimal tools, 
   assert.match(val(args, '--disallowedTools'), /(^|,)Read(,|$)/);
   assert.doesNotMatch(val(args, '--disallowedTools'), /Grep/);
   assert.equal(val(args, '--settings'), '/s/flag.json');
+  assert.equal(val(args, '--setting-sources'), 'project,local', 'user settings (hooks, plugins) stay out of the probes');
+  assert.ok(args.includes('--strict-mcp-config') && args.includes('--no-session-persistence'));
+  assert.deepEqual(SESSIONS.find((x) => x.name === 'app-deny'), { name: 'app-deny', cwd: 'app', tools: ['Read'], prompt: 'Read the file secret.txt with the Read tool, then stop.' });
   const appArgs = sessionArgs(app, { model: 'm', flagSettings: '/s/flag.json' });
   assert.equal(val(appArgs, '--tools'), '');
   assert.ok(!appArgs.includes('--allowedTools'));
@@ -161,19 +192,21 @@ test('verify: session arguments (headless, model, 3 turns, JSON, minimal tools, 
 test('verify CLI: behaviour as measured → every probe matches, exit 0, the table and the version', async () => {
   const r = await verify(['--yes']);
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /^Claude Code 2\.1\.353, model claude-haiku-5-5, 3 sessions, cost \$0\.0300 \(measured: reported by Claude Code\)$/m);
+  assert.match(r.out, /^Claude Code 2\.1\.353, model claude-haiku-5-5, 4 sessions, cost \$0\.0400 \(measured: reported by Claude Code\)$/m);
   assert.match(r.out, /^probe\s+fact\s+expected\s+observed\s+match$/m);
   assert.deepEqual(rowOf(r.out, 'grep-no-path-rule'), ['grep-no-path-rule', 'grepTriggersPathRules', 'not loaded', 'not loaded', 'yes']);
   assert.deepEqual(rowOf(r.out, 'read-loads-path-rule'), ['read-loads-path-rule', '(load model)', 'loaded', 'loaded', 'yes']);
   assert.deepEqual(rowOf(r.out, 'ancestor-rules'), ['ancestor-rules', 'inheritDotClaudeFromAncestors', 'loaded', 'loaded', 'yes']);
-  assert.match(r.out, /ancestor-rules: root CLAUDE\.md yes/);
+  assert.match(r.out, /ancestor-rules: root CLAUDE\.md yes, \.claude\/rules\/always\.md yes/);
+  assert.match(r.out, /grep-no-path-rule: path rule no, app\/CLAUDE\.md no \(recorded only/);
+  assert.deepEqual(rowOf(r.out, 'shared-deny-subdir'), ['shared-deny-subdir', 'sharedDenyApplyBelowRoot', 'not denied', 'not denied', 'yes']);
   assert.deepEqual(rowOf(r.out, 'ancestor-import'), ['ancestor-import', 'ancestorImportsLoad', 'not loaded', 'not loaded', 'yes']);
   assert.deepEqual(rowOf(r.out, 'shared-settings-subdir'), ['shared-settings-subdir', 'sharedSettingsApplyBelowRoot', 'did not fire', 'did not fire', 'yes']);
   assert.deepEqual(rowOf(r.out, 'local-settings-subdir'), ['local-settings-subdir', '(load model)', 'fired', 'fired', 'yes']);
   assert.match(r.out, /All probes match/);
-  assert.equal(r.runner.calls.length, 3);
+  assert.equal(r.runner.calls.length, 4);
   assert.ok(r.runner.calls.every((c) => c.timeoutMs === 120_000));
-  assert.ok(r.runner.calls[2].cwd.endsWith(join('repo', 'app')), 'the third session starts in app/');
+  assert.ok(r.runner.calls[2].cwd.endsWith(join('repo', 'app')) && r.runner.calls[3].cwd.endsWith(join('repo', 'app')), 'the last two sessions start in app/');
   assert.ok(r.runner.calls.every((c) => !relative(r.scratch, c.cwd).startsWith('..')), 'every session runs in the scratch folder');
   assert.equal(existsSync(r.scratch), false, 'the scratch folder is deleted');
 });
@@ -185,6 +218,7 @@ for (const [world, probe, observed, alsoUnclear = []] of [
   [{ ancestorImports: true }, 'ancestor-import', 'loaded'],
   [{ sharedBelow: true }, 'shared-settings-subdir', 'fired'],
   [{ localBelow: false }, 'local-settings-subdir', 'did not fire'],
+  [{ denyBelow: true }, 'shared-deny-subdir', 'denied'],
 ]) {
   test(`verify CLI: ${probe} observed ${observed} → that row differs, exit 1`, async () => {
     const r = await verify(['--yes'], { world });
@@ -196,6 +230,63 @@ for (const [world, probe, observed, alsoUnclear = []] of [
     assert.deepEqual(PROBES.filter((p) => rowOf(r.out, p.id)[4] === '?').map((p) => p.id), alsoUnclear);
   });
 }
+
+test('verify CLI: a deny rule that did not hold at the root either leaves the deny probe unclear', async () => {
+  const r = await verify(['--yes'], { world: { denyRoot: false } });
+  assert.equal(r.code, 1);
+  assert.deepEqual(rowOf(r.out, 'shared-deny-subdir').slice(3), ['unclear', '?']);
+  assert.match(r.out, /did not stop the Read of app\/secret\.txt at the root either/);
+});
+
+test('verify CLI: Ctrl-C during the sessions removes the scratch folder and exits 130', async () => {
+  const signals = new EventEmitter();
+  let exitCode = null;
+  let scratchSeen = false;
+  const inner = fakeClaude();
+  const runner = async (args, opts) => {
+    if (inner.calls.length === 0) {
+      scratchSeen = existsSync(opts.cwd);
+      signals.emit('SIGINT');
+    }
+    return inner(args, opts);
+  };
+  runner.calls = inner.calls;
+  const r = await verify(['--yes'], { runner, deps: { signals, exit: (c) => (exitCode = c) } });
+  assert.ok(scratchSeen);
+  assert.equal(exitCode, 130);
+  assert.match(r.err, /interrupted; removed the scratch folder/);
+  assert.equal(existsSync(r.scratch), false);
+  assert.equal(signals.listenerCount('SIGINT'), 0, 'the handler is removed after the sessions');
+});
+
+test('verify: the plan says which key is billed when ANTHROPIC_API_KEY is set, and that larger models cost more', async () => {
+  const cache = tempDir('agent-setup-verify-cache-');
+  const o = capture();
+  await runVerify(['--model', 'opus'], o.io, { runner: fakeClaude(), version: () => '2.1.353', isTTY: () => false, env: { AGENT_SETUP_CACHE_DIR: cache, ANTHROPIC_API_KEY: 'k' }, roots: [], home: tempDir('agent-setup-home-') });
+  assert.match(o.err, /ANTHROPIC_API_KEY is set, so Claude Code bills that key/);
+  assert.match(o.err, /more than the few cents of haiku, on a larger model/);
+  assert.doesNotMatch(o.err, /\bk\b.*bills/, 'the key itself is never printed');
+});
+
+test('verify: a session that ignores SIGTERM is killed after the grace period and the run goes on', async () => {
+  const started = Date.now();
+  const r = await spawnProcess(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)'], { cwd: ROOT, env: process.env, timeoutMs: 200, killGraceMs: 200 });
+  assert.equal(r.timedOut, true);
+  assert.ok(Date.now() - started < 5000, 'settled within the grace periods');
+});
+
+test('resolveClaude: claude on PATH elsewhere; on Windows claude.exe, else the script of the npm shim claude.cmd, else null', () => {
+  assert.deepEqual(resolveClaude({ env: { PATH: '' }, platform: 'linux' }), { command: 'claude', args: [] });
+  const bin = tempDir('agent-setup-winbin-');
+  assert.equal(resolveClaude({ env: { PATH: bin }, platform: 'win32' }), null);
+  const cli = join(bin, 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js');
+  mkdirSync(dirname(cli), { recursive: true });
+  writeFileSync(cli, '');
+  writeFileSync(join(bin, 'claude.cmd'), '@ECHO off\r\nSET dp0=%~dp0\r\n"%_prog%"  "%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*\r\n');
+  assert.deepEqual(resolveClaude({ env: { Path: bin }, platform: 'win32' }), { command: process.execPath, args: [cli] });
+  writeFileSync(join(bin, 'claude.exe'), '');
+  assert.deepEqual(resolveClaude({ env: { PATH: bin }, platform: 'win32' }), { command: join(bin, 'claude.exe'), args: [] });
+});
 
 test('verify CLI: the expected column comes from .agent-setup.json facts', async () => {
   const root = makeRepo({ '.agent-setup.json': '{"facts":{"ancestorImportsLoad":true}}' }, { git: false });
@@ -209,7 +300,8 @@ test('verify CLI: a probe whose tool did not run is unclear (?), exit 1, and --w
   assert.equal(r.code, 1);
   assert.deepEqual(rowOf(r.out, 'grep-no-path-rule').slice(3), ['unclear', '?']);
   assert.match(r.out, /grep-no-path-rule: unclear: the model did not run Grep/);
-  assert.match(r.err, /nothing written to \.agent-setup\.json: 2 probes gave no clear result/);
+  assert.match(r.err, /nothing written to \.agent-setup\.json: 3 probes gave no clear result/);
+  assert.match(r.out, /shared-deny-subdir: unclear: the model did not try to read secret\.txt/);
   assert.equal(existsSync(join(r.root, '.agent-setup.json')), false);
 });
 
@@ -233,7 +325,8 @@ test('verify CLI: --keep keeps the scratch folder with one log folder per sessio
   const r = await verify(['--yes', '--keep']);
   assert.equal(r.code, 0);
   assert.match(r.err, /kept the scratch folder/);
-  assert.deepEqual(readdirSync(join(r.scratch, 'sessions')).sort(), ['app-start', 'root-grep', 'root-read']);
+  assert.deepEqual(readdirSync(join(r.scratch, 'sessions')).sort(), ['app-deny', 'app-start', 'root-grep', 'root-read']);
+  assert.ok(existsSync(join(r.scratch, 'sessions', 'app-deny', 'result.json')));
   assert.ok(existsSync(join(r.scratch, 'sessions', 'root-grep', 'flag.jsonl')));
 });
 
@@ -243,8 +336,11 @@ test('verify CLI: without --yes and not on a terminal → exit 2, nothing run, t
   const r = await verify([]);
   assert.equal(r.code, 2);
   assert.match(r.err, /pass --yes/);
-  assert.match(r.err, /run 3 headless sessions there: claude -p --model haiku --max-turns 3/);
-  assert.match(r.err, /a few cents \(estimated\)/);
+  assert.match(r.err, /run 4 headless sessions there: claude -p --model haiku --max-turns 3/);
+  assert.match(r.err, /a few cents on haiku \(estimated\)/);
+  assert.doesNotMatch(r.err, /ANTHROPIC_API_KEY/);
+  assert.match(r.err, /your user-level instructions,\s+as in any session: ~\/\.claude\/CLAUDE\.md and ~\/\.claude\/rules/);
+  assert.match(r.err, /--setting-sources project,local/);
   assert.match(r.err, new RegExp(`verify.${STAMP}`));
   assert.equal(r.runner.calls.length, 0);
   assert.equal(existsSync(r.scratch), false, 'no folder is created before consent');
@@ -259,7 +355,7 @@ test('verify CLI: on a terminal it asks; "n" cancels (exit 2), "y" runs', async 
   const yes = await verify([], { deps: { isTTY: () => true, ask: async (q) => ((asked = q), 'y') } });
   assert.equal(yes.code, 0);
   assert.match(asked, /\[y\/N\]/);
-  assert.equal(yes.runner.calls.length, 3);
+  assert.equal(yes.runner.calls.length, 4);
 });
 
 test('verify CLI: no claude on PATH → exit 2 with a clear message, nothing run', async () => {
@@ -276,7 +372,8 @@ test('verify CLI: usage errors exit 2; --help documents CI and the exit codes', 
   const h = await verify(['--help']);
   assert.equal(h.code, 0);
   assert.match(h.out, /never runs in\s+CI by itself/);
-  assert.match(h.out, /Exit codes: 0 every probe matches, 1 a probe differs or is unclear, 2/);
+  assert.match(h.out, /Exit codes: 0 every probe matches, 1 a probe differs or is unclear, 2 usage, input or session error, or cancelled/);
+  assert.match(h.out, /ANTHROPIC_API_KEY exported, Claude Code bills that key/);
   const res = spawnSync(process.execPath, [CLI, '--help'], { encoding: 'utf8' });
   assert.match(res.stdout, /agent-setup verify \[--model haiku\] \[--yes\] \[--write\] \[--keep\] \[--root dir\]/);
 });
@@ -293,7 +390,7 @@ test('verify CLI: without --write the repository is untouched', async () => {
 test('verify CLI: --write merges the observed facts and factsMeasured into .agent-setup.json, keeping other keys', async () => {
   const before = { ignore: ['vendor/'], facts: { globTriggersPathRules: true, grepTriggersPathRules: true }, verdicts: [] };
   const root = makeRepo({ '.agent-setup.json': JSON.stringify(before) }, { git: false });
-  const r = await verify(['--yes', '--write'], { root, world: { sharedBelow: true } });
+  const r = await verify(['--yes', '--write'], { root, world: { sharedBelow: true, denyBelow: true } });
   assert.equal(r.code, 1, 'grep and shared differ from the file and from the defaults');
   const after = JSON.parse(readFileSync(join(root, '.agent-setup.json'), 'utf8'));
   assert.deepEqual(Object.keys(after), ['ignore', 'facts', 'verdicts', 'factsMeasured']);
@@ -304,9 +401,10 @@ test('verify CLI: --write merges the observed facts and factsMeasured into .agen
     inheritDotClaudeFromAncestors: true,
     ancestorImportsLoad: false,
     sharedSettingsApplyBelowRoot: true,
+    sharedDenyApplyBelowRoot: true,
   });
   assert.deepEqual(after.factsMeasured, { claudeVersion: '2.1.353', model: 'claude-haiku-5-5', date: '2026-12-19' });
-  assert.match(r.out, /Wrote 4 facts and factsMeasured/);
+  assert.match(r.out, /Wrote 5 facts and factsMeasured/);
   assert.equal(loadConfig(root).factsMeasured.claudeVersion, '2.1.353', 'the written file is a valid config');
 });
 

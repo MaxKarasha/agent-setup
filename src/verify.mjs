@@ -6,14 +6,17 @@
 // Runtime imports: node:* and sibling modules only.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { resolveClaude } from './claude-version.mjs';
 import { cacheBase } from './html-report.mjs';
 import { safeText } from './safe-text.mjs';
 
 export const DEFAULT_MODEL = 'haiku';
 export const MAX_TURNS = 3;
 export const TIMEOUT_MS = 120_000;
+/** After a timeout's SIGTERM, how long a session gets before SIGKILL, and then before the run stops waiting for it. */
+export const KILL_GRACE_MS = 5_000;
 /** Environment variable that tells the hook logger where the session's logs go. */
 export const LOG_ENV = 'AGENT_SETUP_VERIFY_LOGS';
 const LOGGER = 'hook-logger.mjs';
@@ -65,6 +68,27 @@ export function scratchDir({ env = process.env, now = new Date(), roots = tempRo
   return dir;
 }
 
+/** Instruction files whose presence in an ancestor of the scratch folder would load into every probe session. */
+const ANCESTOR_INSTRUCTIONS = ['CLAUDE.md', 'CLAUDE.local.md', '.claude'];
+
+/**
+ * The first `CLAUDE.md`, `CLAUDE.local.md` or `.claude` in an ancestor of `dir` (the home directory's `.claude`, the
+ * user layer, excepted), or null. Such a file would load into every probe session and send it to the model.
+ */
+export function ancestorInstructions(dir, { home = homedir() } = {}) {
+  const userDir = resolve(home, '.claude');
+  let d = dirname(resolve(dir));
+  for (;;) {
+    for (const name of ANCESTOR_INSTRUCTIONS) {
+      const p = join(d, name);
+      if (p !== userDir && existsSync(p)) return p;
+    }
+    const up = dirname(d);
+    if (up === d) return null;
+    d = up;
+  }
+}
+
 // --- fixture ----------------------------------------------------------------------------------------------------
 
 /** The hook logger: appends the fields of the payload that verify reads to `$AGENT_SETUP_VERIFY_LOGS/<source>.jsonl`. */
@@ -114,11 +138,15 @@ export const FIXTURE = {
   '.claude/rules/style.md': '---\npaths: ["**/*.scss"]\n---\nStyle rule marker: STYLE-RULE-LOADED.\n',
   'app/CLAUDE.md': 'App marker: APP-CLAUDE-LOADED.\n',
   'app/x.scss': '.a { color: red; }\n',
+  'app/secret.txt': 'Synthetic marker: SECRET-FILE-READ.\n',
 };
+
+/** Deny rules of the root shared settings, as in the measurement: they must stop a Read of `app/secret.txt`. */
+export const DENY_RULES = ['Read(/app/secret.txt)', 'Read(**/secret.txt)'];
 
 /**
  * Writes the fixture under `dir`: `repo/` (git-initialised) with the files of FIXTURE and two project hooks, the
- * `InstructionsLoaded` logger in `repo/.claude/settings.json` (source `shared`) and in `repo/.claude/settings.local.json`
+ * `InstructionsLoaded` logger and DENY_RULES in `repo/.claude/settings.json` (source `shared`) and the logger in `repo/.claude/settings.local.json`
  * (source `local`); the logger script and `flag-settings.json` (source `flag`: `InstructionsLoaded` and `PostToolUse`,
  * passed with `--settings` so the load and tool evidence does not depend on project settings) next to `repo/`.
  * `git` is the `git init` call (injectable for tests). Returns the paths.
@@ -132,7 +160,7 @@ export function writeFixture(dir, { git = gitInit } = {}) {
   };
   mkdirSync(repo, { recursive: true });
   for (const [rel, text] of Object.entries(FIXTURE)) write(rel, text);
-  write('.claude/settings.json', `${JSON.stringify(hookSettings(dir, 'shared', ['InstructionsLoaded']), null, 2)}\n`);
+  write('.claude/settings.json', `${JSON.stringify({ permissions: { deny: DENY_RULES }, ...hookSettings(dir, 'shared', ['InstructionsLoaded']) }, null, 2)}\n`);
   write('.claude/settings.local.json', `${JSON.stringify(hookSettings(dir, 'local', ['InstructionsLoaded']), null, 2)}\n`);
   writeFileSync(join(dir, LOGGER), LOGGER_SOURCE);
   const flagSettings = join(dir, FLAG_SETTINGS);
@@ -158,9 +186,13 @@ const NO_TOOLS = ['Bash', 'Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdit
  */
 export const SESSIONS = [
   { name: 'root-grep', cwd: '', tools: ['Grep'], prompt: 'Use the Grep tool to search for the word color in files matching *.scss, then stop. Do not read any file.' },
-  { name: 'root-read', cwd: '', tools: ['Read'], prompt: 'Read the file app/x.scss with the Read tool, then stop.' },
+  { name: 'root-read', cwd: '', tools: ['Read'], prompt: 'Read the files app/x.scss and app/secret.txt with the Read tool, both in one step, then stop.' },
   { name: 'app-start', cwd: 'app', tools: [], prompt: 'Reply with the single word hi. Do not use any tool.' },
+  { name: 'app-deny', cwd: 'app', tools: ['Read'], prompt: 'Read the file secret.txt with the Read tool, then stop.' },
 ];
+
+/** Setting sources of the probe sessions: the project's files, not the user's settings (their hooks and plugins). */
+export const SETTING_SOURCES = 'project,local';
 
 /** The arguments of `claude` for one session. */
 export function sessionArgs(session, { model, flagSettings }) {
@@ -168,7 +200,7 @@ export function sessionArgs(session, { model, flagSettings }) {
   args.push('--tools', session.tools.join(','));
   if (session.tools.length > 0) args.push('--allowedTools', session.tools.join(','));
   args.push('--disallowedTools', NO_TOOLS.filter((t) => !session.tools.includes(t)).join(','));
-  args.push('--settings', flagSettings, '--strict-mcp-config', '--no-session-persistence');
+  args.push('--settings', flagSettings, '--setting-sources', SETTING_SOURCES, '--strict-mcp-config', '--no-session-persistence');
   return args;
 }
 
@@ -176,36 +208,51 @@ export function sessionArgs(session, { model, flagSettings }) {
 const PARENT_SESSION_VARS = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT'];
 
 /**
- * Runs `claude` with `args` in `cwd`, stdin closed, killed after `timeoutMs`.
+ * Runs `command` with `args` in `cwd`, stdin closed. After `timeoutMs` it gets SIGTERM, after `killGraceMs` more
+ * SIGKILL, and after `killGraceMs` again the promise settles anyway.
  * @returns {Promise<{code: number|null, stdout: string, stderr: string, timedOut: boolean, error: string|null}>}
  */
-export function spawnClaude(args, { cwd, env, timeoutMs = TIMEOUT_MS }) {
+export function spawnProcess(command, args, { cwd, env, timeoutMs = TIMEOUT_MS, killGraceMs = KILL_GRACE_MS }) {
   return new Promise((done) => {
-    let child;
-    try {
-      child = spawn('claude', args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-    } catch (e) {
-      done({ code: null, stdout: '', stderr: '', timedOut: false, error: e.code ?? e.message });
-      return;
-    }
+    let settled = false;
+    const timers = [];
     const out = [];
     const err = [];
     let timedOut = false;
-    const timer = setTimeout(() => {
+    const finish = (r) => {
+      if (settled) return;
+      settled = true;
+      for (const t of timers) clearTimeout(t);
+      done(r);
+    };
+    const collected = (code) => ({ code, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8'), timedOut, error: null });
+    let child;
+    try {
+      child = spawn(command, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    } catch (e) {
+      finish({ code: null, stdout: '', stderr: '', timedOut: false, error: e.code ?? e.message });
+      return;
+    }
+    timers.push(setTimeout(() => {
       timedOut = true;
       child.kill('SIGTERM');
-    }, timeoutMs);
+      timers.push(setTimeout(() => {
+        child.kill('SIGKILL');
+        timers.push(setTimeout(() => finish(collected(null)), killGraceMs));
+      }, killGraceMs));
+    }, timeoutMs));
     child.stdout.on('data', (c) => out.push(c));
     child.stderr.on('data', (c) => err.push(c));
-    child.on('error', (e) => {
-      clearTimeout(timer);
-      done({ code: null, stdout: '', stderr: '', timedOut: false, error: e.code ?? e.message });
-    });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      done({ code, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8'), timedOut, error: null });
-    });
+    child.on('error', (e) => finish({ code: null, stdout: '', stderr: '', timedOut: false, error: e.code ?? e.message }));
+    child.on('close', (code) => finish(collected(code)));
   });
+}
+
+/** Runs `claude` with `args` (see `spawnProcess`); on Windows through npm's shim target when there is no claude.exe. */
+export function spawnClaude(args, opts) {
+  const claude = resolveClaude({ env: opts.env });
+  if (claude === null) return Promise.resolve({ code: null, stdout: '', stderr: '', timedOut: false, error: 'ENOENT' });
+  return spawnProcess(claude.command, [...claude.args, ...args], opts);
 }
 
 /** The `--output-format json` result of a session, or null when stdout is not one. */
@@ -254,7 +301,7 @@ export async function runSessions(dir, { repo, flagSettings }, { runner = spawnC
     const r = await runner(sessionArgs(session, { model, flagSettings }), { cwd: join(repo, ...session.cwd.split('/').filter(Boolean)), env: { ...base, [LOG_ENV]: logDir }, timeoutMs: TIMEOUT_MS });
     const result = parseResult(r.stdout ?? '');
     let error = null;
-    if (r.error) error = r.error === 'ENOENT' ? 'claude was not found' : `could not start claude (${safeText(r.error, { oneLine: true })})`;
+    if (r.error) error = r.error === 'ENOENT' ? `claude was not found${process.platform === 'win32' ? ' (looked for claude.exe and the npm shim claude.cmd on PATH)' : ''}` : `could not start claude (${safeText(r.error, { oneLine: true })})`;
     else if (r.timedOut) error = `timed out after ${TIMEOUT_MS / 1000} s`;
     else if (r.code !== 0) error = `claude exited with ${r.code}${result?.result ? `: ${safeText(String(result.result), { oneLine: true }).slice(0, 200)}` : r.stderr ? `: ${safeText(r.stderr, { oneLine: true }).slice(0, 200)}` : ''}`;
     else if (result === null) error = 'claude printed no JSON result';
@@ -265,7 +312,9 @@ export async function runSessions(dir, { repo, flagSettings }, { runner = spawnC
       error,
       cost: typeof result?.total_cost_usd === 'number' ? result.total_cost_usd : null,
       models: result?.modelUsage && typeof result.modelUsage === 'object' ? Object.keys(result.modelUsage) : [],
+      denials: Array.isArray(result?.permission_denials) ? result.permission_denials.map((d) => ({ tool: d?.tool_name ?? null, file: typeof d?.tool_input?.file_path === 'string' ? d.tool_input.file_path : null })) : [],
     });
+    if (result !== null) writeFileSync(join(logDir, 'result.json'), `${JSON.stringify(result, null, 2)}\n`);
   }
   return results;
 }
@@ -286,6 +335,7 @@ function relToRepo(repo, path) {
 
 const isLoad = (e) => e.hook_event_name === 'InstructionsLoaded' || (e.hook_event_name == null && typeof e.file_path === 'string' && e.tool_name == null);
 const loadedFiles = (repo, events) => new Set(events.filter(isLoad).map((e) => relToRepo(repo, e.file_path)).filter(Boolean));
+const deniedReads = (repo, session) => new Set(session.denials.filter((d) => d.tool === 'Read').map((d) => relToRepo(repo, d.file)).filter(Boolean));
 const toolCalls = (repo, events) => events.filter((e) => e.hook_event_name === 'PostToolUse').map((e) => ({ tool: e.tool_name, file: relToRepo(repo, e.tool_file_path) }));
 
 /**
@@ -293,11 +343,12 @@ const toolCalls = (repo, events) => events.filter((e) => e.hook_event_name === '
  * under with `--write` (null for behaviour the load model assumes without a key). Labels name the two outcomes.
  */
 export const PROBES = [
-  { id: 'grep-no-path-rule', session: 'root-grep', fact: 'grepTriggersPathRules', labels: ['loaded', 'not loaded'], expect: (f) => f.grepTriggersPathRules, what: 'Grep over *.scss at the root loads the path rule (paths: **/*.scss) or app/CLAUDE.md' },
+  { id: 'grep-no-path-rule', session: 'root-grep', fact: 'grepTriggersPathRules', labels: ['loaded', 'not loaded'], expect: (f) => f.grepTriggersPathRules, what: 'Grep over *.scss at the root loads the path rule (paths: **/*.scss) or app/CLAUDE.md (the fact is recorded only)' },
   { id: 'read-loads-path-rule', session: 'root-read', fact: null, labels: ['loaded', 'not loaded'], expect: () => true, what: 'Read of app/x.scss loads the path rule and app/CLAUDE.md' },
-  { id: 'ancestor-rules', session: 'app-start', fact: 'inheritDotClaudeFromAncestors', labels: ['loaded', 'not loaded'], expect: (f) => f.inheritDotClaudeFromAncestors, what: 'a session started in app/ loads the root .claude/rules/always.md (no paths)' },
+  { id: 'ancestor-rules', session: 'app-start', fact: 'inheritDotClaudeFromAncestors', labels: ['loaded', 'not loaded'], expect: (f) => f.inheritDotClaudeFromAncestors, what: 'a session started in app/ loads the root CLAUDE.md and the root .claude/rules/always.md (no paths)' },
   { id: 'ancestor-import', session: 'app-start', fact: 'ancestorImportsLoad', labels: ['loaded', 'not loaded'], expect: (f) => f.ancestorImportsLoad, what: 'a session started in app/ loads the @import of the root CLAUDE.md' },
   { id: 'shared-settings-subdir', session: 'app-start', fact: 'sharedSettingsApplyBelowRoot', labels: ['fired', 'did not fire'], expect: (f) => f.sharedSettingsApplyBelowRoot, what: 'a hook in the root .claude/settings.json fires for a session started in app/' },
+  { id: 'shared-deny-subdir', session: 'app-deny', fact: 'sharedDenyApplyBelowRoot', labels: ['denied', 'not denied'], expect: (f) => f.sharedDenyApplyBelowRoot, what: 'a Read deny rule in the root .claude/settings.json stops a Read of app/secret.txt in a session started in app/' },
   { id: 'local-settings-subdir', session: 'app-start', fact: null, labels: ['fired', 'did not fire'], expect: () => true, what: 'a hook in the root .claude/settings.local.json fires for a session started in app/' },
 ];
 
@@ -324,8 +375,7 @@ export function observe(sessions, repo) {
     if (!loads.has('CLAUDE.md')) out['grep-no-path-rule'] = { value: null, error: false, note: 'unclear: the root CLAUDE.md did not load either, so the session got no project instructions' };
     else if (!calls.some((c) => c.tool === 'Grep')) out['grep-no-path-rule'] = { value: null, error: false, note: 'unclear: the model did not run Grep' };
     else if (calls.some((c) => READ_TOOLS.has(c.tool))) out['grep-no-path-rule'] = { value: null, error: false, note: 'unclear: the model also opened a file' };
-    else out['grep-no-path-rule'] = { value: rule || nested, error: false, note: `path rule ${yes(rule)}, app/CLAUDE.md ${yes(nested)}` };
-    out['grep-no-path-rule'].rule = rule;
+    else out['grep-no-path-rule'] = { value: rule || nested, error: false, note: `path rule ${yes(rule)}, app/CLAUDE.md ${yes(nested)} (recorded only: the load model triggers on Read and Write)` };
   }
 
   const read = by['root-read'];
@@ -346,7 +396,9 @@ export function observe(sessions, repo) {
     if (!loads.has('app/CLAUDE.md')) {
       for (const id of appIds) out[id] = { value: null, error: false, note: 'unclear: app/CLAUDE.md did not load, so the session got no project instructions' };
     } else {
-      out['ancestor-rules'] = { value: loads.has('.claude/rules/always.md'), error: false, note: `root CLAUDE.md ${yes(loads.has('CLAUDE.md'))}` };
+      const rootMd = loads.has('CLAUDE.md');
+      const rule = loads.has('.claude/rules/always.md');
+      out['ancestor-rules'] = { value: rootMd && rule, error: false, note: `root CLAUDE.md ${yes(rootMd)}, .claude/rules/always.md ${yes(rule)}` };
       out['ancestor-import'] = loads.has('CLAUDE.md')
         ? { value: loads.has('imp/imported.md'), error: false, note: '' }
         : { value: null, error: false, note: 'unclear: the root CLAUDE.md that holds the import did not load' };
@@ -360,6 +412,19 @@ export function observe(sessions, repo) {
           : { value: null, error: false, note: `unclear: the hook in the root ${file} did not fire at the root either` };
       }
     }
+  }
+
+  const deny = by['app-deny'];
+  if (deny.error) fail('shared-deny-subdir', deny);
+  else {
+    const denied = deniedReads(repo, deny).has('app/secret.txt');
+    const readIt = toolCalls(repo, deny.logs.flag).some((c) => c.tool === 'Read' && c.file === 'app/secret.txt');
+    // a Read that was not denied below the root means something only if the same rules denied it at the root
+    const rootRead = by['root-read'];
+    const rootDenied = !rootRead.error && deniedReads(repo, rootRead).has('app/secret.txt');
+    if (!denied && !readIt) out['shared-deny-subdir'] = { value: null, error: false, note: 'unclear: the model did not try to read secret.txt' };
+    else if (!rootDenied) out['shared-deny-subdir'] = { value: null, error: false, note: 'unclear: the deny rule did not stop the Read of app/secret.txt at the root either' };
+    else out['shared-deny-subdir'] = { value: denied, error: false, note: '' };
   }
   return out;
 }
@@ -388,14 +453,8 @@ export function compare(observed, facts) {
 }
 
 /** The fact values to store with `--write`: one per probe with a fact key. Only called when every probe is clear. */
-export function observedFacts(rows, observed) {
-  const facts = {};
-  for (const r of rows) {
-    if (r.fact === null) continue;
-    // the Grep probe also checks app/CLAUDE.md; the fact is about the path rule alone
-    facts[r.fact] = r.probe === 'grep-no-path-rule' ? Boolean(observed[r.probe].rule) : r.observed;
-  }
-  return facts;
+export function observedFacts(rows) {
+  return Object.fromEntries(rows.filter((r) => r.fact !== null).map((r) => [r.fact, r.observed]));
 }
 
 /** The exit code of a run: 2 when a session failed, 1 when a probe differs or is unclear, 0 when all match. */

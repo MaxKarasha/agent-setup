@@ -13,12 +13,37 @@ import { fileURLToPath } from "node:url";
 
 // src/claude-version.mjs
 import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 function parseVersion(text2) {
   const first = String(text2 ?? "").trim().split("\n")[0] ?? "";
   return /\d+\.\d+\.\d+(?:[-+][\w.]+)?/.exec(first)?.[0] ?? (first.slice(0, 40) || null);
 }
-function askClaudeVersion() {
-  const r = spawnSync("claude", ["--version"], { encoding: "utf8", timeout: 1e4, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+function resolveClaude({ env = process.env, platform = process.platform } = {}) {
+  if (platform !== "win32") return { command: "claude", args: [] };
+  const dirs = String(env.PATH ?? env.Path ?? "").split(";").filter(Boolean);
+  for (const dir of dirs) if (existsSync(join(dir, "claude.exe"))) return { command: join(dir, "claude.exe"), args: [] };
+  for (const dir of dirs) {
+    const shim = join(dir, "claude.cmd");
+    if (!existsSync(shim)) continue;
+    let text2 = "";
+    try {
+      text2 = readFileSync(shim, "utf8");
+    } catch {
+      continue;
+    }
+    const m = /"%~?dp0%?\\?([^"%]+\.(?:js|exe))"/i.exec(text2);
+    if (!m) continue;
+    const target = join(dir, ...m[1].split(/[\\/]/));
+    if (!existsSync(target)) continue;
+    return target.toLowerCase().endsWith(".js") ? { command: process.execPath, args: [target] } : { command: target, args: [] };
+  }
+  return null;
+}
+function askClaudeVersion({ env = process.env } = {}) {
+  const claude = resolveClaude({ env });
+  if (claude === null) return null;
+  const r = spawnSync(claude.command, [...claude.args, "--version"], { encoding: "utf8", timeout: 1e4, stdio: ["ignore", "pipe", "ignore"], windowsHide: true, env });
   return r.error || r.status !== 0 ? null : parseVersion(r.stdout);
 }
 var cached;
@@ -38,8 +63,8 @@ var clean = (s) => String(s).replace(/[^\w.+\- ()]/g, "").slice(0, 40);
 
 // src/files.mjs
 import { execFileSync } from "node:child_process";
-import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { lstatSync, readdirSync, readFileSync as readFileSync2, statSync } from "node:fs";
+import { join as join2 } from "node:path";
 var MAX_TEXT_BYTES = 4 * 1024 * 1024;
 var WALK_SKIP = /* @__PURE__ */ new Set([".git", "node_modules"]);
 function git(root, args) {
@@ -62,14 +87,14 @@ function splitZ(out) {
 }
 function exists(root, rel) {
   try {
-    lstatSync(join(root, rel));
+    lstatSync(join2(root, rel));
     return true;
   } catch {
     return false;
   }
 }
 function walk(root, dir, out) {
-  for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
+  for (const entry of readdirSync(join2(root, dir), { withFileTypes: true })) {
     const rel = dir ? `${dir}/${entry.name}` : entry.name;
     if (entry.isDirectory()) {
       if (!WALK_SKIP.has(entry.name)) walk(root, rel, out);
@@ -99,11 +124,11 @@ function isIgnored(root, rel) {
   }
 }
 function readText(root, rel) {
-  const abs = join(root, rel);
+  const abs = join2(root, rel);
   try {
     const st = statSync(abs);
     if (!st.isFile() || st.size > MAX_TEXT_BYTES) return null;
-    return readFileSync(abs, "utf8").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+    return readFileSync2(abs, "utf8").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
   } catch {
     return null;
   }
@@ -145,7 +170,8 @@ var DEFAULTS = {
     globTriggersPathRules: false,
     startupFilesTruncated: false,
     ancestorImportsLoad: false,
-    sharedSettingsApplyBelowRoot: false
+    sharedSettingsApplyBelowRoot: false,
+    sharedDenyApplyBelowRoot: false
   },
   // Where `facts` were measured: {claudeVersion, model, date}, written by `agent-setup verify --write`. null: the
   // defaults above, measured by agent-setup on Claude Code FACTS_VERSION.
@@ -270,11 +296,11 @@ function loadConfig(root) {
 
 // src/check.mjs
 import { lstatSync as lstatSync2, mkdirSync, writeFileSync } from "node:fs";
-import { dirname as dirname2, join as join8, resolve as resolve3 } from "node:path";
+import { dirname as dirname2, join as join9, resolve as resolve3 } from "node:path";
 
 // src/maturity.mjs
-import { existsSync as existsSync2, readdirSync as readdirSync3, statSync as statSync4 } from "node:fs";
-import { join as join4 } from "node:path";
+import { existsSync as existsSync3, readdirSync as readdirSync3, statSync as statSync4 } from "node:fs";
+import { join as join5 } from "node:path";
 
 // src/paths.mjs
 var EXCLUDED_DIRS = /* @__PURE__ */ new Set(["node_modules", "vendor", "dist", "build", ".git"]);
@@ -300,9 +326,9 @@ function areaOf(rel) {
 // src/settings.mjs
 import { execFileSync as execFileSync2, spawnSync as spawnSync2 } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, realpathSync, statSync as statSync3 } from "node:fs";
+import { existsSync as existsSync2, realpathSync, statSync as statSync3 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { isAbsolute as isAbsolute2, join as join3, relative as relative2, resolve as resolve2 } from "node:path";
+import { isAbsolute as isAbsolute2, join as join4, relative as relative2, resolve as resolve2 } from "node:path";
 
 // src/globs.mjs
 var MIXED_EXTENSIONS = /* @__PURE__ */ new Set(["vue", "svelte", "astro", "tsx", "jsx", "html", "cshtml", "razor", "php", "erb", "cs"]);
@@ -373,7 +399,7 @@ function ignoreMatcher(patterns) {
 // src/loadmodel.mjs
 import { readdirSync as readdirSync2, statSync as statSync2 } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join as join2, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join as join3, relative, resolve, sep } from "node:path";
 
 // src/tokens.mjs
 var CYRILLIC = new RegExp("\\p{Script=Cyrillic}", "u");
@@ -765,7 +791,7 @@ function loaded(path, { reason, status = "ok", personal = false, text: text2 = "
 }
 var tooLarge = (path, opts) => loaded(path, { ...opts, status: "skipped", skipReason: "too-large" });
 function resolveTarget(root, parentRel, target, home) {
-  if (target.startsWith("~/")) return { kind: "personal", abs: join2(home, target.slice(2)), path: target };
+  if (target.startsWith("~/")) return { kind: "personal", abs: join3(home, target.slice(2)), path: target };
   const abs = isAbsolute(target) ? target : resolve(root, dirname(parentRel), target);
   const rel = toPosix(relative(root, abs));
   const external = rel === ".." || rel.startsWith("../") || isAbsolute(rel);
@@ -816,7 +842,7 @@ function walkRules(abs, rel, depth, out) {
   }
   entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   for (const e of entries) {
-    const childAbs = join2(abs, e.name);
+    const childAbs = join3(abs, e.name);
     const childRel = `${rel}/${e.name}`;
     let isDir = e.isDirectory();
     let isFile = e.isFile();
@@ -862,10 +888,10 @@ function ruleGlobs(data) {
 }
 function readRules(root, dir) {
   const rels = [];
-  walkRules(join2(root, joinPath(dir, RULES_DIR)), joinPath(dir, RULES_DIR), 0, rels);
+  walkRules(join3(root, joinPath(dir, RULES_DIR)), joinPath(dir, RULES_DIR), 0, rels);
   const rules = [];
   for (const rel of rels) {
-    const res = readAbs(join2(root, rel));
+    const res = readAbs(join3(root, rel));
     if (res.state === "missing") continue;
     if (res.state === "skipped") {
       rules.push({ rel, skipped: true });
@@ -888,7 +914,7 @@ var MEMORY_FILES = [
 function loadMemoryFiles(root, d, { out, seen, parents, texts, follow }) {
   for (const [name, reason, personal] of MEMORY_FILES) {
     const rel = joinPath(d, name);
-    const res = readAbs(join2(root, rel));
+    const res = readAbs(join3(root, rel));
     if (res.state === "missing") continue;
     seen.add(rel);
     if (res.state === "skipped") {
@@ -1337,8 +1363,8 @@ function personalLayer(root, { home = homedir2() } = {}) {
   }
   for (const slug of memorySlugs(root)) {
     const rel = `.claude/projects/${slug}/memory/MEMORY.md`;
-    const abs = join3(home, rel);
-    if (!existsSync(abs) || !statSync3(abs).isFile()) continue;
+    const abs = join4(home, rel);
+    if (!existsSync2(abs) || !statSync3(abs).isFile()) continue;
     const full = readText(home, rel);
     if (full === null) continue;
     add(`~/${rel}`, capMemory(full), full);
@@ -1740,7 +1766,7 @@ function maturity(scan2, { root = null, judged } = {}) {
   const wasJudged = judged ?? findings.some((f) => /^PB1\d\d$/.test(f.id));
   const rows = scan2.registry?.rows ?? [];
   const adrCount = scan2.adr?.records?.length ?? 0;
-  const agentDir = root === null ? null : join4(root, ".agent-setup");
+  const agentDir = root === null ? null : join5(root, ".agent-setup");
   const L1 = [["Instruction files exist", scan2.startDirs.some(hasStartupFile)]];
   const L2 = [
     ["Every start directory fits its token budget", scan2.startDirs.every((d) => !d.budget.over)],
@@ -1757,8 +1783,8 @@ function maturity(scan2, { root = null, judged } = {}) {
     ["An edit-time hook (PreToolUse or PostToolUse) is in shared settings", (scan2.hooks ?? []).some((h) => h.source === "shared" && EDIT_TIME_EVENTS.has(h.event))]
   ];
   const L5 = [
-    ["Load log .agent-setup/loads.jsonl has entries", agentDir === null ? null : nonEmptyFile(join4(agentDir, "loads.jsonl"))],
-    ["A measure or retro trace exists", agentDir === null ? null : existsSync2(join4(agentDir, "measure.json")) || retroTraces(agentDir).length > 0]
+    ["Load log .agent-setup/loads.jsonl has entries", agentDir === null ? null : nonEmptyFile(join5(agentDir, "loads.jsonl"))],
+    ["A measure or retro trace exists", agentDir === null ? null : existsSync3(join5(agentDir, "measure.json")) || retroTraces(agentDir).length > 0]
   ];
   const names = ["Instructions exist", "Start fits the budget, nothing truncated", "Rules have one tier and enforcement, decisions are findable", "Review and CI gate changes", "Measured and learning"];
   const levels = [L1, L2, L3, L4, L5].map((list, i) => {
@@ -1868,7 +1894,7 @@ function locales(names) {
 
 // src/skills.mjs
 import { readdirSync as readdirSync4, statSync as statSync5 } from "node:fs";
-import { join as join5 } from "node:path";
+import { join as join6 } from "node:path";
 var SKILLS_DIR = ".claude/skills";
 function normDir4(dir) {
   const d = String(dir ?? "").replace(/\\/g, "/").replace(/^(\.\/)+/, "").replace(/\/+$/, "");
@@ -1883,7 +1909,7 @@ function listSkills(root, dir) {
   const skillsRel = base ? `${base}/${SKILLS_DIR}` : SKILLS_DIR;
   let names;
   try {
-    names = readdirSync4(join5(root, skillsRel)).sort();
+    names = readdirSync4(join6(root, skillsRel)).sort();
   } catch {
     return [];
   }
@@ -1891,7 +1917,7 @@ function listSkills(root, dir) {
   for (const folder of names) {
     const path = `${skillsRel}/${folder}/SKILL.md`;
     try {
-      if (!statSync5(join5(root, path)).isFile()) continue;
+      if (!statSync5(join6(root, path)).isFile()) continue;
     } catch {
       continue;
     }
@@ -1921,7 +1947,7 @@ function listSkills(root, dir) {
 
 // src/pointers.mjs
 import { readdirSync as readdirSync5, statSync as statSync6 } from "node:fs";
-import { join as join6, posix as posix2 } from "node:path";
+import { join as join7, posix as posix2 } from "node:path";
 var LINK = /(!?)\[[^\]]*\]\(\s*(<[^>]*>|[^)\s]*)(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g;
 var CODE = /(`+)(.+?)\1(?!`)/g;
 var URL_LIKE = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
@@ -1992,14 +2018,14 @@ function extractPointers(text2, files) {
 }
 function onDiskExact(root, rel) {
   try {
-    statSync6(join6(root, rel));
+    statSync6(join7(root, rel));
   } catch {
     return false;
   }
   let dir = "";
   for (const seg of rel.split("/")) {
     try {
-      if (!readdirSync5(join6(root, dir)).includes(seg)) return false;
+      if (!readdirSync5(join7(root, dir)).includes(seg)) return false;
     } catch {
       return false;
     }
@@ -2056,8 +2082,8 @@ function placeholders(text2, loc) {
 
 // src/profile.mjs
 import { execFileSync as execFileSync3 } from "node:child_process";
-import { readFileSync as readFileSync2, statSync as statSync7 } from "node:fs";
-import { basename as basename3, join as join7, posix as posix3 } from "node:path";
+import { readFileSync as readFileSync3, statSync as statSync7 } from "node:fs";
+import { basename as basename3, join as join8, posix as posix3 } from "node:path";
 var CLASS_THRESHOLDS = Object.freeze({
   M: Object.freeze({ files: 300, workspaces: 2, areas: 2 }),
   L: Object.freeze({ files: 3e3, workspaces: 4 }),
@@ -2169,7 +2195,7 @@ function profile(root, files, config, { locBudgetBytes = LOC_BUDGET_BYTES } = {}
     if (lang && !name.toLowerCase().endsWith(`.min${ext}`)) {
       let size;
       try {
-        size = statSync7(join7(root, rel)).size;
+        size = statSync7(join8(root, rel)).size;
       } catch {
         continue;
       }
@@ -2180,7 +2206,7 @@ function profile(root, files, config, { locBudgetBytes = LOC_BUDGET_BYTES } = {}
       }
       let buf;
       try {
-        buf = readFileSync2(join7(root, rel));
+        buf = readFileSync3(join8(root, rel));
       } catch {
         continue;
       }
@@ -2828,7 +2854,7 @@ var CATALOG = Object.freeze([
     "high",
     "The shared root `.claude/settings.json` has deny rules or hooks, but a session started in a subdirectory with its own `CLAUDE.md` runs without them.",
     "Repeat the guardrails in `<dir>/.claude/settings.json`; for bans that must hold everywhere use managed settings. These remedies are not measured.",
-    "The root shared `.claude/settings.json` has `permissions.deny` entries or hook events and a start directory below the root (its own `CLAUDE.md`, or a `startDirs` entry) has a shared `.claude/settings.json` that lacks some of them. One finding per start directory. The root `settings.local.json` is not a source: it applied in the measurement. Silent when `facts.sharedSettingsApplyBelowRoot` is true. Measured on Claude Code 2.1.353 for an `InstructionsLoaded` hook and a `Read` deny rule; other rule types untested.",
+    "The root shared `.claude/settings.json` has `permissions.deny` entries or hook events and a start directory below the root (its own `CLAUDE.md`, or a `startDirs` entry) has a shared `.claude/settings.json` that lacks some of them. One finding per start directory. The root `settings.local.json` is not a source: it applied in the measurement. Deny rules are not counted when `facts.sharedDenyApplyBelowRoot` is true, hook events not when `facts.sharedSettingsApplyBelowRoot` is true. Measured on Claude Code 2.1.353 for an `InstructionsLoaded` hook and a `Read` deny rule; other rule types untested.",
     "The subdirectory is never a session start, or the team runs sessions only from the repository root."
   ),
   det(
@@ -3691,11 +3717,14 @@ var below = (core) => core.startDirs.map((d) => d.dir).filter((d) => d !== "");
 var denyOf = (shared) => Array.isArray(shared?.permissions?.deny) ? [...new Set(shared.permissions.deny.filter((r) => typeof r === "string"))] : [];
 var sharedEvents = (core, dir) => new Set(core.hooks.filter((h) => h.startDir === dir && h.source === "shared").map((h) => h.event));
 function guardrailFindings(core) {
-  if (core.config.facts.sharedSettingsApplyBelowRoot) return [];
   const root = core.settings.find((s) => s.dir === "");
   if (!root) return [];
-  const rootDeny = denyOf(root.shared);
-  const rootEvents = [...sharedEvents(core, "")].sort();
+  const { facts } = core.config;
+  const allDeny = denyOf(root.shared);
+  const allEvents = [...sharedEvents(core, "")].sort();
+  const rootDeny = facts.sharedDenyApplyBelowRoot ? [] : allDeny;
+  const rootEvents = facts.sharedSettingsApplyBelowRoot ? [] : allEvents;
+  const uncounted = [facts.sharedDenyApplyBelowRoot && allDeny.length ? "deny rules (facts.sharedDenyApplyBelowRoot)" : null, facts.sharedSettingsApplyBelowRoot && allEvents.length ? "hooks (facts.sharedSettingsApplyBelowRoot)" : null].filter(Boolean);
   if (rootDeny.length === 0 && rootEvents.length === 0) return [];
   const out = [];
   for (const dir of below(core)) {
@@ -3714,7 +3743,7 @@ function guardrailFindings(core) {
       key: dir,
       confidence: measured ? "high" : "medium",
       message: `Sessions started in ${dir} run without ${lost.join(" and ")} that ${root.sharedPath} defines: Claude Code reads the shared .claude/settings.json from the start directory only. Basis: measured on Claude Code 2.1.353 for an InstructionsLoaded hook and a Read deny rule; other rule types untested.`,
-      evidence: `${root.sharedPath}: ${plural(rootDeny.length, "deny rule")}, ${plural(rootEvents.length, "hook event")}${rootEvents.length ? ` (${rootEvents.join(", ")})` : ""}; ${own?.sharedPath ?? joinPath(dir, ".claude/settings.json")} ${state}; lost in ${showDir(dir)}: ${lostDeny.length} deny, ${lostEvents.length} hook ${lostEvents.length === 1 ? "event" : "events"}${lostEvents.length ? ` (${lostEvents.join(", ")})` : ""}`
+      evidence: `${root.sharedPath}: ${plural(allDeny.length, "deny rule")}, ${plural(allEvents.length, "hook event")}${allEvents.length ? ` (${allEvents.join(", ")})` : ""}; ${own?.sharedPath ?? joinPath(dir, ".claude/settings.json")} ${state}; lost in ${showDir(dir)}: ${lostDeny.length} deny, ${lostEvents.length} hook ${lostEvents.length === 1 ? "event" : "events"}${lostEvents.length ? ` (${lostEvents.join(", ")})` : ""}${uncounted.length ? `; not counted, measured as applying below the root: ${uncounted.join(", ")}` : ""}`
     }));
   }
   return out;
@@ -4149,7 +4178,7 @@ function gate(level, minLevel, reason = null) {
 function readBaseline(root) {
   let st;
   try {
-    st = lstatSync2(join8(root, BASELINE_FILE));
+    st = lstatSync2(join9(root, BASELINE_FILE));
   } catch (e) {
     if (e.code === "ENOENT") return { present: false, fingerprints: /* @__PURE__ */ new Set() };
     throw new CheckError(`${BASELINE_FILE} cannot be read (${e.code ?? "unknown error"}). Fix the permissions of the repository directory.`);
@@ -4190,7 +4219,7 @@ function writeChecked(path, text2, flag) {
   }
 }
 function writeBaseline(root, fingerprints, flag) {
-  const abs = join8(root, BASELINE_FILE);
+  const abs = join9(root, BASELINE_FILE);
   try {
     if (lstatSync2(abs).isSymbolicLink()) throw new WriteError(`${BASELINE_FILE} is a symbolic link; ${flag} will not write through it. Replace it with a regular file.`);
   } catch (e) {

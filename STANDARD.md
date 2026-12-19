@@ -16,7 +16,7 @@ token number here as a lower bound. `agent-setup calibrate` measures the real ra
 ## What we measured that the docs don't tell you
 
 `agent-setup verify` re-runs the probes behind the Grep, ancestor-import and settings rows on your installed Claude
-Code (three headless sessions, a few cents) and prints which still hold.
+Code (four headless sessions, a few cents on haiku) and prints which still hold.
 
 | Observed | Basis | What it breaks |
 |---|---|---|

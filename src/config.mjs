@@ -38,6 +38,7 @@ export const DEFAULTS = {
     startupFilesTruncated: false,
     ancestorImportsLoad: false,
     sharedSettingsApplyBelowRoot: false,
+    sharedDenyApplyBelowRoot: false,
   },
   // Where `facts` were measured: {claudeVersion, model, date}, written by `agent-setup verify --write`. null: the
   // defaults above, measured by agent-setup on Claude Code FACTS_VERSION.

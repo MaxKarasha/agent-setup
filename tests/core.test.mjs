@@ -273,6 +273,7 @@ test('DEFAULTS carry the measured values from the brief', () => {
     startupFilesTruncated: false,
     ancestorImportsLoad: false,
     sharedSettingsApplyBelowRoot: false,
+    sharedDenyApplyBelowRoot: false,
   });
   assert.equal(DEFAULTS.factsMeasured, null, 'no project measurement: the defaults were measured on 2.1.353');
 });

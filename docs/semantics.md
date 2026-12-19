@@ -38,18 +38,21 @@ Claude Code 2.1.353 (default)".
 
 | Key | Default | What it changes | `verify` probe |
 |-----|---------|-----------------|----------------|
-| `inheritDotClaudeFromAncestors` | `true` | The `.claude/rules` of the start directory's ancestors load (false: only the start directory's own). Ancestor `CLAUDE.md` files are always modelled as loading. | `ancestor-rules`: a rule without `paths` in the root `.claude/rules` loads for a session started in `app/` |
+| `inheritDotClaudeFromAncestors` | `true` | The `.claude/rules` of the start directory's ancestors load (false: only the start directory's own). Ancestor `CLAUDE.md` files are always modelled as loading. | `ancestor-rules`: the root `CLAUDE.md` and a rule without `paths` in the root `.claude/rules` both load for a session started in `app/` |
 | `ancestorImportsLoad` | `false` | `@imports` of an ancestor `CLAUDE.md` load for a session started below it; PB028 is silent when true. | `ancestor-import`: the root `CLAUDE.md`'s `@imp/imported.md` loads for a session started in `app/` |
-| `sharedSettingsApplyBelowRoot` | `false` | The root shared `.claude/settings.json` applies to sessions started in a subdirectory; PB027 is silent when true. | `shared-settings-subdir`: an `InstructionsLoaded` hook in the root `.claude/settings.json` fires for a session started in `app/` |
-| `grepTriggersPathRules` | `false` | Recorded only: the load model triggers path rules and nested `CLAUDE.md` on Read and Write, whatever the value. | `grep-no-path-rule`: a Grep over `*.scss` at the root loads the rule with `paths: ["**/*.scss"]` |
+| `sharedSettingsApplyBelowRoot` | `false` | The hooks of the root shared `.claude/settings.json` apply to sessions started in a subdirectory; PB027 does not count hook events when true. | `shared-settings-subdir`: an `InstructionsLoaded` hook in the root `.claude/settings.json` fires for a session started in `app/` |
+| `sharedDenyApplyBelowRoot` | `false` | The deny rules of the root shared `.claude/settings.json` apply to sessions started in a subdirectory; PB027 does not count deny rules when true. | `shared-deny-subdir`: `Read(/app/secret.txt)` and `Read(**/secret.txt)` in the root `.claude/settings.json` stop a Read of `secret.txt` in a session started in `app/` (taken from the session's `permission_denials`) |
+| `grepTriggersPathRules` | `false` | Recorded only: the load model triggers path rules and nested `CLAUDE.md` on Read and Write, whatever the value. | `grep-no-path-rule`: a Grep over `*.scss` at the root loads the rule with `paths: ["**/*.scss"]` or `app/CLAUDE.md`; the stored value is that row's |
 | `globTriggersPathRules` | `false` | Recorded only, as above. | none |
 | `startupFilesTruncated` | `false` | Recorded only: startup files are modelled whole. | none |
 
 `verify` also runs two probes without a key, for behaviour the load model assumes outright: `read-loads-path-rule`
 (Read of `app/x.scss` loads the path rule and `app/CLAUDE.md`) and `local-settings-subdir` (a hook in the root
 `.claude/settings.local.json` fires for a session started in `app/`). A probe is "unclear", and `--write` stores nothing,
-when its control fails: the probed tool did not run, the session loaded no project instructions, or a project hook did
-not fire even at the root.
+when its control fails: the probed tool did not run, the session loaded no project instructions, a project hook did
+not fire even at the root, or the deny rules did not stop the same Read in a session started at the root. The probe
+sessions run with `--setting-sources project,local`, so the user's own settings (hooks, plugins, permissions) do not
+take part; measured on 2.1.353 to give the same results as with them.
 
 Each finding's `fingerprint` hashes its id, its file and an identity key inside that file: the pointer target, the
 glob, the registry row and issue, the start directory, or a digest of a secret (never the secret). Line numbers and
@@ -391,8 +394,9 @@ not a source: a hook in it was logged for subdirectory sessions. A directory's o
 they are one developer's, not the team's. Only command hooks count; prompt and http hooks are not. Severity high.
 Confidence is high when the lost set includes a `Read(...)` deny rule or an `InstructionsLoaded` hook event (the kinds
 measured) and medium otherwise. Default mode `warn`. A `keep` verdict or `off` mode on PB027 also silences the PB022
-report of the same gap, because PB022 never repeats a gap the root's edit hook leaves in a subdirectory. Silent when
-`facts.sharedSettingsApplyBelowRoot` is true (see [Loading facts](#loading-facts)).
+report of the same gap, because PB022 never repeats a gap the root's edit hook leaves in a subdirectory. Deny rules are not
+counted when `facts.sharedDenyApplyBelowRoot` is true, hook events not when `facts.sharedSettingsApplyBelowRoot` is
+true; the evidence still counts what the root defines (see [Loading facts](#loading-facts)).
 
 **Basis (vendor documentation):** "Claude Code reads the shared `.claude/settings.json` from the session's primary
 working directory, so to use a file committed at the repository root, start Claude Code there."

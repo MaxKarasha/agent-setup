@@ -3,28 +3,30 @@
 // (its only write into a repository). Exit codes: 0 every probe matches, 1 a probe differs or is unclear, 2 usage,
 // input or session error. Runtime imports: node:* and sibling modules only.
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { createInterface } from 'node:readline/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { askClaudeVersion } from './claude-version.mjs';
 import { CONFIG_FILE, ConfigError, loadConfig } from './config.mjs';
 import { safeText } from './safe-text.mjs';
-import { compare, DEFAULT_MODEL, exitCodeOf, formatTable, MAX_TURNS, mergeConfig, observe, observedFacts, runSessions, scratchDir, SESSIONS, spawnClaude, tempRoots, VerifyError, writeFixture } from './verify.mjs';
+import { ancestorInstructions, compare, DEFAULT_MODEL, exitCodeOf, formatTable, MAX_TURNS, mergeConfig, observe, observedFacts, runSessions, scratchDir, SESSIONS, SETTING_SOURCES, spawnClaude, tempRoots, VerifyError, writeFixture } from './verify.mjs';
 
 export const VERIFY_USAGE = `Usage: agent-setup verify [--model ${DEFAULT_MODEL}] [--yes] [--write] [--keep] [--root dir]
   Re-measure the loading facts the scanner relies on, on your installed Claude Code: writes a small synthetic git
   repository to the user cache (~/.cache/agent-setup/verify/<time>/, never the system temp dir), runs ${SESSIONS.length} headless
   "claude -p" sessions on it with hooks that log what loads, and prints the table: probe, fact, expected by the
   scanner (.agent-setup.json facts or the defaults), observed, match.
-  Needs the claude CLI on PATH, logged in: the sessions run on your account (a few cents on haiku). It never runs in
-  CI by itself; without --yes it asks first, and refuses when not in a terminal.
+  Needs the claude CLI on PATH, logged in: the sessions run on your account (a few cents on haiku, more on larger
+  models; with ANTHROPIC_API_KEY exported, Claude Code bills that key). It never runs in CI by itself; without --yes
+  it asks first, and refuses when not in a terminal.
   --model m   model for the sessions (default: ${DEFAULT_MODEL})
   --yes       run without asking
   --write     store the observed facts and {claudeVersion, model, date} in ${CONFIG_FILE} of --root (other keys kept);
               the only write into a repository, and only when every probe gave a clear result
   --keep      keep the scratch folder (logs per session) instead of deleting it
   --root dir  the repository whose ${CONFIG_FILE} gives the expected facts and receives --write (default: .)
-  Exit codes: 0 every probe matches, 1 a probe differs or is unclear, 2 usage, input or session error.
+  Exit codes: 0 every probe matches, 1 a probe differs or is unclear, 2 usage, input or session error, or cancelled.
 `;
 
 class UsageError extends Error {}
@@ -68,15 +70,26 @@ const DEFAULT_DEPS = {
   roots: null,
   cwd: () => process.cwd(),
   git: undefined,
+  home: homedir(),
+  signals: process,
+  exit: (code) => process.exit(code),
 };
 
-const plan = (dir, model, claudeVersion) => `agent-setup verify re-measures how Claude Code ${claudeVersion} loads instructions. It will:
+const plan = (dir, model, claudeVersion, env) => `agent-setup verify re-measures how Claude Code ${claudeVersion} loads instructions. It will:
   - write a small synthetic git repository (no file of yours) to ${safeText(dir, { oneLine: true })}
   - run ${SESSIONS.length} headless sessions there: claude -p --model ${safeText(model, { oneLine: true })} --max-turns ${MAX_TURNS}, on your Claude Code login
-  - cost: a few cents (estimated). Sent to the model: the probe prompts and the synthetic files, plus your own
-    ~/.claude/CLAUDE.md, as in any session; nothing from this repository. Sessions are not saved to your history.
+  - cost: ${/haiku/i.test(model) ? 'a few cents on haiku' : 'more than the few cents of haiku, on a larger model'} (estimated)${env.ANTHROPIC_API_KEY ? '; ANTHROPIC_API_KEY is set, so Claude Code bills that key' : ''}
+  - send to the model the probe prompts, the synthetic files and the folder path, plus your user-level instructions,
+    as in any session: ${USER_LAYER}. Your user settings, with their hooks and plugins, are left out
+    (--setting-sources ${SETTING_SOURCES}). Nothing from this repository. Sessions are not saved to your history.
   - delete the folder afterwards (--keep keeps it)
 `;
+
+/**
+ * What of the user's own configuration a probe session still sends. Measured on 2.1.353 with --setting-sources
+ * project,local: the user CLAUDE.md still loaded; user SessionStart hooks did not run and only built-in plugins loaded.
+ */
+export const USER_LAYER = '~/.claude/CLAUDE.md and ~/.claude/rules';
 
 /** Runs `verify` with the command-line `args`. `deps` replaces the runner, the version call, the terminal and the clock in tests. */
 export async function runVerify(args, out, deps = {}) {
@@ -99,11 +112,15 @@ export async function runVerify(args, out, deps = {}) {
     if (!st.isDirectory()) throw new UsageError(`root ${safeText(values.root, { oneLine: true })} is not a directory`);
     const config = loadConfig(root);
 
-    const claudeVersion = d.version();
+    const claudeVersion = d.version({ env: d.env });
     if (claudeVersion === null) throw new VerifyError('the claude CLI was not found on PATH ("claude --version" failed). Install Claude Code and log in, then run agent-setup verify again; nothing was run');
     const dir = scratchDir({ env: d.env, now: d.now(), roots: d.roots ?? tempRoots(d.env) });
+    const above = ancestorInstructions(dir, { home: d.home });
+    if (above !== null) {
+      throw new VerifyError(`${safeText(above, { oneLine: true })} lies above the scratch folder ${safeText(dir, { oneLine: true })}: it would load into every probe session and be sent to the model. Set AGENT_SETUP_CACHE_DIR to a folder with no CLAUDE.md, CLAUDE.local.md or .claude above it; nothing was run`);
+    }
 
-    out.stderr(plan(dir, values.model, claudeVersion));
+    out.stderr(plan(dir, values.model, claudeVersion, d.env));
     if (!values.yes) {
       if (!d.isTTY()) throw new VerifyError('not a terminal, so verify cannot ask: pass --yes to run the sessions; nothing was run');
       const answer = await d.ask('Run the sessions? [y/N] ');
@@ -116,6 +133,13 @@ export async function runVerify(args, out, deps = {}) {
     let sessions;
     let repo;
     mkdirSync(dir, { recursive: true });
+    // Ctrl-C during the sessions: the children get it from the terminal; remove the folder, then stop
+    const onInterrupt = () => {
+      if (!values.keep) rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+      out.stderr(`agent-setup: interrupted; ${values.keep ? 'kept' : 'removed'} the scratch folder ${safeText(dir, { oneLine: true })}.\n`);
+      d.exit(130);
+    };
+    d.signals.once('SIGINT', onInterrupt);
     try {
       const fixture = writeFixture(dir, d.git ? { git: d.git } : {});
       repo = fixture.repo;
@@ -127,6 +151,7 @@ export async function runVerify(args, out, deps = {}) {
         onSession: (s) => out.stderr(`agent-setup: session ${++n}/${SESSIONS.length} (${s.name})\n`),
       });
     } finally {
+      d.signals.off('SIGINT', onInterrupt);
       if (values.keep) out.stderr(`agent-setup: kept the scratch folder ${safeText(dir, { oneLine: true })}\n`);
       else rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
     }
@@ -152,7 +177,7 @@ export async function runVerify(args, out, deps = {}) {
         } catch (e) {
           if (e.code !== 'ENOENT') throw new VerifyError(`cannot read ${CONFIG_FILE} (${e.code ?? 'error'}); nothing was written`);
         }
-        const facts = observedFacts(rows, observed);
+        const facts = observedFacts(rows);
         const date = d.now().toISOString().slice(0, 10);
         try {
           writeFileSync(file, mergeConfig(text, facts, { claudeVersion, model, date }));

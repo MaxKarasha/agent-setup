@@ -10,10 +10,10 @@ Each of these was observed in headless sessions of Claude Code 2.1.353 on macOS 
 and the limits of each run in [loading-facts](docs/research/2026-12-19-loading-facts.md). Only the first is also in the
 documentation.
 
-- A lazily loaded file over the size cap reaches the model only up to the cap. The cap is 40,000 characters on
-  200K-window models and 150,000 on recent 1M-window models
-  ([docs](https://code.claude.com/docs/en/memory#claude-ignores-the-end-of-my-subdirectory-claude-md)); we saw the
-  150,000 cut at a line boundary. Nothing in the file shows where the cut falls. PB003 reports the file, the line of
+- A lazily loaded file over the size cap reaches the model only up to the cap. The documented rule is 40,000
+  characters on 200K-window models and 150,000 on recent 1M-window models
+  ([docs](https://code.claude.com/docs/en/memory#claude-ignores-the-end-of-my-subdirectory-claude-md)); in our
+  sessions on `haiku`, a lazily loaded file was cut at about 150,000 characters, at a line boundary. Nothing in the file shows where the cut falls. PB003 reports the file, the line of
   the cut, the window sizes it applies to, and the lines past the cut that look like safety rules ("never", "do not",
   `git push`, production, secrets).
 - `@imports` inside the root `CLAUDE.md` did not load for sessions started in a subdirectory below that file, as
@@ -40,9 +40,10 @@ behaviour each relies on.
 
 These facts come from one Claude Code version, and the scanner relies on them. `npx agent-setup verify` re-measures
 them on the version you have installed: it writes a small synthetic repository to your user cache (not the system
-temp dir), runs three headless `claude -p` sessions on `haiku` with hooks that log what loads, and prints each probe
-with what the scanner expects, what was observed and whether they match. It asks first; our run took 15 seconds and
-cost under a cent (measured, as reported by Claude Code). `--write` stores the observed facts and the version in
+temp dir), runs four headless `claude -p` sessions on `haiku` with hooks that log what loads and whether a root deny
+rule holds, and prints each probe with what the scanner expects, what was observed and whether they match. It asks
+first; our run took about 15 seconds and cost under a cent on `haiku` (measured, as reported by Claude Code); larger
+models cost more, and with `ANTHROPIC_API_KEY` exported Claude Code bills that key instead of your login. `--write` stores the observed facts and the version in
 `.agent-setup.json`, and from then on `scan` and `check` print one line when the installed Claude Code differs from
 it. It needs your Claude Code login, so it never runs in CI by itself.
 
@@ -107,8 +108,8 @@ repository. It confirms the scanner's findings, adds one of its own (both area f
 dismisses the two findings on a `*.vue` rule whose text is about every component, not about style.
 
 We also ran the same audit prompt with and without the plugin through `claude plugin eval` (Claude Code 2.1.353,
-Sonnet 5.5 as agent and judge, three runs per arm). A check the baseline also passes counts as obvious and is not
-claimed here; the full tables, costs and failed runs are in [evals/RESULTS.md](evals/RESULTS.md).
+Sonnet 5.5 as agent and judge, three runs per arm). A check counts as obvious, and is not claimed here, when the
+baseline passes it in most runs; the full tables, costs and failed runs are in [evals/RESULTS.md](evals/RESULTS.md).
 
 | Check | With plugin | Without |
 |---|:-:|:-:|
@@ -174,12 +175,14 @@ until the text it is about changes.
 The CLI sends nothing anywhere, with two exceptions you have to invoke. `agent-setup calibrate`, run with
 `ANTHROPIC_API_KEY` set, sends the 10 largest instruction files (`CLAUDE.md` and `AGENTS.md` at any depth, and
 `.claude/rules`), with secrets redacted, to the Anthropic API's token-counting endpoint. `agent-setup verify` runs
-headless Claude Code sessions that send its synthetic repository, its probe prompts and, as in any session, your
-`~/.claude/CLAUDE.md` to the model; nothing from your repository. It runs no repository code
-unless you pass `scan --run-hooks`, which executes the repository's SessionStart hooks to measure their output.
+headless Claude Code sessions that send the model its synthetic repository, its probe prompts, the scratch folder's
+path and your user-level instructions (`~/.claude/CLAUDE.md`, `~/.claude/rules`), which load in any session; nothing
+from your repository. Your user settings, with their hooks and plugins, are left out with
+`--setting-sources project,local`, and verify refuses a scratch folder with a `CLAUDE.md` or `.claude` above it.
+The CLI runs no repository code unless you pass `scan --run-hooks`, which executes the repository's SessionStart hooks to measure their output.
 
 By default the scan also reads your personal layer: `~/.claude/CLAUDE.md`, the rules in `~/.claude/rules` that have no
-`paths`, and this project's auto-memory `MEMORY.md`. Only their names, sizes and token counts enter the result, to
+`paths`, the files that repository instruction files import with `@~/…`, and this project's auto-memory `MEMORY.md`. Only their names, sizes and token counts enter the result, to
 separate shared instructions from personal ones; `--home <dir>` reads another directory instead, for example an empty
 one. The HTML report also writes one history file (per run: the date, startup tokens per start directory, finding
 counts by severity and the maturity level) to your user cache: `$AGENT_SETUP_CACHE_DIR`, else
@@ -199,7 +202,7 @@ It does not lint configuration schemas across agents ([agnix](https://github.com
 tool-call time ([ratchet](https://github.com/itsthecsguy/ratchet)), or sync one rule set to several agents
 ([ruler](https://github.com/intellectronica/ruler), [rulesync](https://github.com/dyoshikawa/rulesync)); files
 generated by Ruler or rulesync are recognised, and content findings are not raised on them. It makes no claim that a
-shorter file is followed better: a study of 1,650 Claude Code sessions found no detectable effect of file size on
+shorter file is followed better: a [study of 1,650 Claude Code sessions](https://arxiv.org/abs/2605.10039) found no detectable effect of file size on
 following a simple rule, so its case for splitting files is cost and relevance.
 
 ## Optional: the Agent Setup Standard

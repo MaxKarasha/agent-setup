@@ -17,7 +17,7 @@
     "generatedAt": { "type": "string" },
     "facts": {
       "type": "object",
-      "required": ["inheritDotClaudeFromAncestors", "grepTriggersPathRules", "globTriggersPathRules", "startupFilesTruncated", "ancestorImportsLoad", "sharedSettingsApplyBelowRoot", "git", "contextWindow", "truncationLimit", "truncationLimit200k"],
+      "required": ["inheritDotClaudeFromAncestors", "grepTriggersPathRules", "globTriggersPathRules", "startupFilesTruncated", "ancestorImportsLoad", "sharedSettingsApplyBelowRoot", "sharedDenyApplyBelowRoot", "git", "contextWindow", "truncationLimit", "truncationLimit200k"],
       "properties": {
         "inheritDotClaudeFromAncestors": { "type": "boolean" },
         "grepTriggersPathRules": { "type": "boolean" },
@@ -25,6 +25,7 @@
         "startupFilesTruncated": { "type": "boolean" },
         "ancestorImportsLoad": { "type": "boolean" },
         "sharedSettingsApplyBelowRoot": { "type": "boolean" },
+        "sharedDenyApplyBelowRoot": { "type": "boolean" },
         "git": { "type": "boolean" },
         "contextWindow": { "type": "number" },
         "truncationLimit": { "type": "number" },

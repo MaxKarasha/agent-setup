@@ -145,11 +145,22 @@ test('PB028 ignores an absolute import: it points outside the repository', () =>
   assert.deepEqual(byId(r, 'PB028'), []);
 });
 
-test('PB027 is silent when facts.sharedSettingsApplyBelowRoot is true (re-measured by verify)', () => {
-  const root = materialize('subdir-traps');
-  writeFileSync(join(root, '.agent-setup.json'), JSON.stringify({ facts: { sharedSettingsApplyBelowRoot: true } }));
-  const r = run(root);
-  assert.equal(byId(r, 'PB027').length, 0);
-  assert.equal(byId(r, 'PB028').length, 2, 'PB028 does not depend on that fact');
-  assert.equal(r.facts.sharedSettingsApplyBelowRoot, true);
+test('PB027: sharedDenyApplyBelowRoot drops the deny half, sharedSettingsApplyBelowRoot the hook half, both silence it', () => {
+  const at = (facts) => {
+    const root = materialize('subdir-traps');
+    writeFileSync(join(root, '.agent-setup.json'), JSON.stringify({ facts }));
+    return run(root);
+  };
+  const hooksApply = byId(at({ sharedSettingsApplyBelowRoot: true }), 'PB027');
+  assert.equal(hooksApply.length, 1);
+  assert.match(hooksApply[0].message, /run without 2 deny rules that/);
+  assert.match(hooksApply[0].evidence, /not counted, measured as applying below the root: hooks \(facts\.sharedSettingsApplyBelowRoot\)/);
+  const denyApplies = byId(at({ sharedDenyApplyBelowRoot: true }), 'PB027');
+  assert.equal(denyApplies.length, 1);
+  assert.match(denyApplies[0].message, /run without 1 hook event that/);
+  assert.match(denyApplies[0].evidence, /^\.claude\/settings\.json: 2 deny rules, 1 hook event/, 'the evidence still counts what the root defines');
+  const both = at({ sharedSettingsApplyBelowRoot: true, sharedDenyApplyBelowRoot: true });
+  assert.equal(byId(both, 'PB027').length, 0);
+  assert.equal(byId(both, 'PB028').length, 2, 'PB028 does not depend on those facts');
+  assert.equal(both.facts.sharedDenyApplyBelowRoot, true);
 });

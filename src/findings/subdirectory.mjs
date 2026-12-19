@@ -22,15 +22,18 @@ const sharedEvents = (core, dir) => new Set(core.hooks.filter((h) => h.startDir 
 /**
  * One finding per start directory below the root whose own shared settings repeat fewer of the root's shared deny
  * rules and hook events than the root defines. The root's `settings.local.json` is not a source: measured as applying
- * to subdirectory sessions in a git repository. Hook commands are not quoted. With `facts.sharedSettingsApplyBelowRoot`
- * (re-measured by `agent-setup verify`) the root's shared settings reach those sessions, and there is nothing to report.
+ * to subdirectory sessions in a git repository. Hook commands are not quoted. Two facts, each re-measured by
+ * `agent-setup verify`, drop one half: `sharedDenyApplyBelowRoot` the deny rules, `sharedSettingsApplyBelowRoot` the hooks.
  */
 function guardrailFindings(core) {
-  if (core.config.facts.sharedSettingsApplyBelowRoot) return [];
   const root = core.settings.find((s) => s.dir === '');
   if (!root) return [];
-  const rootDeny = denyOf(root.shared);
-  const rootEvents = [...sharedEvents(core, '')].sort();
+  const { facts } = core.config;
+  const allDeny = denyOf(root.shared);
+  const allEvents = [...sharedEvents(core, '')].sort();
+  const rootDeny = facts.sharedDenyApplyBelowRoot ? [] : allDeny;
+  const rootEvents = facts.sharedSettingsApplyBelowRoot ? [] : allEvents;
+  const uncounted = [facts.sharedDenyApplyBelowRoot && allDeny.length ? 'deny rules (facts.sharedDenyApplyBelowRoot)' : null, facts.sharedSettingsApplyBelowRoot && allEvents.length ? 'hooks (facts.sharedSettingsApplyBelowRoot)' : null].filter(Boolean);
   if (rootDeny.length === 0 && rootEvents.length === 0) return [];
   const out = [];
   for (const dir of below(core)) {
@@ -50,7 +53,7 @@ function guardrailFindings(core) {
       key: dir,
       confidence: measured ? 'high' : 'medium',
       message: `Sessions started in ${dir} run without ${lost.join(' and ')} that ${root.sharedPath} defines: Claude Code reads the shared .claude/settings.json from the start directory only. Basis: measured on Claude Code 2.1.353 for an InstructionsLoaded hook and a Read deny rule; other rule types untested.`,
-      evidence: `${root.sharedPath}: ${plural(rootDeny.length, 'deny rule')}, ${plural(rootEvents.length, 'hook event')}${rootEvents.length ? ` (${rootEvents.join(', ')})` : ''}; ${own?.sharedPath ?? joinPath(dir, '.claude/settings.json')} ${state}; lost in ${showDir(dir)}: ${lostDeny.length} deny, ${lostEvents.length} hook ${lostEvents.length === 1 ? 'event' : 'events'}${lostEvents.length ? ` (${lostEvents.join(', ')})` : ''}`,
+      evidence: `${root.sharedPath}: ${plural(allDeny.length, 'deny rule')}, ${plural(allEvents.length, 'hook event')}${allEvents.length ? ` (${allEvents.join(', ')})` : ''}; ${own?.sharedPath ?? joinPath(dir, '.claude/settings.json')} ${state}; lost in ${showDir(dir)}: ${lostDeny.length} deny, ${lostEvents.length} hook ${lostEvents.length === 1 ? 'event' : 'events'}${lostEvents.length ? ` (${lostEvents.join(', ')})` : ''}${uncounted.length ? `; not counted, measured as applying below the root: ${uncounted.join(', ')}` : ''}`,
     }));
   }
   return out;
