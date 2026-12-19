@@ -383,7 +383,7 @@ function capMemory(text) {
 }
 
 /**
- * Folder names Claude Code may use for the project's auto memory: the absolute path with `/`, `.` and spaces
+ * Folder names Claude Code may use for the project's auto memory: the absolute path with `/`, `\`, `:`, `.` and spaces
  * (strict) or every non-alphanumeric character (loose) replaced by `-`, with and without the leading `-`.
  */
 export function memorySlugs(root) {
@@ -395,7 +395,7 @@ export function memorySlugs(root) {
   }
   const slugs = new Set();
   for (const p of paths) {
-    for (const re of [/[/.\s]/g, /[^A-Za-z0-9]/g]) {
+    for (const re of [/[/\\:.\s]/g, /[^A-Za-z0-9]/g]) {
       const slug = p.replace(re, '-');
       slugs.add(slug);
       slugs.add(slug.replace(/^-/, ''));

@@ -1272,7 +1272,7 @@ function memorySlugs(root) {
   }
   const slugs = /* @__PURE__ */ new Set();
   for (const p of paths) {
-    for (const re of [/[/.\s]/g, /[^A-Za-z0-9]/g]) {
+    for (const re of [/[/\\:.\s]/g, /[^A-Za-z0-9]/g]) {
       const slug = p.replace(re, "-");
       slugs.add(slug);
       slugs.add(slug.replace(/^-/, ""));

@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { extractSessions } from '../src/sessions.mjs';
+import { memorySlugs } from '../src/settings.mjs';
 import { main } from '../bin/agent-setup.mjs';
 import { ROOT, tempDir } from './helpers.mjs';
 
 const FIXTURES = join(ROOT, 'tests', 'fixtures', 'transcripts');
-const slugOf = (root) => resolve(root).replace(/[/.\s]/g, '-');
+// the folder name Claude Code gives the project: the first (strict) candidate of the production rule, `C--Users-x` on Windows
+const slugOf = (root) => memorySlugs(root)[0];
 const DAY = 86400;
 
 /** A fake home with the three fixture sessions of project `root` (`__ROOT__` replaced), mtimes one day apart: commit newest. */
@@ -18,7 +20,7 @@ function fakeHome(root, { slug = slugOf(root) } = {}) {
   const now = Date.now() / 1000;
   const age = { 'commit-session.jsonl': 1, 'edit-session.jsonl': 2, 'clean-session.jsonl': 3 };
   for (const name of readdirSync(FIXTURES)) {
-    writeFileSync(join(dir, name), readFileSync(join(FIXTURES, name), 'utf8').replaceAll('__ROOT__', root));
+    writeFileSync(join(dir, name), readFileSync(join(FIXTURES, name), 'utf8').replaceAll('__ROOT__', JSON.stringify(root).slice(1, -1)));
     utimesSync(join(dir, name), now - age[name] * DAY, now - age[name] * DAY);
   }
   return { home, dir };
