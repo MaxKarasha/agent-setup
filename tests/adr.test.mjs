@@ -291,3 +291,51 @@ test('status: "Accepted, superseded by 0005" is superseded; "supersedes" does no
   });
   assert.deepEqual(detect(root).adr.records.map((r) => r.status), ['superseded by 0005', 'accepted', 'superseded by 0006']);
 });
+
+// --- fix round 2 -------------------------------------------------------------
+
+test('rejected-alternatives: a bold word inside prose is not a label; a bold label is', () => {
+  const rec = (body) => `# T\nStatus: accepted\n\n${body}\n`;
+  const root = makeRepo({
+    'docs/adr/0001-a.md': rec('We weighed **alternatives** A and B.'),
+    'docs/adr/0002-b.md': rec('**Alternatives** A and B were weighed.'),
+    'docs/adr/0003-c.md': rec('**Alternatives**\n- x'),
+    'docs/adr/0004-d.md': rec('**Alternatives:** A, B'),
+    'docs/adr/0005-e.md': rec('- **Alternatives**: A, B'),
+  });
+  assert.deepEqual(detect(root).adr.records.map((r) => r.hasRejectedAlternatives), [false, false, true, true, true]);
+});
+
+test('status: negations and unrelated "replaced" stay accepted; exact and linked superseded forms are superseded', () => {
+  const st = (s) => `# T\nStatus: ${s}\n`;
+  const root = makeRepo({
+    'docs/adr/0001-a.md': st('Accepted; replaced the legacy cache'),
+    'docs/adr/0002-b.md': st('Accepted, not superseded'),
+    'docs/adr/0003-c.md': st('Superseded'),
+    'docs/adr/0004-d.md': st('Superseded by the new design'),
+    'docs/adr/0005-e.md': st('Replaced by ADR-0009'),
+    'docs/adr/0006-f.md': '# T\n\n## Status\n\nSuperseded by [9. Queue](0009-queue.md)\n',
+    'docs/adr/0007-g.md': st('Заміщено'),
+    'docs/adr/0008-h.md': st('Accepted, superseded by the new design'),
+  });
+  assert.deepEqual(detect(root).adr.records.map((r) => r.status), [
+    'accepted',
+    'accepted',
+    'superseded',
+    'superseded',
+    'superseded by 0009',
+    'superseded by 9',
+    'superseded',
+    'accepted',
+  ]);
+});
+
+test('validateRegistry: a backticked `test`, `ci` or `manual` is a check name and is verified; bare words are not', () => {
+  const row = (n, c) => `| R-${n} | x | * | T2 | ${c} | |`;
+  const head = '| ID | Rule | Scope | Tier | Enforced by | Source |\n|--|--|--|--|--|--|\n';
+  const root = makeRepo({
+    'package.json': JSON.stringify({ scripts: { test: 'node --test' } }),
+    'docs/rules/INDEX.md': `${head}${[row(1, '`test`'), row(2, '`ci`'), row(3, '`manual`'), row(4, 'ci'), row(5, '`review`')].join('\n')}\n`,
+  });
+  assert.deepEqual(registryIssues(root).map((i) => [i.code, i.id]), [['missing-check', 'R-2'], ['missing-check', 'R-3']]);
+});

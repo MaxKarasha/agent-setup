@@ -16,7 +16,9 @@ const COLUMNS = [
   ['source', /source|adr|джерело/],
 ];
 // Words people write in an "Enforced by" cell when no tool enforces the rule: not check names.
-const ALWAYS_VALID = /^(?:review|human|manual|ci|tests?|code[- ]?review|ревʼю|рев'ю|рев’ю|людина|вручну)$/iu;
+const PROSE_WORD = /^(?:manual|ci|tests?|code[- ]?review|ревʼю|рев'ю|рев’ю|людина|вручну)$/iu;
+// `review` and `human` are valid even in backticks; the prose words only as bare cell text (a backticked `test` is a script name).
+const ALWAYS_VALID = /^(?:review|human)$/i;
 const EMPTY_CHECK = /^(?:-+|—|–|n\/a)$/i;
 
 /** Cells of one table row; `\|` is a literal pipe. */
@@ -80,10 +82,11 @@ export function parseRulesIndex(text) {
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** Check names written in an "Enforced by" cell: backticked tokens, else single words split on , ; + and "and". */
+/** Check names written in an "Enforced by" cell: backticked tokens, else single words split on , ; + and "and" (minus prose words such as `manual`). */
 function checkNames(cell) {
   const quoted = [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
-  const raw = quoted.length > 0 ? quoted : cell.split(/\s*(?:,|;|\+)\s*|\s+and\s+/i).filter((t) => !/\s/.test(t.trim()));
+  const bare = quoted.length === 0;
+  const raw = bare ? cell.split(/\s*(?:,|;|\+)\s*|\s+and\s+/i).filter((t) => !/\s/.test(t.trim())) : quoted;
   return raw
     .map((t) =>
       t
@@ -92,7 +95,7 @@ function checkNames(cell) {
         .replace(/\s+--.*$/, '')
         .replace(/^\.\//, ''),
     )
-    .filter((t) => t !== '' && !EMPTY_CHECK.test(t));
+    .filter((t) => t !== '' && !EMPTY_CHECK.test(t) && !(bare && PROSE_WORD.test(t)));
 }
 
 /** `.github/workflows/*`, `.gitlab-ci*` and `gitlab-ci/**` at the repository root. */

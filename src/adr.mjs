@@ -17,7 +17,8 @@ const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
 const STATUS_LINE = /^\s*(?:[-*>]\s+)?(?:status|статус)\s*:\s*(.+?)\s*$/i;
 const STATUS_HEADING = /^#{1,6}\s*(?:status|статус)\s*:?\s*$/i;
 const EMPHASIS = /\*\*|__/g;
-const BOLD = /\*\*(.+?)\*\*|__(.+?)__/g;
+// A bold label: the line starts with it (after a list marker) and it is followed by a colon or ends the line.
+const BOLD_LABEL = /^\s*(?:[-*+]\s+)?(?:\*\*|__)(.+?)(?:\*\*|__)(.*)$/;
 
 const normDir = (d) =>
   String(d ?? '')
@@ -70,15 +71,16 @@ function rawStatus(lines) {
 function normaliseStatus(raw) {
   if (raw === null) return null;
   const s = raw.toLowerCase().replace(/[`*_]/g, '').trim();
-  // "Accepted, superseded by 0005" is superseded: the later state wins, so this is checked before `accepted`
+  // "Accepted, superseded by 0005" is superseded: the later state wins, so this is checked before `accepted`.
   if (/^(rejected|відхилен\p{L}*)/u.test(s)) return 'rejected';
   if (/^(deprecated|застарі\p{L}*|скасован\p{L}*)/u.test(s)) return 'deprecated';
   if (/^(proposed|запропонован\p{L}*)/u.test(s)) return 'proposed';
-  const sup = /(?:\bsuperseded\b|\breplaced\b|замінен\p{L}*|заміщен\p{L}*)(.*)$/u.exec(s);
-  if (sup) {
-    const num = /(\d+)/.exec(sup[1]);
-    return num ? `superseded by ${num[1]}` : 'superseded';
-  }
+  // A status that is exactly "superseded" / "replaced" (optionally "by …"), or says "superseded by <ADR number or link>"
+  // after another word. "not superseded" and "replaced the legacy cache" stay as they are.
+  const LINK = '(?:adr[-\\s]?|\\[\\s*(?:adr[-\\s]?)?)?(\\d+)';
+  const by = new RegExp(`\\b(?:superseded|replaced)\\s+by\\s+${LINK}|(?:замінен\\p{L}*|заміщен\\p{L}*)\\s+(?:на\\s+|ким\\s+)?${LINK}`, 'u').exec(s);
+  if (by) return `superseded by ${by[1] ?? by[2]}`;
+  if (/^(?:superseded|replaced|замінен\p{L}*|заміщен\p{L}*)(?:\s+by\b.*)?$/u.test(s)) return 'superseded';
   if (/^(accepted|approved|прийнят\p{L}*|затверджен\p{L}*)/u.test(s)) return 'accepted';
   return s;
 }
@@ -89,8 +91,10 @@ function hasRejectedAlternatives(lines) {
   return lines.some(({ text }) => {
     const h = HEADING.exec(text);
     if (h && REJECTED_ALTERNATIVES.test(h[2])) return true;
-    for (const m of text.matchAll(BOLD)) if (REJECTED_ALTERNATIVES.test(m[1] ?? m[2])) return true;
-    return false;
+    const b = BOLD_LABEL.exec(text);
+    if (b === null) return false;
+    const rest = b[2].trim();
+    return (rest === '' || rest.startsWith(':') || b[1].trimEnd().endsWith(':')) && REJECTED_ALTERNATIVES.test(b[1]);
   });
 }
 
