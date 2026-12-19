@@ -4,6 +4,35 @@ Claude Code agents in your repository work without some of the instructions you 
 which ones. agent-setup finds them: a scanner you run with `npx`, a CI check that fails a merge request when a new one
 appears, and a Claude Code plugin that turns the findings into proposals you accept or reject one by one.
 
+![One repository, four sessions: a session at the root gets the root CLAUDE.md, its imports, hooks and deny rules; a session in a package loses the root imports and the shared hooks and deny rules; a session that only searches gets no path rules or nested CLAUDE.md; a CI job in a temp directory may get no project instructions at all](docs/images/01-sessions.svg)
+
+## Why agents on one team behave differently
+
+Everyone runs the same model on the same repository, and the agents still differ: the same mistakes come back in
+review, and the result depends on who started the session. Part of that is people. Part is input: Claude Code puts a
+different set of instructions in front of each session, and four things decide which.
+
+- **Where the session started.** A session started in `packages/web` loads the root `CLAUDE.md` but not the files it
+  imports, and the shared root `.claude/settings.json` (hooks, deny rules) does not apply there. Measured, see
+  [what gets lost](#what-gets-lost).
+- **Whether the agent reads or only searches.** Path rules and nested `CLAUDE.md` files load when the agent reads or
+  writes a matching file, not when it runs Grep or Glob. Questions, plans and reviews often only search.
+- **Whose machine it is.** `~/.claude/CLAUDE.md` loads in every session of its owner. A team rule kept there reaches
+  one developer's agent and no one else's.
+- **Whether a rule is checked or only written.** A rule in prose holds when the agent remembers it. In
+  [one study](https://arxiv.org/abs/2610.30571) on synthetic projects, agents followed a stale instruction file over
+  the code in 90.1% of choices. In 35 of the 60 public repositories we scanned, a linter exists but no hook runs it
+  when the agent edits.
+
+![Who feels it: CEOs and CTOs see uneven quality and guardrails that do not hold below the root; product owners and PMs see the same task give different results; developers see the agent repeat what it was told not to do; tech leads see stale prose rules win over the code](docs/images/03-roles.svg)
+
+| Role | Start with |
+|---|---|
+| CEO, CTO | `npx agent-setup`: one HTML page with what each start directory loads, what it loses, and what instructions cost, every assumption printed |
+| Product owner, PM | a working agreement in the repository, so every agent ends a reply with what it did not verify ([step 5](#set-up-a-repository-so-every-agent-gets-the-same-rules)) |
+| Developer | `npx agent-setup explain <dir>` or an `InstructionsLoaded` hook: did the rule reach your session at all? |
+| Tech lead, architect | `agent-setup check` in CI and the [five tiers](#set-up-a-repository-so-every-agent-gets-the-same-rules) below |
+
 ## What gets lost
 
 Each of these was observed in headless sessions of Claude Code 2.1.353 on macOS (model `haiku`), with the evidence
@@ -39,6 +68,8 @@ behaviour each relies on.
 
 ## In the wild
 
+![60 popular repositories with CLAUDE.md: 52 of 60 have at least one finding; a linter without an edit hook in 35, an @AGENTS.md bridge at the root in 23, an over-long instruction file in 16, long skill descriptions in 14, a root start over budget in 12, a subdirectory session that gets no root instruction in 8, shared hooks lost below the root in 2](docs/images/02-field.svg)
+
 We scanned 60 popular public repositories that ship Claude Code instructions
 ([field study](docs/research/2026-12-19-field-study.md)). 23 of them (38%) have a root `CLAUDE.md` that only imports
 `AGENTS.md`. Among the 17 that also have nested `CLAUDE.md` files, 8 (47%; 95% interval 26 to 69%) have such a bridge, so a
@@ -49,6 +80,47 @@ in agent config in none (the secret check then knew a few token formats only; it
 loading facts come from one Claude Code version; a personal setting (`instructionFiles: claude-md-and-agents-md`) can
 load every `AGENTS.md` above the working directory, and was not measured. The same study is why PB001 now accepts
 `@AGENTS.md` and PB007 skips prose that only names a file.
+
+## Set up a repository so every agent gets the same rules
+
+![Five tiers: T1 start, loaded in every session; T2 task, loaded by folder or kind of work; T3 enforced by hooks, deny rules and CI; T4 review before merge against a rules registry; T5 learn, where a repeated miss moves down a tier](docs/images/04-tiers.svg)
+
+None of this is required, and no finding fires because a repository skips it. [STANDARD.md](STANDARD.md) has the
+evidence behind each step.
+
+1. **Agree where sessions start.** Starting at the root avoids the two subdirectory losses above. If people start in
+   service folders, treat each one as an entry point and check it with `agent-setup explain <dir>`.
+2. **Do not keep root rules only behind an import.** If the root `CLAUDE.md` is `@AGENTS.md` and packages have their
+   own `CLAUDE.md`, a package file can import the root rules itself (`@../../AGENTS.md`). A nested file's own imports
+   load; that exact upward path was not measured, so check it with a hook.
+3. **Put guardrails where people start.** Copy root deny rules and hooks into the area's `.claude/settings.json`, or
+   use managed settings. The docs say settings are read from the start directory; this remedy was not measured.
+4. **Move what a machine can check into a hook.** The example from the
+   [hooks guide](https://code.claude.com/docs/en/hooks-guide) runs Prettier after every edit the agent makes:
+
+   ```json
+   {
+     "hooks": {
+       "PostToolUse": [{
+         "matcher": "Edit|Write",
+         "hooks": [{ "type": "command", "command": "f=$(jq -r '.tool_input.file_path') && npx prettier --write --ignore-unknown \"$f\"" }]
+       }]
+     }
+   }
+   ```
+
+   A hook in the root shared settings does not apply below the root either (step 3).
+5. **Move team rules out of personal files.** A short working agreement in the root `CLAUDE.md` holds what the model
+   has no default for: end each reply with "Not verified / risks:", and when docs and code disagree, follow the code
+   and report the inconsistency (the sentence the study above measured; mark intentional migrations explicitly).
+6. **Give a 10 to 20 line map, not a tree.** One line per area with what a listing cannot show: ownership,
+   boundaries, what is deliberately absent. A session that only searches never sees the nested files, so this belongs
+   at the root.
+7. **Route large documents by kind of work.** A row such as "`docs/rules/style.md` — changing the look: spacing,
+   colour, a `<style>` block" beats `paths: ["**/*.vue"]`, which loads the style guide whenever any `.vue` file is read, logic edits included, and
+   never on a search.
+8. **Check in CI, and re-measure after upgrades.** `agent-setup check` fails a merge request on new findings;
+   `agent-setup verify` tells you when a Claude Code release changes how instructions load.
 
 ## Facts go stale? Re-measure them
 
