@@ -42,8 +42,8 @@ Claude Code 2.1.353 (default)".
 | `ancestorImportsLoad` | `false` | `@imports` of an ancestor `CLAUDE.md` load for a session started below it; PB028 is silent when true. | `ancestor-import`: the root `CLAUDE.md`'s `@imp/imported.md` loads for a session started in `app/` |
 | `sharedSettingsApplyBelowRoot` | `false` | The hooks of the root shared `.claude/settings.json` apply to sessions started in a subdirectory; PB027 does not count hook events when true. | `shared-settings-subdir`: an `InstructionsLoaded` hook in the root `.claude/settings.json` fires for a session started in `app/` |
 | `sharedDenyApplyBelowRoot` | `false` | The deny rules of the root shared `.claude/settings.json` apply to sessions started in a subdirectory; PB027 does not count deny rules when true. | `shared-deny-subdir`: `Read(/app/secret.txt)` and `Read(**/secret.txt)` in the root `.claude/settings.json` stop a Read of `secret.txt` in a session started in `app/` (taken from the session's `permission_denials`) |
-| `grepTriggersPathRules` | `false` | Recorded only: the load model triggers path rules and nested `CLAUDE.md` on Read and Write, whatever the value. | `grep-no-path-rule`: a Grep over `*.scss` at the root loads the rule with `paths: ["**/*.scss"]` or `app/CLAUDE.md`; the stored value is that row's |
-| `globTriggersPathRules` | `false` | Recorded only, as above. | none |
+| `grepTriggersPathRules` | `false` | Recorded only (no check reads it): the load model triggers path rules and nested `CLAUDE.md` on Read and Write, whatever the value. | `grep-no-path-rule`: a Grep over `*.scss` at the root loads the rule with `paths: ["**/*.scss"]` or `app/CLAUDE.md`; the stored value is that row's |
+| `globTriggersPathRules` | `false` | Recorded only, as above. | none: `verify` probes Grep only, so `--write` leaves this key as it is |
 | `startupFilesTruncated` | `false` | Recorded only: startup files are modelled whole. | none |
 
 `verify` also runs two probes without a key, for behaviour the load model assumes outright: `read-loads-path-rule`

@@ -160,7 +160,8 @@ The plugin's own cost: all three skills have `disable-model-invocation: true`, s
 a `/context` breakdown with the plugin loaded (Claude Code 2.1.353), none of its skills was listed, and the skills
 total matched a session without the plugin at `/context`'s 0.1k resolution. `claude plugin details agent-setup`
 projects about 134 always-on tokens, because its projection counts the three descriptions. An invoked skill's body
-costs about 2,100 tokens (audit), 830 (measure) or 590 (run), estimated.
+costs about 1,810 tokens (audit), 720 (measure) or 470 (run), estimated with this tool's estimator on `SKILL.md`
+without its frontmatter; files a skill reads while it runs come on top.
 
 ## The plugin
 
@@ -245,9 +246,9 @@ few of the patterns for itself ([.claude/CLAUDE.md](.claude/CLAUDE.md), [docs/de
 
 ## Status
 
-0.1.0: the scan, the HTML report, `explain`, the CI check, the audit and measure skills, backups and revert. Commands
-that fetch from npm or GitHub (`npx agent-setup`, `/plugin marketplace add`, `npx github:MaxKarasha/agent-setup#v0.1.0`)
-work after the 0.1.0 release; until then, use a clone. Planned: 0.2 adds `generate`, `map`, `review` and `retro`; 0.3
-adds `bootstrap` for new repositories. See [CHANGELOG.md](CHANGELOG.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+0.1.0: the scan, the HTML report, `explain`, the CI check, `verify`, `sessions`, `calibrate`, the audit and measure
+skills, backups and revert. Commands that fetch from npm or GitHub (`npx agent-setup`, `/plugin marketplace add`,
+`npx github:MaxKarasha/agent-setup#v0.1.0`) work after the 0.1.0 release; until then, use a clone. Planned: 0.2 adds
+`generate`, `map`, `review` and `retro`; 0.3 adds `bootstrap` for new repositories. See [CHANGELOG.md](CHANGELOG.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 MIT licence. Adapted third-party material is credited in [NOTICE.md](NOTICE.md).
