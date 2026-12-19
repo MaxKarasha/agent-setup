@@ -5,3 +5,4 @@
 tests/fixtures/bloated/web/huge.bin
 node_modules/
 evals/results/
+.agent-setup/

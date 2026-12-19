@@ -46,5 +46,7 @@ jobs:
         run: node tools/check-dist.mjs
       - name: Versions agree
         run: node tools/bump-version.mjs --check
+      - name: Plugin icon is current
+        run: node tools/make-icon.mjs --check
       - name: agent-setup check on this repository
         run: node dist/agent-setup-check.mjs . --format github

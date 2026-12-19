@@ -27,3 +27,5 @@ First release.
 - Claude Code plugin with three skills, all `disable-model-invocation: true`: `/agent-setup:run`,
   `/agent-setup:audit`, `/agent-setup:measure`.
 - `STANDARD.md` v0.1, eval cases in `evals/` with results, and a worked example in `examples/`.
+- This repository's own setup: `CLAUDE.md`, `.claude/settings.json` (fixture exclusions, an edit-time syntax
+  check), decisions in `docs/decisions/`; `tools/bump-version.mjs` and `tools/make-icon.mjs`.

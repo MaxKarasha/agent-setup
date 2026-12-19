@@ -85,7 +85,7 @@ Touching web/src/comp01.vue in a session started in . adds:
 Added by touching it: 42,864 tokens (estimated).
 ```
 
-Until the npm release, run it from GitHub: `npx github:MaxKarasha/agent-setup`.
+Until the package is on npm, run the released version from GitHub: `npx github:MaxKarasha/agent-setup#v0.1.0`.
 
 ## Does it find what a careful reviewer would miss?
 
@@ -158,11 +158,12 @@ The plugin has three skills. `/agent-setup:audit` asks which language to write i
 `InstructionsLoaded` hook to `.claude/settings.local.json` and logs what real sessions load, then removes exactly that
 hook. `/agent-setup:run` looks at the repository and routes to one of them.
 
-All three have `disable-model-invocation: true`: they run only when you type them, and their descriptions stay out of
-the model's skill listing. `claude plugin details agent-setup` projects about 134 always-on tokens, a number that
-counts the three descriptions. In a `/context` breakdown with the plugin loaded (Claude Code 2.1.353), none of its
-skills appeared in the listing and the skills total was the same as without the plugin. When invoked, a skill's body
-costs about 2,100 tokens (audit), 830 (measure) or 590 (run), estimated.
+Installed and idle, the plugin costs 0 tokens per session (measured): all three skills have
+`disable-model-invocation: true`, so they run only when you type them and their descriptions are not loaded. In a
+`/context` breakdown with the plugin loaded (Claude Code 2.1.353), none of its skills was listed and the skills total
+matched a session without the plugin. `claude plugin details agent-setup` projects about 134 always-on tokens, because
+its projection counts the three descriptions. When you invoke a skill, its body costs about 2,100 tokens (audit), 830
+(measure) or 590 (run), estimated.
 
 ## In CI
 
@@ -180,7 +181,9 @@ the rest warn; each ID can be set to `off`, `warn` or `enforce` in `.agent-setup
 fingerprints without line numbers, so edits elsewhere in a file do not churn it, and `--prune` drops fixed entries.
 Output formats: text, GitHub annotations, GitLab Code Quality and SARIF 2.1.0 for GitHub code scanning. Copy-paste jobs
 for GitHub Actions and GitLab CI are in [ci/](ci/), and this repository runs the same check on itself in
-[its workflow](.github/workflows/ci.yml).
+[its workflow](.github/workflows/ci.yml). Its own setup ([CLAUDE.md](CLAUDE.md), [decisions](docs/decisions/),
+[.claude/settings.json](.claude/settings.json)) reaches maturity level 4 of 5; level 5 needs loads logged from real
+sessions, which stay on each contributor's machine.
 
 ## Privacy
 

@@ -25,10 +25,12 @@ node tools/gen-smells-doc.mjs --check  # the smell catalog matches src/catalog.m
 npm run build                          # rebuild dist/agent-setup-check.mjs after a change in src/
 node tools/check-dist.mjs              # the committed bundle matches the sources
 node tools/bump-version.mjs --check    # one version in every manifest and the bundle
+node tools/make-icon.mjs --check       # .claude-plugin/icon.png matches its drawing
 node dist/agent-setup-check.mjs .      # the check passes on this repository
 ```
 
-CI runs the same on Linux, macOS and Windows.
+CI runs the same on Linux, macOS and Windows. Claude Code sessions in this repository load `CLAUDE.md` and run a
+syntax check after each edit of a `.mjs` file (`.claude/settings.json`); decisions are in `docs/decisions/`.
 
 ## Conventions
 
@@ -37,6 +39,7 @@ CI runs the same on Linux, macOS and Windows.
 - A finding needs a documented or measured basis, cited in `docs/semantics.md`. No finding may exist only because a
   repository does not follow this project's layout.
 - Finding IDs are stable: `PB0xx` for the scanner, `PB1xx` for findings the model judges.
-- The skills keep `disable-model-invocation: true`; the plugin ships no `agents/` directory and no binary files.
+- The skills keep `disable-model-invocation: true`; the plugin ships no `agents/` directory, and its only binary file
+  is `.claude-plugin/icon.png`, drawn by `tools/make-icon.mjs`.
 - To release, `node tools/bump-version.mjs <version>` sets the version in `package.json`, `package-lock.json` and both
   plugin manifests and rebuilds the bundle.
