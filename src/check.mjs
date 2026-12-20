@@ -23,6 +23,8 @@ export const BASELINE_FILE = '.agent-setup-baseline.json';
 export const BASELINE_VERSION = 1;
 /** Findings that fail the build unless the configuration or the baseline says otherwise. */
 export const DEFAULT_ENFORCE = ['PB003', 'PB008', 'PB010', 'PB015', 'PB019'];
+/** Findings about one machine's personal files (PB029): `scan` and the report show them, `check` never does. */
+export const MACHINE_ONLY = new Set(['PB029']);
 export const MAX_LEVEL = 5;
 
 /** A problem with the options or with a file the user keeps (the baseline): the caller's mistake, not a failed check. */
@@ -128,7 +130,9 @@ export function check(root, { updateBaseline = false, prune = false, minLevel = 
     throw new CheckError(`--min-level must be a whole number from 0 to ${MAX_LEVEL}.`);
   }
   const baseline = readBaseline(root);
-  const result = scan(root, home === undefined ? {} : { home });
+  const scanned = scan(root, home === undefined ? { machineOnly: false } : { home, machineOnly: false });
+  // Findings that depend on the machine the check runs on never gate or enter a baseline.
+  const result = { ...scanned, findings: scanned.findings.filter((f) => !MACHINE_ONLY.has(f.id)) };
   const { checks } = loadConfig(root);
   const modeById = (id) => modeOf(checks, id);
   const active = result.findings.filter((f) => modeById(f.id) !== 'off');

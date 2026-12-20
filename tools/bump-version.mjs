@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Sets one version in package.json, package-lock.json, plugin/.claude-plugin/plugin.json, .claude-plugin/marketplace.json
-// and the npm pin the skills run (`<package>@<version>` in plugin/**/*.md), then rebuilds dist/agent-setup-check.mjs so
+// and the npm pin the skills run (`<package>@<version>` in plugin/**/*.md) and the CI snippets run
+// (`<package>@<major>.<minor>` in ci/*.yml), then rebuilds dist/agent-setup-check.mjs so
 // its banner and inlined version follow.
 // Usage: node tools/bump-version.mjs <version>   set the version and rebuild
 //        node tools/bump-version.mjs --check     exit 1 when the manifests or the dist banner disagree
@@ -40,8 +41,18 @@ function skillFiles(root) {
   return out.sort();
 }
 
+const CI_REL = 'ci';
+
+/** CI snippets (ci/*.yml), absolute paths; none when the folder is absent. */
+function ciFiles(root) {
+  const dir = join(root, CI_REL);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter((n) => /\.ya?ml$/.test(n)).sort().map((n) => join(dir, n));
+}
+
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const pinRe = (name) => new RegExp(`(${escapeRe(name)}@)(\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?)`, 'g');
+const minorPinRe = (name) => new RegExp(`(${escapeRe(name)}@)(\\d+\\.\\d+)(?![\\d.])`, 'g');
 const packageName = (root) => JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).name;
 
 /** Version per source: one entry per manifest plus `dist` (the bundle banner) and `skills` (the npm pin in
@@ -90,6 +101,13 @@ export async function bumpVersion(version, root = ROOT) {
   for (const file of skillFiles(root)) {
     const text = readFileSync(file, 'utf8');
     const next = text.replace(pinRe(name), (m, head) => `${head}${version}`);
+    if (next !== text) updated.push([file, next]);
+  }
+  // a prerelease leaves the CI snippets alone: the range `<major>.<minor>` never matches a prerelease
+  const minor = version.includes('-') ? null : version.split('.').slice(0, 2).join('.');
+  for (const file of minor === null ? [] : ciFiles(root)) {
+    const text = readFileSync(file, 'utf8');
+    const next = text.replace(minorPinRe(name), (m, head) => `${head}${minor}`);
     if (next !== text) updated.push([file, next]);
   }
   for (const [file, next] of updated) writeFileSync(file, next);

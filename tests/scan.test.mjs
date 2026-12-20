@@ -72,7 +72,7 @@ test('catalog: ids are unique, PB0xx deterministic and PB1xx model-judged, every
     assert.ok(['critical', 'high', 'medium', 'low'].includes(c.severity), c.id);
     for (const k of ['name', 'summary', 'fix', 'signal', 'whenNot', 'docRef']) assert.ok(c[k], `${c.id}.${k}`);
   }
-  assert.equal(CATALOG.filter((c) => c.kind === 'det').length, 28);
+  assert.equal(CATALOG.filter((c) => c.kind === 'det').length, 29);
   assert.equal(CATALOG.filter((c) => c.kind === 'llm').length, 12);
 });
 

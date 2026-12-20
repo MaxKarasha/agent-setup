@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.0 (2026-12-20)
+
+- PB029 personal-only knowledge: knowledge about the repository that lives only on this machine. The scan reports
+  this project's auto-memory notes (by type; `user` notes left out), personal skills, rules and `~/.claude/CLAUDE.md`
+  sections that name the repository (its folder, remote or root package name, or two of its distinctive paths and
+  npm scripts), personal rules whose `paths` glob is rooted in one of its folders, `.claude/` skills, rules, commands
+  and agents git neither tracks nor ignores, hook events only in an untracked `settings.local.json`, and MCP servers
+  the instructions name that only `~/.claude.json` configures. Only names, counts, line numbers and matched repository identifiers enter the result,
+  never personal text. `check` drops PB029, so CI results do not depend on the machine; `--home <empty dir>` turns it
+  off.
+- `tools/bump-version.mjs` also updates the `@<major>.<minor>` pin in the CI snippets under `ci/` (not for a
+  prerelease).
+
 ## 0.2.0 (2026-12-19)
 
 - The plugin moved to `plugin/` and holds only Markdown, JSON and its icon, so it can be listed in the Claude

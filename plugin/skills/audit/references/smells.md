@@ -38,6 +38,7 @@ Effort is the estimated cost to apply the usual fix: S under an hour, M a few ho
 | [PB026](#pb026-settings-gotcha) | settings-gotcha | medium | S | scanner | A settings file does not do what it looks like: a rule another rule shadows, a redundant rule, a file that does not parse, or a personal file that git publishes. |
 | [PB027](#pb027-guardrail-lost-in-subdirectory) | guardrail-lost-in-subdirectory | high | S | scanner | The shared root `.claude/settings.json` has deny rules or hooks, but a session started in a subdirectory with its own `CLAUDE.md` runs without them. High when deny rules or hooks that can block are lost; low when only other hooks (trackers, loggers, `PostToolUse` checks) are. |
 | [PB028](#pb028-ancestor-import-lost) | ancestor-import-lost | medium | M | scanner | A `CLAUDE.md` at the root or in an ancestor directory holds `@imports`, but a session started in a subdirectory does not receive them. |
+| [PB029](#pb029-personal-only-knowledge) | personal-only-knowledge | medium | S | scanner | Knowledge about this repository lives only on this machine: auto-memory notes, a personal skill, rule or `~/.claude/CLAUDE.md` section that names it, `.claude/` files git does not track, local-only hooks, or an MCP server the instructions name that only this user configured. Teammates' sessions never get it. |
 | [PB101](#pb101-lint-leakage) | lint-leakage | medium | M | model | Prose states a rule a linter or formatter could enforce. |
 | [PB102](#pb102-skill-leakage) | skill-leakage | medium | M | model | A step-by-step procedure sits in an always-on file instead of a skill. |
 | [PB103](#pb103-conflicting-instructions) | conflicting-instructions | high | S | model | Two loaded instructions contradict each other; the model may follow either. |
@@ -358,6 +359,17 @@ A `CLAUDE.md` at the root or in an ancestor directory holds `@imports`, but a se
 - **Fix:** Put what the area needs in its own `CLAUDE.md`, or route to the document with a trigger row there.
 - **When not to act:** Nobody starts sessions in that subdirectory, the imported text is also in the area's own `CLAUDE.md`, or the user sets `instructionFiles` to `claude-md-and-agents-md` (the documentation says every `AGENTS.md` above the working directory then loads; not measured here).
 - **Why it matters:** [docs/semantics.md#pb028-ancestor-import-lost](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb028-ancestor-import-lost)
+
+## PB029 personal-only-knowledge
+
+Severity medium, found by the scanner; effort S (under an hour, estimated).
+
+Knowledge about this repository lives only on this machine: auto-memory notes, a personal skill, rule or `~/.claude/CLAUDE.md` section that names it, `.claude/` files git does not track, local-only hooks, or an MCP server the instructions name that only this user configured. Teammates' sessions never get it.
+
+- **Signal:** Read on this machine only: notes in `~/.claude/projects/<project>/memory/` (index `MEMORY.md` excluded), counted by type; a personal skill, rule or `~/.claude/CLAUDE.md` section that names the repository (its folder, remote or root package name, or two of its distinctive paths and npm scripts); a personal rule whose `paths` glob is rooted in a non-generic folder of the repository; files under `.claude/{skills,rules,commands,agents}` that git neither tracks nor ignores; hook events in an untracked `.claude/settings.local.json` that the shared settings lack; an MCP server in `~/.claude.json` (user or local scope) that an instruction file names and `.mcp.json` lacks. Only names, counts, lines and the matched repository identifiers are reported, never personal text. `check` does not run it: the result depends on the machine.
+- **Fix:** Move what the team needs into the repository: a line in `CLAUDE.md`, a rule in `.claude/rules/`, a skill in `.claude/skills/`, hooks in the shared `.claude/settings.json`, the server in `.mcp.json` (credentials from the environment, never in the file). Keep what is truly personal and record a `keep` verdict.
+- **When not to act:** The note, skill or rule is about you, not the repository (preferences, your own shortcuts), or it holds a credential: keep it personal.
+- **Why it matters:** [docs/semantics.md#pb029-personal-only-knowledge](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb029-personal-only-knowledge)
 
 ## PB101 lint-leakage
 

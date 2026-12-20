@@ -481,6 +481,53 @@ loads; it was not measured, and it is the user's, not the repository's, so the f
 **Remedy:** put what the area needs in its own `CLAUDE.md`, or route to the document with a trigger row there. The
 import mechanism itself is documented, so the remedy is not labelled unmeasured.
 
+## PB029 personal-only-knowledge
+
+**Checks:** knowledge about the repository that exists only on the machine running the scan. It reads, on this
+machine only:
+
+- notes in the project's auto memory, `~/.claude/projects/<project>/memory/*.md` (the index `MEMORY.md` excluded),
+  counted by their frontmatter `type` (top-level or under `metadata:`); notes typed `user` do not count. One finding,
+  severity medium;
+- personal skills (`~/.claude/skills/*/SKILL.md`, except `synced/`), personal rules (`~/.claude/rules/`) and sections of
+  `~/.claude/CLAUDE.md` that name the repository. A text names it when it contains one of the repository's names (its
+  folder, its `origin` remote or the root `package.json` name, four characters or longer and not generic, matched as a
+  word) or two of its distinctive paths (a top-level folder with its trailing `/`, or two leading folders) and
+  non-generic root npm scripts (`npm run <script>`). Nested manifests add no name, so a workspace package called
+  `auth` does not tie the word to the repository. A personal rule whose `paths` glob starts with literal folders that
+  hold files of the repository, not all of them generic (`billing/**`, `src/billing/**`, `ops/**`), and matches one of
+  its files is reported whatever its text says; a broad glob (`**/*.ts`, `src/**`) is not. Severity medium, low for a `CLAUDE.md` section;
+- files under `.claude/{skills,rules,commands,agents}` of a start directory that git does not track and does not ignore,
+  and that `.agent-setup.json` does not exclude (git repositories only). Severity medium;
+- hook events in an untracked `.claude/settings.local.json` that the shared `.claude/settings.json` of the same
+  directory lacks. Severity low;
+- MCP servers in `~/.claude.json` (user scope, or local scope for this path) that an instruction file of the
+  repository names (`mcp__<name>`, or the name within 30 characters of an upper-case `MCP` on the same line, so the file
+  name `.mcp.json` does not count) and `.mcp.json` lacks. Severity medium.
+
+Only names, counts, line numbers and the matched repository identifiers enter the finding; the personal text never
+does (a `CLAUDE.md` section's first line keys its fingerprint, which is a hash). A personal folder that cannot be read
+is skipped. Default mode `warn`, but `check` drops PB029 before gating and before writing a baseline, because the result
+depends on the machine (`MACHINE_ONLY` in `src/check.mjs`). `--home <empty dir>` turns it off for a scan.
+
+**Basis (vendor documentation):**
+
+- Auto memory: "Each project gets its own memory directory at `~/.claude/projects/<project>/memory/`"
+  (https://code.claude.com/docs/en/memory). The same page lists `~/.claude/CLAUDE.md` as user instructions shared with
+  "Only you (all projects)", and says "Personal rules in `~/.claude/rules/` apply to every project on your machine".
+- Skills: a personal skill at `~/.claude/skills/<skill-name>/SKILL.md` applies to "All your projects"
+  (https://code.claude.com/docs/en/skills).
+- MCP: local and user scoped servers are stored in `~/.claude.json` and are private to the user; project scoped
+  servers are stored in `.mcp.json` at the repository root, meant to be checked in
+  (https://code.claude.com/docs/en/mcp).
+- Settings: `.claude/settings.local.json` is for personal settings and is not meant to be committed
+  (https://code.claude.com/docs/en/settings).
+
+**Not measured:** that a teammate's session lacks these files follows from where the documentation says they live; no
+session was run to confirm it. Whether a matched note, skill or rule is knowledge the team needs is a judgement the
+scanner does not make: the identifiers are a heuristic, and a personal text that names the repository may still be
+personal. The finding says where the item is; the user decides whether to move it or record a `keep` verdict.
+
 ## Model-judged smells
 
 `PB101`–`PB112` are not computed by the scanner. The scanner lists `candidates` (config overlap for PB111, pointer

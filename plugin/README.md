@@ -30,7 +30,7 @@ All three run only when you type them (`disable-model-invocation: true`), so the
 ## What it runs
 
 The plugin itself is Markdown only. The skills run the agent-setup CLI from npm, pinned to the release this plugin
-was built with (`npx --yes @maxkarasha/agent-setup@0.2.0`). The first run downloads it; it needs Node 20 or newer.
+was built with (`npx --yes @maxkarasha/agent-setup@0.3.0`). The first run downloads it; it needs Node 20 or newer.
 The CLI reads the repository and sends nothing anywhere, except two commands you invoke yourself: `calibrate` sends
 instruction files to the Anthropic token-counting endpoint with your key, and `verify` runs headless Claude Code
 sessions on a synthetic repository.
