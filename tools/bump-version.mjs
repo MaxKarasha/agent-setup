@@ -103,8 +103,9 @@ export async function bumpVersion(version, root = ROOT) {
     const next = text.replace(pinRe(name), (m, head) => `${head}${version}`);
     if (next !== text) updated.push([file, next]);
   }
-  const minor = version.split('.').slice(0, 2).join('.');
-  for (const file of ciFiles(root)) {
+  // a prerelease leaves the CI snippets alone: the range `<major>.<minor>` never matches a prerelease
+  const minor = version.includes('-') ? null : version.split('.').slice(0, 2).join('.');
+  for (const file of minor === null ? [] : ciFiles(root)) {
     const text = readFileSync(file, 'utf8');
     const next = text.replace(minorPinRe(name), (m, head) => `${head}${minor}`);
     if (next !== text) updated.push([file, next]);

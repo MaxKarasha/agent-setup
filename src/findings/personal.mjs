@@ -50,7 +50,7 @@ export function personalFindings(core) {
         out.push(finding('PB029', {
           file: it.path,
           line: it.line,
-          key: `claude-md|${it.matched.join(',')}`,
+          key: `claude-md|${it.section}`, // the section's first line, hashed into the fingerprint only
           severity: 'low',
           message: `The section at line ${it.line} of ~/.claude/CLAUDE.md names this repository (${list(it.matched)}): only your sessions get it.`,
           evidence: `matched: ${it.matched.join(', ')}`,

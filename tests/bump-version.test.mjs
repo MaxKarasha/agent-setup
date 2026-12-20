@@ -96,3 +96,11 @@ test('--check exits 1 when a skill pins another npm version', () => {
   assert.equal(res.status, 1);
   assert.match(res.stderr, /skills=/);
 });
+
+test('a prerelease leaves the CI snippets pinned to the last release line', { skip: ESBUILD_SKIP }, () => {
+  const dir = releaseCopy();
+  const before = readFileSync(join(dir, 'ci', 'github-actions-verify.yml'), 'utf8');
+  const res = bump(dir, '0.9.0-rc.1');
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(readFileSync(join(dir, 'ci', 'github-actions-verify.yml'), 'utf8'), before);
+});

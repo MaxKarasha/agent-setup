@@ -491,18 +491,23 @@ machine only:
   severity medium;
 - personal skills (`~/.claude/skills/*/SKILL.md`, except `synced/`), personal rules (`~/.claude/rules/`) and sections of
   `~/.claude/CLAUDE.md` that name the repository. A text names it when it contains one of the repository's names (its
-  folder, its `origin` remote, a package name, four characters or longer and not generic, matched as a word) or two of
-  its distinctive paths and non-generic npm scripts (`npm run <script>`). A personal rule whose `paths` match a file of
-  the repository is reported whatever its text says. Severity medium, low for a `CLAUDE.md` section;
-- files under `.claude/{skills,rules,commands,agents}` of a start directory that git does not track (git repositories
-  only). Severity medium;
+  folder, its `origin` remote or the root `package.json` name, four characters or longer and not generic, matched as a
+  word) or two of its distinctive paths (a top-level folder with its trailing `/`, or two leading folders) and
+  non-generic root npm scripts (`npm run <script>`). Nested manifests add no name, so a workspace package called
+  `auth` does not tie the word to the repository. A personal rule whose `paths` glob is rooted in a distinctive folder
+  of the repository (`billing/**`) and matches one of its files is reported whatever its text says; a broad glob
+  (`**/*.ts`) is not. Severity medium, low for a `CLAUDE.md` section;
+- files under `.claude/{skills,rules,commands,agents}` of a start directory that git does not track and does not ignore,
+  and that `.agent-setup.json` does not exclude (git repositories only). Severity medium;
 - hook events in an untracked `.claude/settings.local.json` that the shared `.claude/settings.json` of the same
   directory lacks. Severity low;
 - MCP servers in `~/.claude.json` (user scope, or local scope for this path) that an instruction file of the
-  repository names (`mcp__<name>`, or the name within 30 characters of "MCP") and `.mcp.json` lacks. Severity medium.
+  repository names (`mcp__<name>`, or the name within 30 characters of an upper-case `MCP` on the same line, so the file
+  name `.mcp.json` does not count) and `.mcp.json` lacks. Severity medium.
 
 Only names, counts, line numbers and the matched repository identifiers enter the finding; the personal text never
-does. Default mode `warn`, but `check` drops PB029 before gating and before writing a baseline, because the result
+does (a `CLAUDE.md` section's first line keys its fingerprint, which is a hash). A personal folder that cannot be read
+is skipped. Default mode `warn`, but `check` drops PB029 before gating and before writing a baseline, because the result
 depends on the machine (`MACHINE_ONLY` in `src/check.mjs`). `--home <empty dir>` turns it off for a scan.
 
 **Basis (vendor documentation):**

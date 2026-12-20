@@ -145,3 +145,75 @@ test('check: PB029 never gates and never enters the result', () => {
   const r = check(root, { home });
   assert.ok(!JSON.stringify(r).includes('"PB029"'));
 });
+
+// --- regressions from review ----------------------------------------------------------------------
+
+test('matchIdentifiers: a top-level folder needs its slash, so the plain word does not match', () => {
+  const ids = { names: [], paths: ['billing/', 'reports/'], scripts: [] };
+  assert.deepEqual(matchIdentifiers('ask the billing team before changing reports', ids), []);
+  assert.deepEqual(matchIdentifiers('edit billing/ and reports/ only', ids), ['billing/', 'reports/']);
+});
+
+test('repoIdentifiers: only the root package.json gives a name; nested manifests do not', () => {
+  const root = makeRepo({ ...REPO, 'packages/auth/package.json': '{"name":"@acme/auth"}', 'test/fixtures/demo/package.json': '{"name":"demo"}' });
+  const ids = repoIdentifiers(root, listFiles(root));
+  assert.ok(ids.names.includes('ledgerly'));
+  assert.ok(!ids.names.includes('auth'));
+  assert.ok(!ids.names.includes('demo'));
+});
+
+test('repoIdentifiers: the root name and scripts survive the path cap', () => {
+  const files = Object.fromEntries(Array.from({ length: 450 }, (_, i) => [`area${String(i).padStart(3, '0')}/x/a.md`, '']));
+  const root = makeRepo({ ...files, ...REPO });
+  const ids = repoIdentifiers(root, listFiles(root));
+  assert.ok(ids.paths.length <= 400);
+  assert.ok(ids.names.includes('ledgerly'));
+  assert.deepEqual(ids.scripts, ['seed-ledger']);
+});
+
+test('PB029 rule-paths: a broad glob is not tied to the repository; a glob rooted in its folder is', () => {
+  const root = makeRepo(REPO);
+  const home = makeHome({
+    '.claude/rules/mjs.md': '---\npaths:\n  - "**/*.mjs"\n---\nMy style.\n',
+    '.claude/rules/billing.md': '---\npaths:\n  - "billing/**"\n---\nx\n',
+  });
+  assert.deepEqual(pb029(scan(root, { home })).map((f) => f.file), ['~/.claude/rules/billing.md']);
+});
+
+test('PB029 untracked: files git ignores are not counted', () => {
+  const root = makeRepo({ ...REPO, '.gitignore': '.DS_Store\n.claude/skills/draft/\n' });
+  mkdirSync(join(root, '.claude', 'skills', 'draft'), { recursive: true });
+  writeFileSync(join(root, '.claude', 'skills', '.DS_Store'), 'x');
+  writeFileSync(join(root, '.claude', 'skills', 'draft', 'SKILL.md'), '---\nname: draft\ndescription: d\n---\nx\n');
+  assert.equal(pb029(scan(root, { home: makeHome() })).length, 0);
+});
+
+test('PB029 MCP: the file name .mcp.json near a server name is not a mention of MCP', () => {
+  const root = makeRepo({ ...REPO, 'CLAUDE.md': '# Ledgerly\n\nProject servers live in .mcp.json; github access uses gh.\n' });
+  const home = makeHome({ '.claude.json': JSON.stringify({ mcpServers: { github: {} } }) });
+  assert.equal(pb029(scan(root, { home })).length, 0);
+});
+
+test('PB029 claude-md: two sections with the same matches get different fingerprints', () => {
+  const root = makeRepo(REPO);
+  const home = makeHome({ '.claude/CLAUDE.md': '# One\n\nledgerly\n\n# Two\n\nledgerly\n' });
+  const fps = pb029(scan(root, { home })).map((f) => f.fingerprint);
+  assert.equal(fps.length, 2);
+  assert.notEqual(fps[0], fps[1]);
+});
+
+test('PB029 memory: an empty folder under one slug does not hide notes under another', () => {
+  const root = makeRepo(REPO);
+  const real = realpathSync(root);
+  const home = makeHome({
+    [`.claude/projects/${real.replace(/[/\\:.\s]/g, '-')}/memory/.keep`]: '',
+    [`.claude/projects/${real.replace(/[^A-Za-z0-9]/g, '-').replace(/^-/, '')}/memory/a.md`]: '---\nname: a\ntype: project\n---\nx\n',
+  });
+  assert.equal(pb029(scan(root, { home })).length, 1);
+});
+
+test('PB029: an unreadable personal folder does not stop the scan', () => {
+  const root = makeRepo(REPO);
+  const home = makeHome({ '.claude/skills': 'a file, not a folder' });
+  assert.equal(pb029(scan(root, { home })).length, 0);
+});
