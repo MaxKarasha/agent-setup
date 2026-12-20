@@ -8,7 +8,7 @@ import { ESBUILD_SKIP, ROOT, tempDir } from './helpers.mjs';
 /** Temp copy of what a version bump touches and needs, safe to mutate. node_modules is linked for esbuild unless `deps` is false. */
 function releaseCopy({ deps = true } = {}) {
   const dir = tempDir('agent-setup-bump-');
-  for (const name of ['.claude-plugin', 'plugin', 'tools', 'src', 'dist', 'package.json', 'package-lock.json']) {
+  for (const name of ['.claude-plugin', 'plugin', 'ci', 'tools', 'src', 'dist', 'package.json', 'package-lock.json']) {
     cpSync(join(ROOT, name), join(dir, name), { recursive: true });
   }
   if (deps) symlinkSync(join(ROOT, 'node_modules'), join(dir, 'node_modules'), 'junction');
@@ -36,6 +36,11 @@ test('bump sets the version in the three manifests and rebuilds the dist bundle'
     assert.ok(!/@maxkarasha\/agent-setup@0\.(?!1\.1)\d+\.\d+/.test(text), `${skill} keeps no old pin`);
   }
   assert.equal(json(dir, '.claude-plugin/marketplace.json').plugins[0].version, '0.1.1');
+  for (const ci of ['github-actions-verify.yml', 'gitlab-ci-verify.yml']) {
+    const text = readFileSync(join(dir, 'ci', ci), 'utf8');
+    assert.ok(text.includes(`${pkgName}@0.1 verify`), `${ci} pins the new major.minor`);
+    assert.ok(!/@maxkarasha\/agent-setup@0\.(?!1\b)\d+\b/.test(text), `${ci} keeps no old pin`);
+  }
   const banner = readFileSync(join(dir, 'dist', 'agent-setup-check.mjs'), 'utf8').split('\n')[0];
   assert.match(banner, /^\/\/ agent-setup-check v0\.1\.1\. /);
   assert.equal(bump(dir, '--check').status, 0);

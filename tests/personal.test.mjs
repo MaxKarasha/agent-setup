@@ -1,0 +1,147 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { check } from '../src/check.mjs';
+import { listFiles } from '../src/files.mjs';
+import { matchIdentifiers, repoIdentifiers } from '../src/personal-knowledge.mjs';
+import { scan } from '../src/scan.mjs';
+import { makeRepo, tempDir } from './helpers.mjs';
+
+const SECRET = 'PERSONAL-TEXT-NEVER-REPORTED';
+
+/** Write files under a fresh synthetic home directory. */
+function makeHome(files = {}) {
+  const home = tempDir('agent-setup-home-');
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(join(home, rel, '..'), { recursive: true });
+    writeFileSync(join(home, rel), text);
+  }
+  return home;
+}
+
+const memoryDir = (root) => `.claude/projects/${realpathSync(root).replace(/[^A-Za-z0-9]/g, '-')}/memory`;
+const pb029 = (r) => r.findings.filter((f) => f.id === 'PB029');
+const REPO = {
+  'package.json': JSON.stringify({ name: '@acme/ledgerly', scripts: { test: 'node --test', 'seed-ledger': 'node seed.mjs' } }),
+  'CLAUDE.md': '# Ledgerly\n\nRun `npm test`.\n',
+  'billing/invoices/a.mjs': 'export {};\n',
+};
+
+test('repoIdentifiers: package name without scope, distinctive paths and scripts; generic names left out', () => {
+  const root = makeRepo({ ...REPO, 'src/utils/x.mjs': '' });
+  const ids = repoIdentifiers(root, listFiles(root));
+  assert.ok(ids.names.includes('ledgerly'));
+  assert.ok(ids.paths.includes('billing/'));
+  assert.ok(ids.paths.includes('billing/invoices'));
+  assert.ok(!ids.paths.includes('src/utils'));
+  assert.deepEqual(ids.scripts, ['seed-ledger']);
+});
+
+test('matchIdentifiers: names as whole words, paths as written, scripts after npm run', () => {
+  const ids = { names: ['ledgerly'], paths: ['billing/', 'billing/invoices'], scripts: ['seed-ledger'] };
+  assert.deepEqual(matchIdentifiers('Work on Ledgerly here', ids), ['ledgerly']);
+  assert.deepEqual(matchIdentifiers('ledgerly-cloud is another product', ids), []);
+  assert.deepEqual(matchIdentifiers('see billing/invoices/a.mjs', ids), ['billing/', 'billing/invoices']);
+  assert.deepEqual(matchIdentifiers('then npm run seed-ledger', ids), ['npm run seed-ledger']);
+});
+
+test('PB029 memory: notes typed under metadata are counted by type; MEMORY.md is not a note', () => {
+  const root = makeRepo(REPO);
+  const dir = memoryDir(root);
+  const home = makeHome({
+    [`${dir}/MEMORY.md`]: '- [a](a.md)\n',
+    [`${dir}/a.md`]: `---\nname: a\nmetadata:\n  node_type: memory\n  type: project\n---\n${SECRET}\n`,
+    [`${dir}/b.md`]: `---\nname: b\ntype: feedback\n---\n${SECRET}\n`,
+    [`${dir}/c.md`]: `---\nname: c\nmetadata:\n  type: user\n---\n${SECRET}\n`,
+  });
+  const [f, ...rest] = pb029(scan(root, { home }));
+  assert.equal(rest.length, 0);
+  assert.equal(f.severity, 'medium');
+  assert.equal(f.file, '~/.claude/projects/<project>/memory/');
+  assert.match(f.message, /^2 notes about this repository live only in your auto memory \(project 1, feedback 1\)/);
+  assert.match(f.evidence, /3 notes/);
+});
+
+test('PB029 memory: only user notes give no finding', () => {
+  const root = makeRepo(REPO);
+  const home = makeHome({ [`${memoryDir(root)}/u.md`]: '---\nname: u\nmetadata:\n  type: user\n---\nx\n' });
+  assert.equal(pb029(scan(root, { home })).length, 0);
+});
+
+test('PB029 skills, rules and ~/.claude/CLAUDE.md: reported when they name the repository', () => {
+  const root = makeRepo(REPO);
+  const home = makeHome({
+    '.claude/skills/ship-ledgerly/SKILL.md': `---\nname: ship-ledgerly\ndescription: d\n---\nDeploy ledgerly. ${SECRET}\n`,
+    '.claude/skills/other/SKILL.md': '---\nname: other\ndescription: d\n---\nNothing about this repo.\n',
+    '.claude/skills/synced/SKILL.md': '---\nname: synced\ndescription: d\n---\nledgerly\n',
+    '.claude/rules/billing.md': `---\npaths:\n  - "billing/**"\n---\n${SECRET}\n`,
+    '.claude/rules/named.md': `Edit billing/invoices before npm run seed-ledger. ${SECRET}\n`,
+    '.claude/rules/unrelated.md': 'Prefer small functions.\n',
+    '.claude/CLAUDE.md': `# Global\n\nBe brief.\n\n## Ledgerly\n\n${SECRET}\n`,
+  });
+  const fs = pb029(scan(root, { home }));
+  const keys = fs.map((f) => f.file).sort();
+  assert.deepEqual(keys, ['~/.claude/CLAUDE.md', '~/.claude/rules/billing.md', '~/.claude/rules/named.md', '~/.claude/skills/ship-ledgerly/SKILL.md']);
+  const md = fs.find((f) => f.file === '~/.claude/CLAUDE.md');
+  assert.equal(md.line, 5);
+  assert.equal(md.severity, 'low');
+  assert.match(fs.find((f) => f.file === '~/.claude/rules/billing.md').message, /loads in this repository through its paths/);
+});
+
+test('PB029 untracked .claude files and local-only hooks', () => {
+  const root = makeRepo({ ...REPO, '.claude/settings.json': JSON.stringify({ hooks: { Stop: [] } }) });
+  mkdirSync(join(root, '.claude', 'skills', 'draft'), { recursive: true });
+  writeFileSync(join(root, '.claude', 'skills', 'draft', 'SKILL.md'), `---\nname: draft\ndescription: d\n---\n${SECRET}\n`);
+  writeFileSync(join(root, '.claude', 'settings.local.json'), JSON.stringify({ hooks: { Stop: [], PostToolUse: [] } }));
+  const fs = pb029(scan(root, { home: makeHome() }));
+  const untracked = fs.find((f) => f.file === '.claude/skills');
+  assert.match(untracked.message, /^1 file under \.claude\/skills exist/);
+  assert.match(untracked.evidence, /\.claude\/skills\/draft\/SKILL\.md/);
+  const hooks = fs.find((f) => f.file === '.claude/settings.local.json');
+  assert.match(hooks.message, /`PostToolUse`/);
+  assert.doesNotMatch(hooks.message, /`Stop`/);
+});
+
+test('PB029 untracked: a directory that is not a git repository gives no finding', () => {
+  const root = makeRepo(REPO, { git: false });
+  mkdirSync(join(root, '.claude', 'skills', 'draft'), { recursive: true });
+  writeFileSync(join(root, '.claude', 'skills', 'draft', 'SKILL.md'), '---\nname: draft\ndescription: d\n---\nx\n');
+  assert.equal(pb029(scan(root, { home: makeHome() })).filter((f) => f.file === '.claude/skills').length, 0);
+});
+
+test('PB029 MCP: a server the instructions name that only ~/.claude.json configures', () => {
+  const root = makeRepo({ ...REPO, 'CLAUDE.md': '# Ledgerly\n\nQuery the issue tracker with the trackr MCP server.\nUse mcp__shared-db__query for data.\n', '.mcp.json': JSON.stringify({ mcpServers: { 'shared-db': {} } }) });
+  const home = makeHome({ '.claude.json': JSON.stringify({ mcpServers: { trackr: { command: SECRET }, 'shared-db': {}, unnamed: {} } }) });
+  const fs = pb029(scan(root, { home }));
+  assert.equal(fs.length, 1);
+  assert.equal(fs[0].file, 'CLAUDE.md');
+  assert.match(fs[0].message, /`trackr`/);
+});
+
+test('PB029 privacy: no personal text and no home path in the result', () => {
+  const root = makeRepo(REPO);
+  const home = makeHome({
+    [`${memoryDir(root)}/a.md`]: `---\nname: a\ntype: project\n---\n${SECRET}\n`,
+    '.claude/skills/ship-ledgerly/SKILL.md': `---\nname: ship-ledgerly\ndescription: ${SECRET}\n---\nledgerly ${SECRET}\n`,
+    '.claude/CLAUDE.md': `# Ledgerly\n\n${SECRET}\n`,
+  });
+  const r = scan(root, { home });
+  assert.ok(pb029(r).length >= 3);
+  const json = JSON.stringify(r);
+  assert.ok(!json.includes(SECRET));
+  assert.ok(!json.includes(home));
+});
+
+test('PB029 needs a home: an empty home gives no finding', () => {
+  const root = makeRepo(REPO);
+  assert.equal(pb029(scan(root, { home: makeHome() })).length, 0);
+});
+
+test('check: PB029 never gates and never enters the result', () => {
+  const root = makeRepo(REPO);
+  const home = makeHome({ [`${memoryDir(root)}/a.md`]: '---\nname: a\ntype: project\n---\nx\n' });
+  assert.equal(pb029(scan(root, { home })).length, 1);
+  const r = check(root, { home });
+  assert.ok(!JSON.stringify(r).includes('"PB029"'));
+});

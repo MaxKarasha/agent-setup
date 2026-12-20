@@ -62,8 +62,9 @@ documentation.
 
 Other checks cover what is documented but easy to miss: a rule file whose frontmatter does not parse loads in every
 session (PB010), an `@import` pulls a data file into every session (PB001), a pointer leads to a file that does not
-exist or exists only on the author's machine (PB007, PB008). The [smell catalog](plugin/skills/audit/references/smells.md)
-lists all 28 deterministic checks, and [docs/semantics.md](docs/semantics.md) cites the documented or measured
+exist or exists only on the author's machine (PB007, PB008), knowledge about the repository sits only in your auto
+memory, a personal skill or rule, or a `.claude/` file git does not track (PB029, on your machine only). The [smell catalog](plugin/skills/audit/references/smells.md)
+lists all 29 deterministic checks, and [docs/semantics.md](docs/semantics.md) cites the documented or measured
 behaviour each relies on.
 
 ## In the wild
@@ -291,8 +292,12 @@ their output.
 
 By default the scan also reads your personal layer: `~/.claude/CLAUDE.md`, the rules in `~/.claude/rules` that have no
 `paths`, the files that repository instruction files import with `@~/…`, and this project's auto-memory `MEMORY.md`.
-Only their names, sizes and token counts enter the result, to separate shared instructions from personal ones; `--home
-<dir>` reads another directory instead, for example an empty one. The HTML report also writes one history file (per
+Only their names, sizes and token counts enter the result, to separate shared instructions from personal ones. To find
+knowledge about the repository that lives only on your machine (PB029), it also reads this project's auto-memory notes,
+your personal skills, rules and `~/.claude/CLAUDE.md`, and the MCP server names in `~/.claude.json`, and matches them
+against the repository's names and paths: only names, counts, line numbers and the matched repository identifiers
+enter the result, never your text. `check` drops PB029, so CI never depends on a machine. `--home <dir>` reads another
+directory instead, for example an empty one. The HTML report also writes one history file (per
 run: the date, startup tokens per start directory, finding counts by severity and the maturity level) to your user
 cache: `$AGENT_SETUP_CACHE_DIR`, else `$XDG_CACHE_HOME/agent-setup` or `~/.cache/agent-setup`, or
 `%LOCALAPPDATA%\agent-setup` on Windows.

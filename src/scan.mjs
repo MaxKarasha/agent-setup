@@ -10,6 +10,7 @@ import { ignoreMatcher } from './globs.mjs';
 import { locales } from './locales/index.mjs';
 import { lazyAreas, pathRules, startupSet } from './loadmodel.mjs';
 import { listSkills } from './skills.mjs';
+import { personalKnowledge } from './personal-knowledge.mjs';
 import { findSecrets, hooksOf, personalLayer, readSettings, redactSecretsStrict, runSessionStartHooks, settingsGotchas, mergePermissions } from './settings.mjs';
 import { extractPointers, isArchivePointer, isOverBroad, resolvePointerPath } from './pointers.mjs';
 import { detectAdrs } from './adr.mjs';
@@ -236,7 +237,7 @@ function registryOf(root, files, config, adr) {
  * Everything the checks need, including values that never leave the process (instruction texts, raw settings).
  * `scan` serializes the safe part.
  */
-export function collect(root, { runHooks = false, startDirs = null, area = null, home = homedir(), exclude = [] } = {}) {
+export function collect(root, { runHooks = false, startDirs = null, area = null, home = homedir(), exclude = [], machineOnly = true } = {}) {
   const config = loadConfig(root);
   const files = inventory(root, config, exclude);
   const loc = locales(config.locales);
@@ -264,6 +265,8 @@ export function collect(root, { runHooks = false, startDirs = null, area = null,
     areas,
     startDirs: dirs,
     personal: personalLayer(root, { home }),
+    // PB029 reads personal files; `check` turns it off, since it never reports machine-only findings.
+    personalKnowledge: !machineOnly ? { ids: null, items: [] } : personalKnowledge(root, { home, files, dirs: dirs.map((d) => d.dir), settings, texts: plainTexts }),
     skills: skillsOf(root, files),
     texts,
     pointers: pointersOf(root, files, texts, loc),

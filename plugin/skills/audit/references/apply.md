@@ -70,6 +70,17 @@ Claude, and any other non-zero exit is a non-blocking error (https://code.claude
 Use the command the repository already
 runs in CI or `package.json`; ask before adding a dependency such as `jq`.
 
+## Personal-only knowledge (PB029)
+
+Open the item on the user's machine and ask, per item, whether a teammate needs it. A project or reference memory
+note, or a skill or rule written for this repository, usually does: move its substance into the repository (a line in
+the root `CLAUDE.md` or a trigger row, a rule in `.claude/rules/`, a skill in `.claude/skills/`), then delete or trim
+the personal copy so the two do not drift. Untracked `.claude/` files: commit them, or add them to `.gitignore` if they
+are drafts. Local-only hooks: move the ones the team needs to the shared `.claude/settings.json`. An MCP server the
+instructions name: add it to `.mcp.json` with credentials from environment variables, never in the file. Preferences
+about the user, and anything holding a credential, stay personal: record `keep`. Never quote the personal text in the
+report; describe it by kind.
+
 ## CI check
 
 Ask first: this adds files that run in the team's pipeline.

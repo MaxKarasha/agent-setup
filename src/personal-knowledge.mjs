@@ -1,0 +1,290 @@
+// Knowledge about this repository that lives only on this machine (PB029): notes in the project's auto memory,
+// personal skills, rules and `~/.claude/CLAUDE.md` sections that name the repository, files under `.claude/` that git
+// does not track, hooks only in a local settings file, and MCP servers the repository's instructions name that are
+// configured only for this user. Personal text is read here and matched against the repository's own identifiers;
+// only names, counts, line numbers and the matched repository identifiers leave this module, never personal text.
+// Runtime imports: node:* and sibling modules only.
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { parseFrontmatter } from './frontmatter.mjs';
+import { readText } from './files.mjs';
+import { matchesAny } from './globs.mjs';
+import { readRules } from './loadmodel.mjs';
+import { joinPath } from './paths.mjs';
+import { memorySlugs } from './settings.mjs';
+
+/** Directory names too common to tie a text to one repository. */
+const GENERIC = new Set(`src lib libs test tests spec specs e2e docs doc bin scripts script tools tool build dist out
+public assets static config configs conf app apps packages package pkg internal cmd examples example vendor
+node_modules github vscode idea claude ci types typings utils util helpers common shared core api web ui server client
+frontend backend data fixtures mocks mock tmp temp cache logs log res resources include includes main java kotlin go
+python js ts css styles images img fonts i18n locales migrations db sql deploy infra docker k8s scripts tasks jobs
+components pages views models controllers services service handlers routes middleware hooks store stores plugins
+plugin modules module features feature layouts templates template site website www home index readme changelog
+license notes archive old new misc other extra local dev prod test-utils testing benchmark benchmarks bench`.split(/\s+/));
+/** npm script names too common to identify a repository. */
+const GENERIC_SCRIPTS = new Set(['test', 'build', 'lint', 'dev', 'start', 'format', 'prepare', 'serve', 'watch', 'clean', 'check', 'typecheck', 'preview', 'release', 'deploy', 'ci', 'coverage', 'e2e', 'fmt', 'install', 'postinstall', 'pretest', 'posttest', 'prebuild', 'postbuild']);
+const MAX_IDS = 400;
+const NOTE_TYPES = ['project', 'reference', 'feedback', 'user'];
+
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function gitOut(root, args) {
+  try {
+    return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return '';
+  }
+}
+
+function readJsonFile(abs) {
+  try {
+    return JSON.parse(readFileSync(abs, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The repository's identifiers: names (folder, `origin` remote, package names; matched as words) and distinctive
+ * paths and npm scripts (matched as written). Generic names (`src`, `docs`, `test` …) are left out.
+ */
+export function repoIdentifiers(root, files) {
+  const names = new Set();
+  const addName = (n) => {
+    const v = String(n ?? '').replace(/^@[^/]+\//, '').trim();
+    if (v.length >= 4 && !GENERIC.has(v.toLowerCase())) names.add(v);
+  };
+  let real = root;
+  try {
+    real = realpathSync(root);
+  } catch {
+    // keep root
+  }
+  addName(basename(real));
+  const remote = gitOut(root, ['remote', 'get-url', 'origin']);
+  const m = /[/:]([^/:]+?)(?:\.git)?$/.exec(remote);
+  if (m) addName(m[1]);
+
+  const pool = files.git ? files.tracked : files.all;
+  const paths = new Set();
+  const scripts = new Set();
+  for (const rel of pool) {
+    const parts = rel.split('/');
+    if (parts.length >= 2 && !parts[0].startsWith('.')) {
+      const top = parts[0];
+      if (!GENERIC.has(top.toLowerCase()) && top.length >= 4) paths.add(`${top}/`);
+      if (parts.length >= 3 && !parts[1].startsWith('.')) {
+        const two = `${parts[0]}/${parts[1]}`;
+        if (!(GENERIC.has(parts[0].toLowerCase()) && GENERIC.has(parts[1].toLowerCase()))) paths.add(two);
+      }
+    }
+    if (basename(rel) === 'package.json' && !rel.includes('node_modules/') && !rel.startsWith('tests/fixtures/')) {
+      const pkg = readJsonFile(join(root, rel));
+      if (pkg?.name) addName(pkg.name);
+      if (rel === 'package.json' && pkg?.scripts && typeof pkg.scripts === 'object') {
+        for (const s of Object.keys(pkg.scripts)) if (!GENERIC_SCRIPTS.has(s) && s.length >= 4) scripts.add(s);
+      }
+    }
+    if (paths.size > MAX_IDS) break;
+  }
+  return { names: [...names].sort(), paths: [...paths].sort().slice(0, MAX_IDS), scripts: [...scripts].sort() };
+}
+
+/** Repository identifiers that occur in `text`: names as whole words, paths as written, scripts after `run`. */
+export function matchIdentifiers(text, ids) {
+  const hits = new Set();
+  for (const n of ids.names) if (new RegExp(`(?<![\\w-])${esc(n)}(?![\\w-])`, 'i').test(text)) hits.add(n);
+  for (const p of ids.paths) {
+    const body = p.endsWith('/') ? p.slice(0, -1) : p;
+    if (new RegExp(`(?<![\\w./-])${esc(body)}(?:/|(?![\\w.-]))`).test(text)) hits.add(p);
+  }
+  for (const s of ids.scripts) if (new RegExp(`\\b(?:npm|pnpm|yarn|bun)\\s+(?:run\\s+)?${esc(s)}(?![\\w:-])`).test(text)) hits.add(`npm run ${s}`);
+  return [...hits].sort();
+}
+
+/** A text names the repository when it matches one of its names, or two of its paths and scripts. */
+function namesRepo(hits, ids) {
+  const nameHits = hits.filter((h) => ids.names.includes(h));
+  return nameHits.length > 0 || hits.length - nameHits.length >= 2;
+}
+
+/** `#`..`###` sections of a Markdown text, with their 1-based start line. */
+function sections(text) {
+  const out = [];
+  let cur = { line: 1, lines: [] };
+  out.push(cur);
+  text.split('\n').forEach((line, i) => {
+    if (/^#{1,3}\s+\S/.test(line)) {
+      cur = { line: i + 1, lines: [] };
+      out.push(cur);
+    }
+    cur.lines.push(line);
+  });
+  return out.map((s) => ({ line: s.line, text: s.lines.join('\n') })).filter((s) => s.text.trim() !== '');
+}
+
+/**
+ * A memory note's type: top-level `type:`, or `type:` nested under `metadata:` (the layout Claude
+ * Code writes). The frontmatter parser leaves nested mappings uninterpreted, so the nested key is
+ * read from the raw lines.
+ */
+function noteType(text) {
+  const fm = parseFrontmatter(text);
+  if (typeof fm.data?.type === 'string') return fm.data.type.toLowerCase();
+  const head = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text.replace(/^\uFEFF/, ''));
+  if (!head) return '';
+  let inMeta = false;
+  for (const line of head[1].split(/\r?\n/)) {
+    if (/^metadata:\s*$/.test(line)) inMeta = true;
+    else if (/^\S/.test(line)) inMeta = false;
+    else if (inMeta) {
+      const m = /^\s+type:\s*["']?([A-Za-z]+)["']?\s*(?:#.*)?$/.exec(line);
+      if (m) return m[1].toLowerCase();
+    }
+  }
+  return '';
+}
+
+/** Notes of the project's auto memory, by type (the index file `MEMORY.md` excluded). */
+function memoryNotes(root, home) {
+  for (const slug of memorySlugs(root)) {
+    const dir = join(home, '.claude', 'projects', slug, 'memory');
+    if (!existsSync(dir) || !statSync(dir).isDirectory()) continue;
+    const byType = Object.fromEntries([...NOTE_TYPES, 'other'].map((t) => [t, 0]));
+    let chars = 0;
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith('.md') || name === 'MEMORY.md') continue;
+      const text = readText(dir, name, { within: null });
+      if (text === null) continue;
+      chars += text.length;
+      const type = noteType(text);
+      byType[NOTE_TYPES.includes(type) ? type : 'other'] += 1;
+    }
+    const total = Object.values(byType).reduce((a, b) => a + b, 0);
+    if (total === 0) return null;
+    return { path: '~/.claude/projects/<project>/memory/', byType, total, chars };
+  }
+  return null;
+}
+
+/** Personal skills whose text names this repository. */
+function personalSkills(home, ids) {
+  const base = join(home, '.claude', 'skills');
+  if (!existsSync(base)) return [];
+  const out = [];
+  for (const name of readdirSync(base).sort()) {
+    if (name === 'synced') continue; // skills synced from claude.ai, not authored here
+    const text = readText(base, `${name}/SKILL.md`, { within: null });
+    if (text === null) continue;
+    const hits = matchIdentifiers(text, ids);
+    if (namesRepo(hits, ids)) out.push({ kind: 'skill', path: `~/.claude/skills/${name}/SKILL.md`, name, matched: hits.slice(0, 3) });
+  }
+  return out;
+}
+
+/** Personal rules that load in this repository through `paths`, or whose text names it. */
+function personalRules(home, files, ids) {
+  const pool = [...(files.git ? files.tracked : files.all)];
+  const out = [];
+  for (const rule of readRules(home, '', { within: null })) {
+    if (rule.skipped) continue;
+    const path = `~/${rule.rel}`;
+    if (rule.globs !== null) {
+      const hit = pool.find((rel) => matchesAny(rel, rule.globs));
+      if (hit) {
+        out.push({ kind: 'rule-paths', path, matched: [hit], globs: rule.globs.slice(0, 3) });
+        continue;
+      }
+    }
+    const hits = matchIdentifiers(rule.body ?? '', ids);
+    if (namesRepo(hits, ids)) out.push({ kind: 'rule', path, matched: hits.slice(0, 3) });
+  }
+  return out;
+}
+
+/** Sections of `~/.claude/CLAUDE.md` that name this repository. */
+function personalClaudeMd(home, ids) {
+  const text = readText(home, '.claude/CLAUDE.md', { within: null });
+  if (text === null) return [];
+  const out = [];
+  for (const s of sections(text)) {
+    const hits = matchIdentifiers(s.text, ids);
+    if (namesRepo(hits, ids)) out.push({ kind: 'claude-md', path: '~/.claude/CLAUDE.md', line: s.line, matched: hits.slice(0, 3) });
+  }
+  return out;
+}
+
+const CLAUDE_DIRS = ['skills', 'rules', 'commands', 'agents'];
+
+/** Files under `<dir>/.claude/{skills,rules,commands,agents}` on disk that git does not track. Git repositories only. */
+function untrackedClaudeFiles(root, files, dirs) {
+  if (!files.git) return [];
+  const out = [];
+  for (const d of dirs) {
+    for (const sub of CLAUDE_DIRS) {
+      const rel = joinPath(d, `.claude/${sub}`);
+      const abs = join(root, rel);
+      if (!existsSync(abs)) continue;
+      const found = [];
+      const walk = (a, r, depth) => {
+        if (depth > 4) return;
+        for (const e of readdirSync(a, { withFileTypes: true })) {
+          const childRel = `${r}/${e.name}`;
+          if (e.isDirectory()) walk(join(a, e.name), childRel, depth + 1);
+          else if (e.isFile() && !files.tracked.has(childRel)) found.push(childRel);
+        }
+      };
+      walk(abs, rel, 0);
+      if (found.length) out.push({ kind: 'untracked', path: rel, count: found.length, matched: found.sort().slice(0, 3) });
+    }
+  }
+  return out;
+}
+
+/** Hook events in a start directory's `.claude/settings.local.json` that its shared settings do not have. */
+function localOnlyHooks(settings) {
+  const out = [];
+  for (const s of settings) {
+    const local = Object.keys(s.local?.hooks ?? {});
+    const shared = new Set(Object.keys(s.shared?.hooks ?? {}));
+    const only = local.filter((e) => !shared.has(e)).sort();
+    if (only.length && !s.localTracked) out.push({ kind: 'local-hooks', path: s.localPath, matched: only.slice(0, 5) });
+  }
+  return out;
+}
+
+/** MCP server names the repository's instructions name that only this user's `~/.claude.json` configures. */
+function personalMcp(root, home, texts) {
+  const user = readJsonFile(join(home, '.claude.json'));
+  if (!user || typeof user !== 'object') return [];
+  const names = new Set(Object.keys(user.mcpServers ?? {}));
+  for (const key of [resolve(root), (() => { try { return realpathSync(root); } catch { return root; } })()]) {
+    for (const n of Object.keys(user.projects?.[key]?.mcpServers ?? {})) names.add(n);
+  }
+  const shared = new Set(Object.keys(readJsonFile(join(root, '.mcp.json'))?.mcpServers ?? {}));
+  const out = [];
+  for (const name of [...names].sort()) {
+    if (shared.has(name) || name.length < 3) continue;
+    const re = new RegExp(`mcp__${esc(name)}(?:__|\\b)|(?<![\\w-])${esc(name)}(?![\\w-])[^\\n]{0,30}\\bMCP\\b|\\bMCP\\b[^\\n]{0,30}(?<![\\w-])${esc(name)}(?![\\w-])`, 'i');
+    const where = [...texts.keys()].sort().find((p) => re.test(texts.get(p)));
+    if (where) out.push({ kind: 'mcp', path: '~/.claude.json', name, matched: [where] });
+  }
+  return out;
+}
+
+/**
+ * Everything PB029 reports, from facts `collect` already holds plus the personal files it reads here.
+ * `texts` maps repository instruction files to their text; `settings` are the per-directory settings of `collect`.
+ */
+export function personalKnowledge(root, { home, files, dirs, settings, texts }) {
+  if (!home) return { ids: null, items: [] };
+  const ids = repoIdentifiers(root, files);
+  const items = [];
+  const memory = memoryNotes(root, home);
+  if (memory) items.push({ kind: 'memory', ...memory });
+  items.push(...personalSkills(home, ids), ...personalRules(home, files, ids), ...personalClaudeMd(home, ids));
+  items.push(...untrackedClaudeFiles(root, files, dirs), ...localOnlyHooks(settings), ...personalMcp(root, home, texts));
+  return { ids: { names: ids.names.length, paths: ids.paths.length, scripts: ids.scripts.length }, items };
+}
