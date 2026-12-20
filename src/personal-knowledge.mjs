@@ -197,30 +197,41 @@ function personalSkills(home, ids) {
   return out;
 }
 
-/** True when the glob's literal leading folders are a distinctive path of the repository. */
-function ownsGlob(glob, ids) {
+/**
+ * True when the glob starts with literal folders that hold files of the repository (`dirs`) and not all of them are
+ * generic: `billing/**` or `src/billing/**` is rooted in the repository; `src/**`, and a glob that starts with `**`,
+ * are not.
+ */
+function ownsGlob(glob, dirs) {
   const segs = [];
-  for (const seg of glob.replace(/^\.\//, '').split('/')) {
+  for (const seg of glob.replace(/^\.\//, '').split('/').slice(0, -1)) {
     if (/[*?[{]/.test(seg)) break;
     segs.push(seg);
   }
-  for (let n = Math.min(segs.length, 2); n >= 1; n--) {
-    const prefix = segs.slice(0, n).join('/');
-    if (ids.paths.includes(n === 1 ? `${prefix}/` : prefix)) return true;
+  return segs.length > 0 && dirs.has(segs.join('/')) && segs.some((s) => !GENERIC.has(s.toLowerCase()));
+}
+
+/** Every folder that holds a file of the pool, as a relative path. */
+function folders(pool) {
+  const out = new Set();
+  for (const rel of pool) {
+    const parts = rel.split('/');
+    for (let n = 1; n < parts.length; n++) out.add(parts.slice(0, n).join('/'));
   }
-  return false;
+  return out;
 }
 
 /** Personal rules that load in this repository through a `paths` glob rooted in it, or whose text names it. */
 function personalRules(home, files, ids) {
   const pool = [...(files.git ? files.tracked : files.all)];
+  const dirs = folders(pool);
   const out = [];
   for (const rule of readRules(home, '', { within: null })) {
     if (rule.skipped) continue;
     const path = `~/${rule.rel}`;
     // a broad glob (`**/*.ts`) fits every repository of its kind; only a glob rooted in a distinctive path of this one
     // (`billing/**`) ties the rule to it
-    const own = rule.globs?.filter((g) => ownsGlob(g, ids)) ?? [];
+    const own = rule.globs?.filter((g) => ownsGlob(g, dirs)) ?? [];
     if (own.length) {
       const hit = pool.find((rel) => matchesAny(rel, own));
       if (hit) {
@@ -239,10 +250,13 @@ function personalClaudeMd(home, ids) {
   const text = readText(home, '.claude/CLAUDE.md', { within: null });
   if (text === null) return [];
   const out = [];
+  const seen = new Map();
   for (const s of sections(text)) {
+    const nth = (seen.get(s.heading) ?? 0) + 1; // the same heading twice ("## Commands") stays two sections
+    seen.set(s.heading, nth);
     const hits = matchIdentifiers(s.text, ids);
-    // `section` (its first line) only keys the fingerprint, which is a hash; it never enters the result
-    if (namesRepo(hits, ids)) out.push({ kind: 'claude-md', path: '~/.claude/CLAUDE.md', line: s.line, section: s.heading, matched: hits.slice(0, 3) });
+    // `section` (first line and its occurrence) only keys the fingerprint, which is a hash; it never enters the result
+    if (namesRepo(hits, ids)) out.push({ kind: 'claude-md', path: '~/.claude/CLAUDE.md', line: s.line, section: `${s.heading}#${nth}`, matched: hits.slice(0, 3) });
   }
   return out;
 }

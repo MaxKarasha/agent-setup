@@ -217,3 +217,22 @@ test('PB029: an unreadable personal folder does not stop the scan', () => {
   const home = makeHome({ '.claude/skills': 'a file, not a folder' });
   assert.equal(pb029(scan(root, { home })).length, 0);
 });
+
+test('PB029 rule-paths: a short folder, and a folder past the identifier cap, still root a rule in the repository', () => {
+  const files = Object.fromEntries(Array.from({ length: 450 }, (_, i) => [`area${String(i).padStart(3, '0')}/x/a.md`, '']));
+  const root = makeRepo({ ...files, ...REPO, 'ops/deploy.sh': '', 'zeta-billing/a.md': '' });
+  const home = makeHome({
+    '.claude/rules/ops.md': '---\npaths:\n  - "ops/**"\n---\nx\n',
+    '.claude/rules/zeta.md': '---\npaths:\n  - "zeta-billing/**"\n---\nx\n',
+    '.claude/rules/src.md': '---\npaths:\n  - "src/**"\n---\nx\n',
+  });
+  assert.deepEqual(pb029(scan(root, { home })).map((f) => f.file).sort(), ['~/.claude/rules/ops.md', '~/.claude/rules/zeta.md']);
+});
+
+test('PB029 claude-md: two sections with the same heading get different fingerprints', () => {
+  const root = makeRepo(REPO);
+  const home = makeHome({ '.claude/CLAUDE.md': '# A\n\n## Commands\n\nledgerly\n\n# B\n\n## Commands\n\nledgerly\n' });
+  const fps = pb029(scan(root, { home })).map((f) => f.fingerprint);
+  assert.equal(fps.length, 2);
+  assert.notEqual(fps[0], fps[1]);
+});

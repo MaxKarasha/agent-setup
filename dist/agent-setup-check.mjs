@@ -2141,25 +2141,30 @@ function personalSkills(home, ids) {
   }
   return out;
 }
-function ownsGlob(glob, ids) {
+function ownsGlob(glob, dirs) {
   const segs = [];
-  for (const seg of glob.replace(/^\.\//, "").split("/")) {
+  for (const seg of glob.replace(/^\.\//, "").split("/").slice(0, -1)) {
     if (/[*?[{]/.test(seg)) break;
     segs.push(seg);
   }
-  for (let n = Math.min(segs.length, 2); n >= 1; n--) {
-    const prefix = segs.slice(0, n).join("/");
-    if (ids.paths.includes(n === 1 ? `${prefix}/` : prefix)) return true;
+  return segs.length > 0 && dirs.has(segs.join("/")) && segs.some((s) => !GENERIC.has(s.toLowerCase()));
+}
+function folders(pool) {
+  const out = /* @__PURE__ */ new Set();
+  for (const rel of pool) {
+    const parts = rel.split("/");
+    for (let n = 1; n < parts.length; n++) out.add(parts.slice(0, n).join("/"));
   }
-  return false;
+  return out;
 }
 function personalRules(home, files, ids) {
   const pool = [...files.git ? files.tracked : files.all];
+  const dirs = folders(pool);
   const out = [];
   for (const rule of readRules(home, "", { within: null })) {
     if (rule.skipped) continue;
     const path = `~/${rule.rel}`;
-    const own = rule.globs?.filter((g) => ownsGlob(g, ids)) ?? [];
+    const own = rule.globs?.filter((g) => ownsGlob(g, dirs)) ?? [];
     if (own.length) {
       const hit = pool.find((rel) => matchesAny(rel, own));
       if (hit) {
@@ -2176,9 +2181,12 @@ function personalClaudeMd(home, ids) {
   const text2 = readText(home, ".claude/CLAUDE.md", { within: null });
   if (text2 === null) return [];
   const out = [];
+  const seen = /* @__PURE__ */ new Map();
   for (const s of sections(text2)) {
+    const nth = (seen.get(s.heading) ?? 0) + 1;
+    seen.set(s.heading, nth);
     const hits = matchIdentifiers(s.text, ids);
-    if (namesRepo(hits, ids)) out.push({ kind: "claude-md", path: "~/.claude/CLAUDE.md", line: s.line, section: s.heading, matched: hits.slice(0, 3) });
+    if (namesRepo(hits, ids)) out.push({ kind: "claude-md", path: "~/.claude/CLAUDE.md", line: s.line, section: `${s.heading}#${nth}`, matched: hits.slice(0, 3) });
   }
   return out;
 }
@@ -3177,7 +3185,7 @@ var CATALOG = Object.freeze([
     "medium",
     "Knowledge about this repository lives only on this machine: auto-memory notes, a personal skill, rule or `~/.claude/CLAUDE.md` section that names it, `.claude/` files git does not track, local-only hooks, or an MCP server the instructions name that only this user configured. Teammates' sessions never get it.",
     "Move what the team needs into the repository: a line in `CLAUDE.md`, a rule in `.claude/rules/`, a skill in `.claude/skills/`, hooks in the shared `.claude/settings.json`, the server in `.mcp.json` (credentials from the environment, never in the file). Keep what is truly personal and record a `keep` verdict.",
-    "Read on this machine only: notes in `~/.claude/projects/<project>/memory/` (index `MEMORY.md` excluded), counted by type; a personal skill, rule or `~/.claude/CLAUDE.md` section that names the repository (its folder, remote or root package name, or two of its distinctive paths and npm scripts); a personal rule whose `paths` glob is rooted in a distinctive folder of the repository; files under `.claude/{skills,rules,commands,agents}` that git neither tracks nor ignores; hook events in an untracked `.claude/settings.local.json` that the shared settings lack; an MCP server in `~/.claude.json` (user or local scope) that an instruction file names and `.mcp.json` lacks. Only names, counts, lines and the matched repository identifiers are reported, never personal text. `check` does not run it: the result depends on the machine.",
+    "Read on this machine only: notes in `~/.claude/projects/<project>/memory/` (index `MEMORY.md` excluded), counted by type; a personal skill, rule or `~/.claude/CLAUDE.md` section that names the repository (its folder, remote or root package name, or two of its distinctive paths and npm scripts); a personal rule whose `paths` glob is rooted in a non-generic folder of the repository; files under `.claude/{skills,rules,commands,agents}` that git neither tracks nor ignores; hook events in an untracked `.claude/settings.local.json` that the shared settings lack; an MCP server in `~/.claude.json` (user or local scope) that an instruction file names and `.mcp.json` lacks. Only names, counts, lines and the matched repository identifiers are reported, never personal text. `check` does not run it: the result depends on the machine.",
     "The note, skill or rule is about you, not the repository (preferences, your own shortcuts), or it holds a credential: keep it personal."
   ),
   llm(

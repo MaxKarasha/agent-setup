@@ -494,9 +494,9 @@ machine only:
   folder, its `origin` remote or the root `package.json` name, four characters or longer and not generic, matched as a
   word) or two of its distinctive paths (a top-level folder with its trailing `/`, or two leading folders) and
   non-generic root npm scripts (`npm run <script>`). Nested manifests add no name, so a workspace package called
-  `auth` does not tie the word to the repository. A personal rule whose `paths` glob is rooted in a distinctive folder
-  of the repository (`billing/**`) and matches one of its files is reported whatever its text says; a broad glob
-  (`**/*.ts`) is not. Severity medium, low for a `CLAUDE.md` section;
+  `auth` does not tie the word to the repository. A personal rule whose `paths` glob starts with literal folders that
+  hold files of the repository, not all of them generic (`billing/**`, `src/billing/**`, `ops/**`), and matches one of
+  its files is reported whatever its text says; a broad glob (`**/*.ts`, `src/**`) is not. Severity medium, low for a `CLAUDE.md` section;
 - files under `.claude/{skills,rules,commands,agents}` of a start directory that git does not track and does not ignore,
   and that `.agent-setup.json` does not exclude (git repositories only). Severity medium;
 - hook events in an untracked `.claude/settings.local.json` that the shared `.claude/settings.json` of the same
