@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.0 (2026-12-20)
 
 - PB029 personal-only knowledge: knowledge about the repository that lives only on this machine. The scan reports
   this project's auto-memory notes (by type; `user` notes left out), personal skills, rules and `~/.claude/CLAUDE.md`
