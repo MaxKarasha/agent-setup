@@ -1,15 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { validatePlugin } from '../tools/validate-plugin.mjs';
-import { ROOT } from './helpers.mjs';
+import { ROOT, tempDir } from './helpers.mjs';
 
 /** Temp copy of the plugin-relevant parts of the repo, safe to mutate. */
 function pluginCopy() {
-  const dir = mkdtempSync(join(tmpdir(), 'agent-setup-plugin-'));
+  const dir = tempDir('agent-setup-plugin-');
   for (const name of ['.claude-plugin', 'plugin', 'package.json', 'README.md']) {
     cpSync(join(ROOT, name), join(dir, name), { recursive: true });
   }

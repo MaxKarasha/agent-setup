@@ -1,8 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { listFiles, isIgnored, readText, readTextState } from '../src/files.mjs';
 import { scan } from '../src/scan.mjs';
@@ -16,7 +15,7 @@ import { makeRepo, materialize, materializeNoGit, tempDir } from './helpers.mjs'
 const SKILL = '.claude/skills/demo/SKILL.md';
 
 function tmp(prefix = 'agent-setup-core-') {
-  return mkdtempSync(join(tmpdir(), prefix));
+  return tempDir(prefix);
 }
 
 // --- tokens ---------------------------------------------------------------
