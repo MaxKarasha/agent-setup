@@ -1,15 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { listFiles } from '../src/files.mjs';
 import { loadConfig } from '../src/config.mjs';
 import { locales } from '../src/locales/index.mjs';
 import { extractImports, lazyAreas, pathRules, startupSet, stripHtmlComments, truncation } from '../src/loadmodel.mjs';
-import { makeRepo, materializeBloated } from './helpers.mjs';
+import { makeRepo, materializeBloated, tempDir } from './helpers.mjs';
 
-const tmpHome = () => mkdtempSync(join(tmpdir(), 'agent-setup-home-'));
+const tmpHome = () => tempDir('agent-setup-home-');
 
 /** Context as the scanner builds it; `home` keeps the tests away from the real home directory. */
 function ctxFor(root, { config = loadConfig(root), home = tmpHome(), ...rest } = {}) {
