@@ -1,6 +1,6 @@
 {
   "name": "@maxkarasha/agent-setup",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Audit how a repository's Claude Code instructions load into context.",
   "type": "module",
   "license": "MIT",
