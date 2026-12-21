@@ -4821,8 +4821,7 @@ function resultFindings(core) {
   let findings = deterministicFindings(core, { config: core.config });
   let candidates = candidatesOf(core);
   if (core.area !== null) {
-    const inArea = new Set(core.startDirs.flatMap((d) => d.startup.map((f) => f.path)));
-    const keep = (file) => file === null || inArea.has(file) || core.area === "" || file.startsWith(`${core.area}/`);
+    const keep = (file) => core.area === "" || typeof file === "string" && file.startsWith(`${core.area}/`);
     findings = findings.filter((f) => keep(f.file));
     candidates = candidates.filter((c) => keep(c.file));
   }

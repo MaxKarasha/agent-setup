@@ -381,13 +381,16 @@ export function scan(root, opts = {}) {
   });
 }
 
-/** Findings and candidates; with `area` set, only those in the area or its startup set. */
+/**
+ * Findings and candidates; with `area` set, only those on files under the area. Findings on ancestor files (the root
+ * `CLAUDE.md`, the root settings) and findings without a file belong to the root, whose owner judges them from the full
+ * scan: an area scan that repeated them would give every area the same verdicts to write.
+ */
 function resultFindings(core) {
   let findings = deterministicFindings(core, { config: core.config });
   let candidates = candidatesOf(core);
   if (core.area !== null) {
-    const inArea = new Set(core.startDirs.flatMap((d) => d.startup.map((f) => f.path)));
-    const keep = (file) => file === null || inArea.has(file) || core.area === '' || file.startsWith(`${core.area}/`);
+    const keep = (file) => core.area === '' || (typeof file === 'string' && file.startsWith(`${core.area}/`));
     findings = findings.filter((f) => keep(f.file));
     candidates = candidates.filter((c) => keep(c.file));
   }

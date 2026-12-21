@@ -299,9 +299,20 @@ test('start directories: the root plus every area; --start and --area narrow the
   assert.deepEqual(run(root, { startDirs: ['web'] }).startDirs.map((d) => d.dir), ['web']);
   const area = run(root, { area: 'api' });
   assert.equal(area.area, 'api');
-  assert.ok(area.findings.every((f) => f.file === null || f.file.startsWith('api/') || area.startDirs[0].startup.some((s) => s.path === f.file)));
+  assert.ok(area.findings.every((f) => f.file !== null && f.file.startsWith('api/')));
   const web = run(root).startDirs.find((d) => d.dir === 'web');
   assert.ok(web.budget.over && web.budget.label === 'estimated');
+});
+
+test('--area keeps only findings on files under the area; ancestor files stay with the root', () => {
+  const root = materializeBloated();
+  const full = run(root);
+  assert.ok(full.findings.some((f) => f.file === 'CLAUDE.md'), 'control: the root file has findings');
+  const web = run(root, { area: 'web' });
+  assert.ok(web.findings.length > 0);
+  assert.ok(web.findings.every((f) => f.file !== null && f.file.startsWith('web/')), web.findings.map((f) => f.file).join(', '));
+  assert.ok(web.findings.some((f) => f.id === 'PB018'), 'the area keeps its own budget finding');
+  assert.ok(web.candidates.every((c) => c.file.startsWith('web/')));
 });
 
 test('config.ignore removes paths from the scan: globs and directory prefixes', () => {
