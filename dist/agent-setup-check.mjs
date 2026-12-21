@@ -105,7 +105,8 @@ var EFFORT = {
   PB109: "S",
   PB110: "M",
   PB111: "S",
-  PB112: "L"
+  PB112: "L",
+  PB113: "S"
 };
 var det = (id, name, severity, summary, fix, signal, whenNot) => ({ id, name, severity, kind: "det", effort: EFFORT[id], summary, fix, signal, whenNot, docRef: `#${id.toLowerCase()}-${name}` });
 var llm = (id, name, severity, summary, fix, signal, whenNot) => ({ id, name, severity, kind: "llm", effort: EFFORT[id], summary, fix, signal, whenNot, docRef: "#model-judged-smells" });
@@ -489,6 +490,15 @@ var CATALOG = Object.freeze([
     "Classify the cause (absence, conflict, defiance) and fix accordingly: make the rule reachable, resolve the contradiction (another instruction, or a legacy marker against the dominant code pattern), or enforce it with a hook or permission.",
     "Session events that contradict a rule in the instruction files.",
     "The rule was changed after those sessions."
+  ),
+  llm(
+    "PB113",
+    "rule-misses-named-files",
+    "medium",
+    "A path rule names files its own `paths` globs do not match, so the rule does not load while those files are edited.",
+    "Widen the globs to the files the rule is about, or move the part about the other files to a rule whose globs match them.",
+    "A `.claude/rules` file with `paths` names, in backticks, repository files (by path, or by a file name shared by at most three files) that none of its globs match, relative to the folder that holds `.claude/`.",
+    "The rule names the file as an example, as something it does not cover, or as a file to read rather than to edit."
   )
 ]);
 var byId = (id) => CATALOG.find((c) => c.id === id) ?? null;
@@ -4673,6 +4683,53 @@ function sections2(text2) {
   });
   return out;
 }
+var MAX_NAME_MATCHES = 3;
+function ruleCoverageCandidates(core) {
+  const files = [...core.files.git ? core.files.tracked : core.files.all];
+  const byName = /* @__PURE__ */ new Map();
+  for (const f of files) {
+    const name = f.slice(f.lastIndexOf("/") + 1);
+    if (!byName.has(name)) byName.set(name, []);
+    byName.get(name).push(f);
+  }
+  const resolve6 = (t) => {
+    if (t.includes("/")) {
+      const hits2 = files.filter((f) => f === t || f.endsWith(`/${t}`));
+      return hits2.length <= MAX_NAME_MATCHES ? hits2 : [];
+    }
+    const hits = /\.[A-Za-z0-9]{1,6}$/.test(t) ? byName.get(t) ?? [] : [];
+    return hits.length <= MAX_NAME_MATCHES ? hits : [];
+  };
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const rule of core.startDirs.flatMap((d) => d.pathRules)) {
+    if (seen.has(rule.path) || rule.parseError || !rule.globs?.length) continue;
+    seen.add(rule.path);
+    const at2 = rule.path.indexOf(".claude/");
+    const base = at2 > 0 ? rule.path.slice(0, at2 - 1) : "";
+    const lines = (readText(core.root, rule.path) ?? "").replace(/\r\n/g, "\n").split("\n");
+    let start = 0;
+    if (lines[0]?.trim() === "---") start = lines.findIndex((l, i) => i > 0 && l.trim() === "---") + 1;
+    const missed = [];
+    let firstLine = null;
+    for (let i = Math.max(start, 0); i < lines.length; i++) {
+      for (const m of lines[i].matchAll(/`([^`\s]+)`/g)) {
+        const t = m[1].replace(/^\.\//, "");
+        for (const f of resolve6(t)) {
+          if (base && !f.startsWith(`${base}/`)) continue;
+          const rel = base ? f.slice(base.length + 1) : f;
+          if (matchesAny(rel, rule.globs) || missed.includes(f)) continue;
+          missed.push(f);
+          firstLine ??= i + 1;
+        }
+      }
+    }
+    if (missed.length) {
+      out.push({ id: "PB113", file: rule.path, line: firstLine, detail: `${rule.path} names ${missed.slice(0, 5).join(", ")}${missed.length > 5 ? ` and ${missed.length - 5} more` : ""} but its paths (${rule.globs.join(", ")}) do not match ${missed.length === 1 ? "it" : "them"}` });
+    }
+  }
+  return out;
+}
 function candidatesOf(core) {
   const out = [];
   for (const o of core.overlap) {
@@ -4697,6 +4754,7 @@ function candidatesOf(core) {
   for (const b of blind.values()) {
     out.push({ id: "PB108", file: b.file, line: b.line, detail: `${b.targets.join(", ")} named without saying when to read: ${quote(b.text)}` });
   }
+  out.push(...ruleCoverageCandidates(core));
   for (const [file, { text: text2, alwaysOn }] of core.texts) {
     if (!alwaysOn) continue;
     for (const s of sections2(text2)) {

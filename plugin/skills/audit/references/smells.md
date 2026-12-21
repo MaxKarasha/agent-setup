@@ -52,6 +52,7 @@ Effort is the estimated cost to apply the usual fix: S under an hour, M a few ho
 | [PB110](#pb110-missing-review-step) | missing-review-step | low | M | model | Judgement rules exist but nothing applies them before commit or merge. |
 | [PB111](#pb111-dead-rule-config-overlap) | dead-rule-config-overlap | low | S | model | A prose rule restates what a formatter or compiler setting already enforces. |
 | [PB112](#pb112-rule-violated-in-sessions) | rule-violated-in-sessions | high | L | model | Session history shows the agent acting against a rule. |
+| [PB113](#pb113-rule-misses-named-files) | rule-misses-named-files | medium | S | model | A path rule names files its own `paths` globs do not match, so the rule does not load while those files are edited. |
 
 ## PB001 eager-import
 
@@ -513,4 +514,15 @@ Session history shows the agent acting against a rule.
 - **Signal:** Session events that contradict a rule in the instruction files.
 - **Fix:** Classify the cause (absence, conflict, defiance) and fix accordingly: make the rule reachable, resolve the contradiction (another instruction, or a legacy marker against the dominant code pattern), or enforce it with a hook or permission.
 - **When not to act:** The rule was changed after those sessions.
+- **Why it matters:** [docs/semantics.md#model-judged-smells](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#model-judged-smells)
+
+## PB113 rule-misses-named-files
+
+Severity medium, judged by the model; effort S (under an hour, estimated).
+
+A path rule names files its own `paths` globs do not match, so the rule does not load while those files are edited.
+
+- **Signal:** A `.claude/rules` file with `paths` names, in backticks, repository files (by path, or by a file name shared by at most three files) that none of its globs match, relative to the folder that holds `.claude/`.
+- **Fix:** Widen the globs to the files the rule is about, or move the part about the other files to a rule whose globs match them.
+- **When not to act:** The rule names the file as an example, as something it does not cover, or as a file to read rather than to edit.
 - **Why it matters:** [docs/semantics.md#model-judged-smells](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#model-judged-smells)

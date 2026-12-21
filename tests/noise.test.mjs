@@ -182,3 +182,27 @@ test('PB001: removing a data import names the start-file lines that rely on its 
   assert.match(f.evidence, /relies on its keys: CLAUDE\.md:5/);
   assert.doesNotMatch(f.evidence, /CLAUDE\.md:6/, 'generic keys (name, path) do not count');
 });
+
+const pb113 = (files) => run(makeRepo({ 'CLAUDE.md': '# Root\n', ...files })).candidates.filter((c) => c.id === 'PB113');
+const AUTH_FILES = {
+  'api/auth/ClaimsHandler.cs': 'x\n',
+  'api/users/UserRepository.cs': 'x\n',
+  'api/users/ContactRepository.cs': 'x\n',
+};
+
+test('PB113: a path rule whose globs miss a file the rule names is a candidate', () => {
+  const found = pb113({
+    ...AUTH_FILES,
+    '.claude/rules/auth.md': '---\npaths: ["api/auth/**"]\n---\n# Auth\n\nClaims come from `ClaimsHandler.cs`.\nUsers are read in `UserRepository.cs` and `api/users/ContactRepository.cs`.\n',
+  });
+  assert.equal(found.length, 1);
+  assert.equal(found[0].file, '.claude/rules/auth.md');
+  assert.equal(found[0].line, 7);
+  assert.match(found[0].detail, /names api\/users\/UserRepository\.cs, api\/users\/ContactRepository\.cs but its paths \(api\/auth\/\*\*\) do not match/);
+});
+
+test('PB113: no candidate when the globs cover every named file, or the names resolve to nothing', () => {
+  assert.deepEqual(pb113({ ...AUTH_FILES, '.claude/rules/auth.md': '---\npaths: ["api/**"]\n---\nSee `UserRepository.cs` and `ClaimsHandler.cs`.\n' }), []);
+  assert.deepEqual(pb113({ ...AUTH_FILES, '.claude/rules/auth.md': '---\npaths: ["api/auth/**"]\n---\nNever add `LegacyHandler.cs` again.\n' }), []);
+  assert.deepEqual(pb113({ ...AUTH_FILES, '.claude/rules/all.md': 'No paths: `UserRepository.cs`.\n' }), [], 'a rule without paths loads always');
+});

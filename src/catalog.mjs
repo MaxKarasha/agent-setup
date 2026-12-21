@@ -10,7 +10,7 @@ const EFFORT = {
   PB011: 'M', PB012: 'M', PB013: 'S', PB014: 'S', PB015: 'S', PB016: 'S', PB017: 'S', PB018: 'M', PB019: 'S', PB020: 'S',
   PB021: 'M', PB022: 'S', PB023: 'S', PB024: 'S', PB025: 'M', PB026: 'S', PB027: 'S', PB028: 'M', PB029: 'S', PB030: 'S',
   PB101: 'M', PB102: 'M', PB103: 'S', PB104: 'S', PB105: 'S', PB106: 'M', PB107: 'S', PB108: 'S', PB109: 'S', PB110: 'M',
-  PB111: 'S', PB112: 'L',
+  PB111: 'S', PB112: 'L', PB113: 'S',
 };
 export const EFFORTS = { S: 'under an hour', M: 'a few hours to a day', L: 'more than a day' };
 
@@ -236,6 +236,11 @@ export const CATALOG = Object.freeze([
     'Classify the cause (absence, conflict, defiance) and fix accordingly: make the rule reachable, resolve the contradiction (another instruction, or a legacy marker against the dominant code pattern), or enforce it with a hook or permission.',
     'Session events that contradict a rule in the instruction files.',
     'The rule was changed after those sessions.'),
+  llm('PB113', 'rule-misses-named-files', 'medium',
+    'A path rule names files its own `paths` globs do not match, so the rule does not load while those files are edited.',
+    'Widen the globs to the files the rule is about, or move the part about the other files to a rule whose globs match them.',
+    'A `.claude/rules` file with `paths` names, in backticks, repository files (by path, or by a file name shared by at most three files) that none of its globs match, relative to the folder that holds `.claude/`.',
+    'The rule names the file as an example, as something it does not cover, or as a file to read rather than to edit.'),
 ]);
 
 export const byId = (id) => CATALOG.find((c) => c.id === id) ?? null;

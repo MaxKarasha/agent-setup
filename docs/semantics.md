@@ -581,7 +581,8 @@ meant for the team is the user's call: a personal rule may be ignored on purpose
 
 ## Model-judged smells
 
-`PB101`–`PB112` are not computed by the scanner. The scanner lists `candidates` (config overlap for PB111, pointer
-lines without a trigger for PB108, large sections of always-on files for PB106), and the `audit` skill judges them
+`PB101`–`PB113` are not computed by the scanner. The scanner lists `candidates` (config overlap for PB111, pointer
+lines without a trigger for PB108, large sections of always-on files for PB106, path rules whose globs miss the
+repository files they name in backticks for PB113), and the `audit` skill judges them
 with the model, quoting the evidence line. Their definitions are in
 [plugin/skills/audit/references/smells.md](../plugin/skills/audit/references/smells.md).

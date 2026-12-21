@@ -20,7 +20,7 @@ Where each value comes from:
   remembered: the first 12 hex characters of SHA-1 over `<id>|<file>|<key>` (`-` for a null file), with one key per
   kind of finding, copied exactly from the file:
   - section-level (PB102, PB106): the section's heading line, `#` marks included;
-  - line-level (PB101, PB103, PB104, PB105, PB107, PB108, PB111, PB112): the rule's line, trimmed; for a pair (PB103,
+  - line-level (PB101, PB103, PB104, PB105, PB107, PB108, PB111, PB112, PB113): the rule's line, trimmed; for a pair (PB103,
     PB107) the line in the finding's `file`;
   - PB109: the legacy pattern's identifier (class, function or API name); PB110: the word `review-step`.
 

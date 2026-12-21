@@ -228,7 +228,8 @@
                 "PB109",
                 "PB110",
                 "PB111",
-                "PB112"
+                "PB112",
+                "PB113"
               ]
             },
             "description": "Ids of findings of this report."
@@ -322,7 +323,8 @@
             "PB109",
             "PB110",
             "PB111",
-            "PB112"
+            "PB112",
+            "PB113"
           ]
         },
         "severity": {

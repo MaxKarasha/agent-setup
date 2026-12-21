@@ -73,7 +73,7 @@ test('catalog: ids are unique, PB0xx deterministic and PB1xx model-judged, every
     for (const k of ['name', 'summary', 'fix', 'signal', 'whenNot', 'docRef']) assert.ok(c[k], `${c.id}.${k}`);
   }
   assert.equal(CATALOG.filter((c) => c.kind === 'det').length, 30);
-  assert.equal(CATALOG.filter((c) => c.kind === 'llm').length, 12);
+  assert.equal(CATALOG.filter((c) => c.kind === 'llm').length, 13);
 });
 
 test('fingerprint: 12 hex digits of id, file and identity key', () => {
