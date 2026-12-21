@@ -1,7 +1,7 @@
 // Catalogued findings from the facts `collect` gathers (src/scan.mjs), plus the candidates the model judges into
 // PB1xx findings. The builders live in src/findings/*.mjs, one file per concern. Runtime imports: sibling modules only.
-import { DEFAULT_ENFORCE, SEVERITIES } from './catalog.mjs';
-import { ignoreMatcher } from './globs.mjs';
+import { SEVERITIES } from './catalog.mjs';
+import { keptBy } from './verdicts.mjs';
 import { fingerprint, quote } from './findings/common.mjs';
 import { loadingFindings } from './findings/loading.mjs';
 import { pointerFindings } from './findings/pointers.mjs';
@@ -29,19 +29,13 @@ const rank = (s) => SEVERITIES.indexOf(s);
 export function deterministicFindings(core, ctx = {}) {
   const config = ctx.config ?? core.config;
   const generated = new Set(core.interop?.generated ?? []);
-  const keeps = (config.verdicts ?? []).filter((v) => v && v.decision === 'keep');
-  const kept = new Set(keeps.filter((v) => typeof v.fingerprint === 'string').map((v) => v.fingerprint));
-  // a glob verdict never silences a finding the team enforces
-  const enforced = (id) => (config.checks?.[id] ?? (DEFAULT_ENFORCE.includes(id) ? 'enforce' : 'warn')) === 'enforce';
-  const byGlob = keeps.filter((v) => typeof v.smell === 'string' && v.paths !== undefined && !enforced(v.smell))
-    .map((v) => ({ smell: v.smell, match: ignoreMatcher(typeof v.paths === 'string' ? [v.paths] : v.paths) }));
-  const keptByGlob = (f) => typeof f.file === 'string' && byGlob.some((g) => g.smell === f.id && g.match(f.file));
+  const kept = keptBy(config);
   const all = [...loadingFindings(core), ...pointerFindings(core), ...knowledgeFindings(core), ...settingsFindings(core), ...subdirectoryFindings(core), ...personalFindings(core), ...ignoredFindings(core)];
   const seen = new Set();
   const out = [];
   for (const f of all) {
     if (CONTENT_SMELLS.has(f.id) && generated.has(f.file)) continue;
-    if (kept.has(f.fingerprint) || keptByGlob(f)) continue;
+    if (kept(f)) continue;
     const key = `${f.id}|${f.file}|${f.line}|${f.message}`;
     if (seen.has(key)) continue;
     seen.add(key);

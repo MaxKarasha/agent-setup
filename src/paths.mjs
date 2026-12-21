@@ -12,8 +12,9 @@ export const isExcluded = (rel) => rel.split('/').some((s) => EXCLUDED_DIRS.has(
 const TEMPLATE_DIR = /^(?:_?templates?|skeletons?|scaffold(?:s|ing)?|blueprints?|boilerplates?)$/i;
 
 /**
- * True when a directory segment of `rel` (not the file name) names a template folder. An instruction file there is a
- * template to copy, not a place sessions start, and its pointers resolve only after the copy.
+ * True when a directory segment of `rel` (not the file name) is named like a template folder. The name alone does
+ * not make a template (Django and Helm keep live code in `templates/`): the scan also needs an `@import` there that
+ * resolves to nothing (`templateDirs` in src/scan.mjs).
  */
 export const isTemplatePath = (rel) => rel.split('/').slice(0, -1).some((s) => TEMPLATE_DIR.test(s));
 

@@ -8,8 +8,9 @@ import { extractImports, stripHtmlCommentsMapped, truncation } from '../loadmode
 import { proseLinesOf } from '../pointers.mjs';
 import { isMixedConcern } from '../globs.mjs';
 import { charCount } from '../tokens.mjs';
-import { areaOf, dirOf, isTemplatePath, joinPath, showDir } from '../paths.mjs';
-import { ARCHIVE_DIR, PROSE_EXT, finding, fmt, lineAt, lineOf, plural, quote } from './common.mjs';
+import { keptBy } from '../verdicts.mjs';
+import { areaOf, dirOf, joinPath, showDir } from '../paths.mjs';
+import { ARCHIVE_DIR, PROSE_EXT, atStartDir, finding, fmt, inTemplateDir, lineAt, lineOf, plural, quote } from './common.mjs';
 
 const BIG_IMPORT_TOKENS = 1000;
 const LATE_SHARE = 0.7;
@@ -129,7 +130,7 @@ function importFindings(core) {
   for (const d of core.startDirs) {
     for (const f of [...d.startup, ...d.lazy.flatMap((a) => a.files)]) {
       const key = `${f.importedBy}>${f.path}`;
-      if (f.reason !== 'import' || f.personal || f.status !== 'missing' || seenMissing.has(key) || isTemplatePath(f.importedBy)) continue;
+      if (f.reason !== 'import' || f.personal || f.status !== 'missing' || seenMissing.has(key) || inTemplateDir(core, f.importedBy)) continue;
       seenMissing.add(key);
       const site = importSite(core.root, f.importedBy, f.path);
       out.push(finding('PB007', {
@@ -337,28 +338,43 @@ function budgetFindings(core) {
     } else below.get(up.dir).push(d.dir);
   }
 
-  const out = [];
-  for (const d of over) {
-    if (!reported.has(d.dir)) continue;
+  const byDir = new Map(over.map((d) => [d.dir, d]));
+  const make = (d, dirs) => {
     const b = d.budget;
     const committed = committedOf(d);
     const own = joinPath(d.dir, 'CLAUDE.md');
     const file = committed.some((f) => f.path === own) ? own : (committed[0]?.path ?? null);
     const top = [...committed].sort((a, b2) => b2.tokens - a.tokens).slice(0, 3).map((f) => `${f.path} ${fmt(f.tokens)}`);
-    const clear = b.tokens > b.limit * 1.2;
-    const dirs = (below.get(d.dir) ?? []).sort();
+    const clearOf = (x) => x.budget.tokens > x.budget.limit * 1.2;
+    const folded = dirs.map((x) => byDir.get(x));
+    // the finding speaks for the folded directories too: high when any of them is clearly over
+    const clear = clearOf(d) || folded.some(clearOf);
+    const largest = folded.reduce((m, x) => (x.budget.tokens > (m?.budget.tokens ?? b.tokens) ? x : m), null);
     const named = dirs.slice(0, MAX_BELOW_NAMED).map(showDir).join(', ') + (dirs.length > MAX_BELOW_NAMED ? ` and ${dirs.length - MAX_BELOW_NAMED} more` : '');
-    const tail = dirs.length ? ` The same files also load in ${plural(dirs.length, 'start directory', 'start directories')} below it (${named}), which add their own files on top.` : '';
-    out.push(finding('PB018', {
+    const tail = dirs.length
+      ? ` The same files also load in ${plural(dirs.length, 'start directory', 'start directories')} below it (${named}), which add their own files on top${largest ? `; the largest, ${showDir(largest.dir)}, loads ${fmt(largest.budget.tokens)}` : ''}.`
+      : '';
+    return atStartDir(finding('PB018', {
       key: `start:${d.dir}`,
       file,
       line: null,
-      message: `A session started in ${showDir(d.dir)} loads ${fmt(b.tokens)} estimated tokens of committed instructions before the first prompt; the class ${b.class} budget is ${fmt(b.limit)}${clear ? '' : ' (over by less than the estimate\'s 20% error margin)'}.${tail}`,
+      message: `A session started in ${showDir(d.dir)} loads ${fmt(b.tokens)} estimated tokens of committed instructions before the first prompt; the class ${b.class} budget is ${fmt(b.limit)}${clearOf(d) ? '' : ' (over by less than the estimate\'s 20% error margin)'}.${tail}`,
       evidence: `largest startup files (estimated tokens): ${top.join('; ')}`,
       tokens: b.tokens - b.limit,
       severity: clear ? 'high' : 'medium',
       confidence: clear ? 'high' : 'medium',
-    }));
+    }), d.dir);
+  };
+
+  // A kept ancestor finding must not hide what was folded into it: those directories come back on their own.
+  const kept = keptBy(core.config);
+  const out = [];
+  for (const d of over) {
+    if (!reported.has(d.dir)) continue;
+    const dirs = (below.get(d.dir) ?? []).sort();
+    const f = make(d, dirs);
+    out.push(f);
+    if (dirs.length && kept(f)) for (const x of dirs) out.push(make(byDir.get(x), []));
   }
   return out;
 }

@@ -107,6 +107,7 @@ const SCANNER_IDS = new Set(CATALOG.filter((c) => c.kind === 'det').map((c) => c
  */
 function globVerdictProblem(v, i) {
   if (v.smell === undefined && v.paths === undefined) return `verdicts[${i}] needs a fingerprint, or smell and paths`;
+  if (v.smell === undefined || v.paths === undefined) return `verdicts[${i}] needs both smell and paths for a verdict by path glob`;
   if (typeof v.smell !== 'string' || !SCANNER_IDS.has(v.smell)) return `verdicts[${i}].smell must be a scanner finding id (PB0xx), got ${describe(v.smell)}`;
   if (DEFAULT_ENFORCE.includes(v.smell)) return `verdicts[${i}].smell: ${v.smell} is enforced by default (it loses or leaks instructions); keep it by fingerprint, one finding at a time`;
   const globs = typeof v.paths === 'string' ? [v.paths] : v.paths;
@@ -148,10 +149,11 @@ export function configProblem(user) {
     for (let i = 0; i < user.verdicts.length; i++) {
       const v = user.verdicts[i];
       if (!isPlainObject(v)) return `verdicts[${i}] must be an object, got ${describe(v)}`;
-      if (v.fingerprint === undefined) {
+      if (v.fingerprint === undefined || v.smell !== undefined || v.paths !== undefined) {
         const problem = globVerdictProblem(v, i);
         if (problem) return problem;
-      } else if (typeof v.fingerprint !== 'string') return `verdicts[${i}].fingerprint must be a string`;
+      }
+      if (v.fingerprint !== undefined && typeof v.fingerprint !== 'string') return `verdicts[${i}].fingerprint must be a string`;
       if (typeof v.decision !== 'string') return `verdicts[${i}].decision must be a string`;
     }
   }

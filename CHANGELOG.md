@@ -8,12 +8,14 @@ findings to 3.
 - PB018 is reported once, on the start directory whose own files cause the overrun. A directory below a start
   directory that is already over, whose own files stay within the budget, is named in that ancestor's finding ("the
   same files also load in N start directories below it") instead of getting its own, so a short `CLAUDE.md` in a
-  project folder adds no finding. A directory whose own files alone exceed the budget is still reported.
-- Folders named `templates`, `skeleton`, `scaffold`, `blueprint` or `boilerplate` are not default start directories,
-  and pointers and `@imports` in files under them are not checked for PB007: they resolve only after the template is
-  copied. `startDirs` can still name such a folder.
+  project folder adds no finding. A directory whose own files alone exceed the budget is still reported; the
+  ancestor's finding is high when any directory in it is clearly over; keeping it brings those directories back.
+- Template folders are not default start directories, and pointers and `@imports` in them are not checked for
+  PB007: a folder named `templates`, `skeleton`, `scaffold`, `blueprint` or `boilerplate` whose `CLAUDE.md` has an
+  `@import` that resolves only after the template is copied. A folder that is only named `templates` stays a normal
+  area, and `startDirs` can still name a template folder.
 - `keep` verdicts by smell and path glob: `{"smell": "PB018", "paths": "packages/**", "decision": "keep", "reason":
-  "…"}` keeps every finding of that smell under the glob. The reason is required; the verdict is refused for the
+  "…"}` keeps every finding of that smell whose file or start directory matches the glob. The reason is required; the verdict is refused for the
   smells `check` enforces by default and has no effect on a smell a team sets to `enforce`.
 - PB002 for a `CLAUDE.md` over 200 lines is low when the file is an area's (it costs only the sessions that start in
   or touch the area), and stays medium for a file every root session loads.

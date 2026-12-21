@@ -2,13 +2,13 @@
 // the audit skill read. The result never holds a raw secret: settings appear as counts and redacted strings only, and
 // every string of the result passes through `redactSecretsStrict` at the end. Nothing is written into the repository. Runtime imports: node:* and sibling modules only.
 import { homedir } from 'node:os';
-import { basename } from 'node:path';
+import { basename, posix } from 'node:path';
 import { listFiles, readText, takeLinksOutside } from './files.mjs';
 import { loadConfig } from './config.mjs';
 import { PACKAGE } from './package.mjs';
 import { ignoreMatcher } from './globs.mjs';
 import { locales } from './locales/index.mjs';
-import { lazyAreas, pathRules, startupSet } from './loadmodel.mjs';
+import { extractImports, lazyAreas, pathRules, startupSet, stripHtmlComments } from './loadmodel.mjs';
 import { listSkills } from './skills.mjs';
 import { personalKnowledge } from './personal-knowledge.mjs';
 import { ignoredInstructions } from './ignored-instructions.mjs';
@@ -20,7 +20,7 @@ import { profile } from './profile.mjs';
 import { frameworkDrift } from './drift.mjs';
 import { interop } from './interop.mjs';
 import { configOverlap } from './overlap.mjs';
-import { areaOf, isExcluded, isTemplatePath, joinPath } from './paths.mjs';
+import { areaOf, dirOf, isExcluded, isTemplatePath, joinPath } from './paths.mjs';
 import { charCount, estimateTokens } from './tokens.mjs';
 import { deterministicFindings, candidatesOf } from './findings.mjs';
 import { ARCHIVE_DIR, PROSE_EXT, permissionCount } from './findings/common.mjs';
@@ -63,11 +63,37 @@ export function inventory(root, config, exclude = []) {
   return { git: files.git, tracked: new Set([...files.tracked].filter(keep)), all: new Set([...files.all].filter(keep)) };
 }
 
-/** Directories with their own CLAUDE.md (or .claude/CLAUDE.md), below the root; not those inside a template folder. */
-function areaDirs(files) {
+/**
+ * Template folders: a `CLAUDE.md` under a folder named like a template (`templates/`, `scaffold/` …, not inside
+ * `.claude/`) that has an `@import` resolving to nothing. Its imports resolve only after the folder is copied into
+ * another repository, so it is not a place sessions start and its pointers are not checked. A folder that is only
+ * named `templates` (Django views, Helm charts) has imports that resolve, or none, and stays a normal area.
+ */
+function templateDirs(root, files) {
   const out = new Set();
   for (const rel of files.all) {
-    if (isExcluded(rel) || isTemplatePath(rel) || basename(rel) !== 'CLAUDE.md') continue;
+    if (basename(rel) !== 'CLAUDE.md' || isExcluded(rel) || !isTemplatePath(rel) || rel.split('/').includes('.claude')) continue;
+    const text = readText(root, rel);
+    if (text === null) continue;
+    const dir = dirOf(rel);
+    const missing = extractImports(stripHtmlComments(text)).some(({ target }) => {
+      if (target.startsWith('~/') || target.startsWith('/')) return false;
+      const path = posix.normalize(posix.join(dir, target));
+      return !files.all.has(path) && ![...files.all].some((f) => f.startsWith(`${path}/`));
+    });
+    if (missing) out.add(dir);
+  }
+  return out;
+}
+
+/** True when `rel` lies in one of the template folders `dirs`. */
+const inTemplates = (dirs, rel) => [...dirs].some((d) => rel === d || rel.startsWith(`${d}/`));
+
+/** Directories with their own CLAUDE.md (or .claude/CLAUDE.md), below the root; not those inside a template folder. */
+function areaDirs(files, templates = new Set()) {
+  const out = new Set();
+  for (const rel of files.all) {
+    if (isExcluded(rel) || inTemplates(templates, rel) || basename(rel) !== 'CLAUDE.md') continue;
     const a = areaOf(rel);
     if (a !== '') out.add(a);
   }
@@ -244,8 +270,11 @@ export function collect(root, { runHooks = false, startDirs = null, area = null,
   const loc = locales(config.locales);
   const ctx = { config, files, loc, listSkills, home };
   const prof = profile(root, files, config);
-  const areas = areaDirs(files);
-  const requested = area !== null ? [area] : (startDirs ?? config.startDirs ?? ['', ...areas]);
+  const named = area !== null ? [area] : (startDirs ?? config.startDirs ?? null);
+  // a template folder the user names as a start directory is a live folder to them
+  const templates = new Set([...templateDirs(root, files)].filter((d) => !(named ?? []).map(normDir).some((n) => n === d || n.startsWith(`${d}/`))));
+  const areas = areaDirs(files, templates);
+  const requested = named ?? ['', ...areas];
   const dirs = [...new Set(requested.map(normDir))].map((d) => startDirOf(root, d, ctx, prof.class));
 
   const inter = interop(root, files);
@@ -263,6 +292,7 @@ export function collect(root, { runHooks = false, startDirs = null, area = null,
     loc,
     home,
     area: area === null ? null : normDir(area),
+    templateDirs: [...templates].sort(),
     profile: prof,
     areas,
     startDirs: dirs,

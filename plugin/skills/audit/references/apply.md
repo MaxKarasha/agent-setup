@@ -130,5 +130,6 @@ changes, the fingerprint changes and the finding is judged again.
 When the user keeps the same scanner smell for a whole folder for one reason (PB018 or PB027 in every project under
 `packages/`, because the team starts at the root), offer one glob verdict instead of one per finding:
 `{"smell": "PB018", "paths": "packages/**", "decision": "keep", "reason": "<the user's reason>", "by": …, "date": …}`.
-It covers future directories under the glob too; say so. The scanner refuses it for PB003, PB008, PB010, PB015 and
+The glob matches the finding's file and, for PB018, PB027 and PB028, its start directory. It covers future
+directories under the glob too; say so. The scanner refuses it for PB003, PB008, PB010, PB015 and
 PB019, and ignores it for a smell the team enforces.
