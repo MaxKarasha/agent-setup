@@ -13,6 +13,7 @@
 // The only writes are the baseline, and only on `updateBaseline` or `prune`. Runtime imports: node:* and sibling modules only.
 import { lstatSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { DEFAULT_ENFORCE } from './catalog.mjs';
 import { loadConfig } from './config.mjs';
 import { readText } from './files.mjs';
 import { maturity } from './maturity.mjs';
@@ -21,8 +22,8 @@ import { scan, VERSION } from './scan.mjs';
 
 export const BASELINE_FILE = '.agent-setup-baseline.json';
 export const BASELINE_VERSION = 1;
-/** Findings that fail the build unless the configuration or the baseline says otherwise. */
-export const DEFAULT_ENFORCE = ['PB003', 'PB008', 'PB010', 'PB015', 'PB019'];
+/** Findings that fail the build unless the configuration or the baseline says otherwise (defined with the catalog). */
+export { DEFAULT_ENFORCE };
 /**
  * Findings about files only this machine has (PB029 personal files, PB030 files git ignores): `scan` and the report
  * show them, `check` never does.

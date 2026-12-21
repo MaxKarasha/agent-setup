@@ -62,6 +62,437 @@ function factsNotice(factsMeasured, version = installedClaudeVersion) {
 }
 var clean = (s) => String(s).replace(/[^\w.+\- ()]/g, "").slice(0, 40);
 
+// src/catalog.mjs
+var EFFORT = {
+  PB001: "S",
+  PB002: "M",
+  PB003: "M",
+  PB004: "S",
+  PB005: "S",
+  PB006: "S",
+  PB007: "S",
+  PB008: "S",
+  PB009: "M",
+  PB010: "S",
+  PB011: "M",
+  PB012: "M",
+  PB013: "S",
+  PB014: "S",
+  PB015: "S",
+  PB016: "S",
+  PB017: "S",
+  PB018: "M",
+  PB019: "S",
+  PB020: "S",
+  PB021: "M",
+  PB022: "S",
+  PB023: "S",
+  PB024: "S",
+  PB025: "M",
+  PB026: "S",
+  PB027: "S",
+  PB028: "M",
+  PB029: "S",
+  PB030: "S",
+  PB101: "M",
+  PB102: "M",
+  PB103: "S",
+  PB104: "S",
+  PB105: "S",
+  PB106: "M",
+  PB107: "S",
+  PB108: "S",
+  PB109: "S",
+  PB110: "M",
+  PB111: "S",
+  PB112: "L"
+};
+var det = (id, name, severity, summary, fix, signal, whenNot) => ({ id, name, severity, kind: "det", effort: EFFORT[id], summary, fix, signal, whenNot, docRef: `#${id.toLowerCase()}-${name}` });
+var llm = (id, name, severity, summary, fix, signal, whenNot) => ({ id, name, severity, kind: "llm", effort: EFFORT[id], summary, fix, signal, whenNot, docRef: "#model-judged-smells" });
+var SEVERITIES = ["critical", "high", "medium", "low"];
+var DEFAULT_ENFORCE = ["PB003", "PB008", "PB010", "PB015", "PB019"];
+var CATALOG = Object.freeze([
+  det(
+    "PB001",
+    "eager-import",
+    "high",
+    "An `@import` in a startup file pulls a data file, a large document or history into every session.",
+    "Replace the `@import` with a routing row that says when to read the file; keep `@import` for text the start file would hold anyway.",
+    "A startup file imports a non-prose file (YAML, JSON, CSV …), an archive or ADR record, or a file of 1,000 or more estimated tokens. High from 1,000 tokens, medium below. A `CLAUDE.md` (or `.claude/CLAUDE.md`) that imports the `AGENTS.md` next to it is the documented bridge to a shared instruction file and is not reported; what that `AGENTS.md` imports is.",
+    "The imported file is short prose that every session needs (commands, guardrails): importing it only splits the start file."
+  ),
+  det(
+    "PB002",
+    "context-bloat",
+    "medium",
+    "An instruction file is longer than the documented target: a start file over 200 lines, or a lazily loaded file over 30,000 characters.",
+    "Move task-only sections behind routing rows, path rules or nested `CLAUDE.md` files; delete what the code already says.",
+    "A startup file (`CLAUDE.md`, rule without `paths`, import) has more than `claudeMdLineWarn` lines (200), or a lazy file has more than `lazyCharWarn` characters (30,000) and is not cut.",
+    "The extra lines are a table or list that every session needs and that cannot be found from the code."
+  ),
+  det(
+    "PB003",
+    "truncation-loss",
+    "high",
+    "A lazily loaded file is longer than the size cap, so the model receives only its start; the rest, rules included, never reaches it.",
+    "Split the file below the cap (nested area files or topic documents behind routing rows); move safety rules to the top or into the root `CLAUDE.md`.",
+    "A nested `CLAUDE.md`, its imports or a path rule exceeds the truncation limit. High at the configured window's limit, critical when a safety rule sits past the cut, medium when only 200K-window models cut it.",
+    "Nobody on the team uses a model with the smaller window (medium findings only), and the lost tail holds nothing anyone needs."
+  ),
+  det(
+    "PB004",
+    "late-safety-rule",
+    "low",
+    'A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of a long lazily loaded file (nested `CLAUDE.md`, its imports, a path rule) that is already past half of the size cap. That tail is what the cap cuts first if the file grows. Position itself has no measured effect on adherence (a study of 1,650 Claude Code sessions found none).',
+    "Keep guardrails out of the tail: split the file, or move them to the root `CLAUDE.md`.",
+    "A lazily loaded file over 200 lines whose injected text (frontmatter and HTML comments stripped) is between half of the configured truncation limit and the limit itself (75,000 to 150,000 chars by default; a file over it is PB003) has a safety keyword after 70% of its lines. Startup files are not checked: they were delivered whole up to 45,000 chars (larger not tested).",
+    "The keyword is part of an example or a quoted message, not a rule."
+  ),
+  det(
+    "PB005",
+    "over-broad-trigger",
+    "high",
+    "A pointer tells the agent to read a large document before any edit or task, so it loads for work that never needed it.",
+    'Route by section and kind of work: "Changing SCSS → `docs/style.md` §6", not "read X before editing any file".',
+    'A line with an over-broad phrase ("before editing any file", "always read", "перед будь-якою правкою") points to a file over 10,000 characters.',
+    "The target is short, or truly every change needs all of it."
+  ),
+  det(
+    "PB006",
+    "over-loading",
+    "medium",
+    "A path rule matches far more files than its content concerns, so it loads on most edits in its area.",
+    "Narrow the glob to the files the rule is about, or turn the rule into a routing row triggered by the kind of work.",
+    "A path rule matches more than 30 tracked files and either has a mixed-concern glob or matches at least half of the files under its directory.",
+    "The rule genuinely applies to every matching file (for example a directory-wide convention)."
+  ),
+  det(
+    "PB007",
+    "broken-pointer",
+    "medium",
+    "An instruction file points to a file that does not exist in the repository.",
+    "Fix the path or delete the line.",
+    'A markdown link, backticked path or `@import` in an instruction file resolves to nothing under the repository root. Targets inside paths excluded with `ignore` in `.agent-setup.json` are not reported. Prose that only looks like a pointer is not reported either. A word rule acts only on the words right next to the target, in the same clause (a line that says "old" or "optional" about something else still points at the file): "e.g." or "such as" before it, "generated" before or after it, "the old" before it or "are gone" after it, "(if it exists)" or "(optional)" right after it, "create" before it, "in owner/repo" after it, "a separate repository" (or "окремий репозиторій") before it in the same sentence. Other rules: a route template segment (`users/:id`), a host name as the first segment (`cdn.example.com/x.json`), a path starting with `/` on a line about a URL the application serves, a path that exists below another directory, a dependency directory, a build or output directory that is a known one at the root or is gitignored, a bare extension, a module specifier or user-created dot directory, a code symbol (`file.rs::fn()`), a path with an environment variable or `~`, a machine-local file (`*.local.*`), a placeholder name (`useX`, `XX`, `my-feature`; case-sensitive, so `ux`, `linux` and `index` are real), an abbreviated path (`a/.../b.java`), a template date or bracket (`YYYY-MM-DD`, `use[Name].ts`), a dot directory the repository does not have (not `.claude`, `.github`, `.agents`, `.codex`, `.gemini`, `.cursor` and the like), a `../` path that leaves the repository, a pointer or `@import` written in a vendored or built file or under a template folder (`templates/`, `scaffold/`, `boilerplate/` …), and a bare file name in backticks with no cue to read it ("see", "see also", "read", "X is in", a label before a colon).',
+    "The target is generated by a build step and the line says so."
+  ),
+  det(
+    "PB008",
+    "unshared-pointer",
+    "high",
+    "An instruction file points to a file that exists only on this machine (untracked or gitignored), so teammates and CI get a dangling reference.",
+    "Commit the target, or move the pointer to `CLAUDE.local.md`.",
+    "A pointer resolves to an existing file that git does not track. Targets under build output directories and Claude Code's personal files (`CLAUDE.local.md`, `.claude/settings.local.json`) and targets inside paths excluded with `ignore` in `.agent-setup.json` are not reported; a gitignored target is low confidence.",
+    "The pointer sits in a personal file (`CLAUDE.local.md`) or the target is created by a documented setup step."
+  ),
+  det(
+    "PB009",
+    "mixed-concern-glob",
+    "medium",
+    "A path rule is keyed to a file type that mixes concerns (`*.vue`, `*.tsx`, `*.cs`), so a logic change pulls in style rules and vice versa.",
+    "Trigger the rule by kind of work (a routing row or skill) or narrow the glob to single-concern files (`*.scss`, `*.stories.*`, a directory).",
+    "A `paths:` glob ends in `*.<ext>` where the extension holds markup and logic together.",
+    "The rule is about every aspect of those files (file naming, headers)."
+  ),
+  det(
+    "PB010",
+    "broken-rule-frontmatter",
+    "high",
+    "A `.claude/rules` file has frontmatter that does not parse, so its `paths` are ignored and it loads at every session start.",
+    "Fix the YAML (close the list, quote the globs).",
+    "The frontmatter of a rule file fails to parse.",
+    "Never: a rule that was meant to be always-on should drop the frontmatter instead."
+  ),
+  det(
+    "PB011",
+    "history-in-context",
+    "high",
+    "Decision history (ADR records, superseded decisions) loads at startup or behind an over-broad pointer.",
+    "Keep a current-decisions view (one line per decision in force) in the start path and leave the records where the agent reads them on demand.",
+    "A startup file holds three or more ADR headings or is an ADR record; or an over-broad pointer leads to an ADR record or a document of embedded ADRs. High from 1,000 tokens, medium below.",
+    "The file is a one-line-per-decision index, not the records."
+  ),
+  det(
+    "PB012",
+    "no-decisions-view",
+    "medium",
+    "The repository keeps three or more decision records but no file lists the decisions for a reader.",
+    "Generate an index (README in the ADR folder or a rules index) with one line per decision and its status.",
+    "Three or more ADR files and no index that mentions at least half of them.",
+    "Decisions are embedded in one document that already reads as the list."
+  ),
+  det(
+    "PB013",
+    "adr-status-inconsistent",
+    "low",
+    "Decision records disagree on status: some have none, some use a word no tool understands, or one is superseded by a record that does not exist.",
+    "Give every record a status from one vocabulary (proposed, accepted, rejected, deprecated, superseded by N).",
+    'A record without a status among records with one, an unrecognised status, or "superseded by N" where N is not a record.',
+    "The repository uses its own status words consistently and documents them."
+  ),
+  det(
+    "PB014",
+    "stale-cache",
+    "high",
+    "An instruction file states a framework version the repository no longer uses, and agents tend to follow the file over the code.",
+    "Update or delete the claim; prefer pointing at the manifest over restating versions.",
+    'An explicit "<Framework> <major>" claim in prose disagrees with the major installed or declared for that directory.',
+    "The line describes a deliberate migration target and says so."
+  ),
+  det(
+    "PB015",
+    "secret-in-agent-config",
+    "critical",
+    "A credential sits in an agent configuration or instruction file.",
+    "Rotate the credential, remove it from the file and read it from the environment.",
+    "A known token pattern (GitHub, GitLab, npm, Google, Stripe, Slack, AWS, Figma, `sk-`, JWT, Bearer, private key) in settings, `.mcp.json` or an instruction file.",
+    "Never, a revoked token included: the scanner cannot tell it from a live one."
+  ),
+  det(
+    "PB016",
+    "personal-permission-sprawl",
+    "low",
+    "Permissions live only in one person's local settings, so every teammate approves the same commands again and the team has no shared policy.",
+    "Move common allow rules and every deny rule to the shared `.claude/settings.json`.",
+    "More than 20 local allow rules (a project threshold) while the shared settings have no allow or deny rules.",
+    "A one-person repository."
+  ),
+  det(
+    "PB017",
+    "skill-listing-bloat",
+    "low",
+    "A model-invocable skill has a long description, and every description is in context on every turn.",
+    "Shorten the description to what and when (under 400 characters), or set `disable-model-invocation: true` for skills users call by name.",
+    "A model-invocable skill whose description plus `when_to_use` exceeds `skillDescWarn` characters (400, a project heuristic; the docs cut the listing entry at 1,536).",
+    "The skill is invoked often enough that a precise description pays for itself."
+  ),
+  det(
+    "PB018",
+    "budget-exceeded",
+    "high",
+    "What every session loads before the first prompt exceeds the budget for the repository's class.",
+    "Move task-only material out of the start path (see PB001, PB002, PB005, PB011 findings for the largest pieces).",
+    "Estimated tokens of committed startup files exceed the class budget (S 2,000, M 3,500, L 5,000, XL 6,000). High beyond 20% over the budget, medium within that margin, an assumed estimate error that is not measured. One finding per start directory whose own files cause the overrun: a directory below a start directory that is already over, whose own files stay within the budget, is named in that ancestor's finding instead of getting its own. `check` warns on it by default.",
+    "The team pinned a larger budget in `.agent-setup.json` after measuring."
+  ),
+  det(
+    "PB019",
+    "registry-inconsistent",
+    "medium",
+    "The rule registry references checks or decisions that do not exist or are no longer in force, or reuses an id.",
+    "Fix the row: name an existing check, cite an accepted decision, give each rule a unique id.",
+    "A registry row with a duplicate id, a missing or inactive source ADR, or a check name found nowhere (scripts, CI, hooks, files).",
+    "The check lives outside the repository and the row says where."
+  ),
+  det(
+    "PB020",
+    "hook-output-heavy",
+    "medium",
+    "A SessionStart or UserPromptSubmit hook puts a lot of text into context, or `cat`s a file with no limit, so its cost grows with the file.",
+    "Print a summary or bound the output (`head -n 40`); move the rest to a file the agent reads on demand.",
+    "A hook run (with consent) printed more than `hookOutputWarn` characters (2,000), or a hook `cat`s a file without `head`, `tail` or `cut -c`.",
+    "The output is the one thing every session needs and stays small by design."
+  ),
+  det(
+    "PB021",
+    "init-fossil",
+    "low",
+    "The root `CLAUDE.md` is the file `/init` generated and has not been edited since, while the code kept changing.",
+    "Review it against the current code: keep pitfalls and commands, drop what the code says.",
+    "The root `CLAUDE.md` contains the `/init` header sentence, git history shows one commit for it, and 20 or more commits came after.",
+    "The generated file was reviewed and is still accurate."
+  ),
+  det(
+    "PB022",
+    "no-edit-time-checks",
+    "low",
+    "The repository has a linter or formatter but no hook runs it when the agent edits, so style rules rely on prose.",
+    "Add a PostToolUse hook on Edit|Write that runs the formatter or linter on the changed file.",
+    "Instruction files and a lint/format tool configuration exist, and a start directory's own shared settings have no PreToolUse or PostToolUse hook (the shared `.claude/settings.json` is read from the start directory: settings docs, and measured for an `InstructionsLoaded` hook). One finding lists every such start directory.",
+    "CI or a pre-commit hook already gives the agent the same feedback within the session."
+  ),
+  det(
+    "PB023",
+    "archive-cited-as-current",
+    "medium",
+    "A current instruction points at an archived hand-off, plan or superseded decision as if it were still valid.",
+    "Point at the current source, or mark the line as history.",
+    "A pointer leads into `archive/`, `handoffs/`, `old/`, `deprecated/` (medium confidence), to a dated file (low confidence), or to a superseded or rejected ADR, and the line does not call it history.",
+    'The line explicitly cites the file as history ("superseded", "for background").'
+  ),
+  det(
+    "PB024",
+    "placeholder-in-always-on",
+    "low",
+    "An always-on file holds an unfilled placeholder (`TODO`, `TBD`, `<fill …>`), which costs context and tells the agent nothing.",
+    "Fill it in or delete the line.",
+    "A placeholder that is the whole line, labels it (`TBD: …`), or ends it after a colon (`Deploy: TODO`), in a startup file.",
+    "The word is part of a rule about placeholders."
+  ),
+  det(
+    "PB025",
+    "adr-without-rejected-alternatives",
+    "low",
+    "A decision record does not say which options were rejected and why, so nothing in it answers a re-proposal (one practitioner reports the section stops them; not measured more widely).",
+    'Add an "Alternatives considered" or "Rejected alternatives" section with one reason per option.',
+    "An ADR file without an alternatives heading or bold label. Sections embedded in a larger document are not checked.",
+    "The decision had no real alternative and the record says so."
+  ),
+  det(
+    "PB026",
+    "settings-gotcha",
+    "medium",
+    "A settings file does not do what it looks like: a rule another rule shadows, a redundant rule, a file that does not parse, or a personal file that git publishes.",
+    "Remove the shadowed or redundant rule, fix the JSON, untrack `settings.local.json`.",
+    "An allow rule covered by a deny or ask rule, a Write rule covered by an Edit rule, an unparsable settings file, or a tracked `.claude/settings.local.json`.",
+    "Never for unparsable files; for shadowed rules, when the overlap is intended and commented in the team docs."
+  ),
+  det(
+    "PB027",
+    "guardrail-lost-in-subdirectory",
+    "high",
+    "The shared root `.claude/settings.json` has deny rules or hooks, but a session started in a subdirectory with its own `CLAUDE.md` runs without them. High when deny rules or hooks that can block are lost; low when only other hooks (trackers, loggers, `PostToolUse` checks) are.",
+    "Repeat the guardrails in `<dir>/.claude/settings.json`; for bans that must hold everywhere use managed settings. These remedies are not measured.",
+    "The root shared `.claude/settings.json` has `permissions.deny` entries or hook events and a start directory below the root (its own `CLAUDE.md`, or a `startDirs` entry) has a shared `.claude/settings.json` that lacks some of them. One finding per start directory. Hook events that can block (`PreToolUse`, `UserPromptSubmit`, `Stop`, `PreCompact` and the others the hooks reference marks as blocking, plus `PermissionRequest`) and deny rules are guardrails: severity high. A finding that loses only other events (`PostToolUse`, `SessionStart`, `Notification` …) is severity low and says hooks, not guardrails. The root `settings.local.json` is not a source: it applied in the measurement. Deny rules are not counted when `facts.sharedDenyApplyBelowRoot` is true, hook events not when `facts.sharedSettingsApplyBelowRoot` is true. Measured on Claude Code 2.1.353 for an `InstructionsLoaded` hook and a `Read` deny rule; other rule types untested.",
+    "The subdirectory is never a session start, or the team runs sessions only from the repository root."
+  ),
+  det(
+    "PB028",
+    "ancestor-import-lost",
+    "medium",
+    "A `CLAUDE.md` at the root or in an ancestor directory holds `@imports`, but a session started in a subdirectory does not receive them.",
+    "Put what the area needs in its own `CLAUDE.md`, or route to the document with a trigger row there.",
+    "A `CLAUDE.md` or `.claude/CLAUDE.md` at the root or in an ancestor of a start directory has `@imports` of existing files, and a start directory exists below it. One finding per importing file and start directory. Silent when `facts.ancestorImportsLoad` is true. Severity high when the file is a bridge (it imports the `AGENTS.md` next to it and has at most about 200 characters of text of its own): below it none of the shared instructions arrive; medium otherwise. Measured on Claude Code 2.1.353, 5 runs; the bridge case once more with an `InstructionsLoaded` hook.",
+    "Nobody starts sessions in that subdirectory, the imported text is also in the area's own `CLAUDE.md`, or the user sets `instructionFiles` to `claude-md-and-agents-md` (the documentation says every `AGENTS.md` above the working directory then loads; not measured here)."
+  ),
+  det(
+    "PB029",
+    "personal-only-knowledge",
+    "medium",
+    "Knowledge about this repository lives only on this machine: auto-memory notes, a personal skill, rule or `~/.claude/CLAUDE.md` section that names it, `.claude/` files git does not track, local-only hooks, or an MCP server the instructions name that only this user configured. Teammates' sessions never get it.",
+    "Move what the team needs into the repository: a line in `CLAUDE.md`, a rule in `.claude/rules/`, a skill in `.claude/skills/`, hooks in the shared `.claude/settings.json`, the server in `.mcp.json` (credentials from the environment, never in the file). Keep what is truly personal and record a `keep` verdict.",
+    "Read on this machine only: notes in `~/.claude/projects/<project>/memory/` (index `MEMORY.md` excluded), counted by type; a personal skill, rule or `~/.claude/CLAUDE.md` section that names the repository (its folder, remote or root package name, or two of its distinctive paths and npm scripts); a personal rule whose `paths` glob is rooted in a non-generic folder of the repository; files under `.claude/{skills,rules,commands,agents}` that git neither tracks nor ignores; hook events in an untracked `.claude/settings.local.json` that the shared settings lack; an MCP server in `~/.claude.json` (user or local scope) that an instruction file names and `.mcp.json` lacks. Only names, counts, lines and the matched repository identifiers are reported, never personal text. `check` does not run it: the result depends on the machine.",
+    "The note, skill or rule is about you, not the repository (preferences, your own shortcuts), or it holds a credential: keep it personal."
+  ),
+  det(
+    "PB030",
+    "ignored-instruction-file",
+    "high",
+    "An instruction file (a rule, skill, command, subagent, `CLAUDE.md`, `AGENTS.md` or the shared `.claude/settings.json`) exists on this machine, but git ignores it: teammates and CI never get it.",
+    "Add a `.gitignore` exception for the folder (`!**/.claude/rules/`) and commit the files, or move what is personal to `~/.claude/` or `CLAUDE.local.md`.",
+    "Read on this machine only: Markdown files under `<dir>/.claude/{rules,skills,commands,agents}` (not in `node_modules`, `__pycache__`, `.venv`, `.cache`, `dist` or `build`), and `<dir>/CLAUDE.md`, `<dir>/.claude/CLAUDE.md`, `<dir>/AGENTS.md`, `<dir>/.claude/settings.json`, for the root and each start directory, that are on disk and that `git ls-files --others --ignored --exclude-standard` lists. One finding per folder or single file, with the `.gitignore` line that ignores it. The scan result also lists, in `gitignored.dirs`, the `.claude/rules` and `.claude/skills` folders where a new file would be ignored. `check` does not run it: the files exist only on this machine.",
+    "The file is personal on purpose: move it to `~/.claude/` or `CLAUDE.local.md`, or record a `keep` verdict."
+  ),
+  llm(
+    "PB101",
+    "lint-leakage",
+    "medium",
+    "Prose states a rule a linter or formatter could enforce.",
+    "Enforce it with the tool and delete the prose, or keep one line that names the command.",
+    "A mechanical style rule (naming, formatting, import order) in an instruction file.",
+    "No tool in the stack can express the rule."
+  ),
+  llm(
+    "PB102",
+    "skill-leakage",
+    "medium",
+    "A step-by-step procedure sits in an always-on file instead of a skill.",
+    "Move the procedure into a user- or model-invocable skill and keep a one-line pointer.",
+    "A numbered procedure of several steps in a startup file.",
+    "The procedure is two or three lines that every session uses."
+  ),
+  llm(
+    "PB103",
+    "conflicting-instructions",
+    "high",
+    "Two loaded instructions contradict each other; the model may follow either.",
+    "Keep one, delete the other, or scope each to where it applies.",
+    "Two rules in files that load together give opposite directions.",
+    "The rules apply to different paths and the files say so."
+  ),
+  llm(
+    "PB104",
+    "no-op-instruction",
+    "low",
+    'An instruction the model follows anyway ("write clean code") costs context and changes nothing.',
+    "Delete it.",
+    "A generic quality statement with no project-specific content.",
+    "The line carries a project-specific twist."
+  ),
+  llm(
+    "PB105",
+    "rule-without-reason",
+    "low",
+    "A hard rule gives no reason, so the agent cannot judge edge cases.",
+    "Add the reason in one clause or a pointer to the decision.",
+    'A "never/always" rule without a because, a link or an ADR id.',
+    "The reason is obvious from the rule itself."
+  ),
+  llm(
+    "PB106",
+    "task-only-material-always-on",
+    "medium",
+    "A section that only some tasks need loads in every session.",
+    "Move it to a topic document behind a routing row, a path rule or a nested `CLAUDE.md`.",
+    "A large section of a startup file about one area or one kind of work.",
+    "Most sessions touch that area."
+  ),
+  llm(
+    "PB107",
+    "duplication",
+    "low",
+    "The same instruction appears in several loaded files.",
+    "Keep it in one place and point to it.",
+    "Near-identical rules in files that load together.",
+    "The copies load in different sessions and never together."
+  ),
+  llm(
+    "PB108",
+    "blind-reference",
+    "low",
+    "A pointer names a file but not when to read it, so nothing in the pointer tells the agent which work needs it.",
+    'Add the trigger: "When <kind of work> → <file> §section".',
+    'A pointer line in a startup file without a trigger word or a "When to read" column.',
+    "The pointer is a citation inside a rule that already states its scope."
+  ),
+  llm(
+    "PB109",
+    "legacy-pattern-unmarked",
+    "medium",
+    "Code follows an old pattern that new code must not copy, and no instruction says so.",
+    'Add one line: "<pattern> in <area> is legacy; new code uses <pattern>".',
+    "A deprecated pattern that is still common in the code.",
+    "The pattern is not deprecated."
+  ),
+  llm(
+    "PB110",
+    "missing-review-step",
+    "low",
+    "Judgement rules exist but nothing applies them before commit or merge.",
+    "Add a diff-scoped review step (skill or CI job) that checks the judgement rules.",
+    "Judgement rules in instruction files and no review step documented.",
+    "A human review step already checks those rules."
+  ),
+  llm(
+    "PB111",
+    "dead-rule-config-overlap",
+    "low",
+    "A prose rule restates what a formatter or compiler setting already enforces.",
+    "Delete the prose rule; the tool already enforces it.",
+    "A rule that matches a setting of prettier, editorconfig, tsconfig or a project file (scanner candidate).",
+    "The setting differs from the prose (then it is a conflict, not a duplicate)."
+  ),
+  llm(
+    "PB112",
+    "rule-violated-in-sessions",
+    "high",
+    "Session history shows the agent acting against a rule.",
+    "Classify the cause (absence, conflict, defiance) and fix accordingly: make the rule reachable, resolve the contradiction (another instruction, or a legacy marker against the dominant code pattern), or enforce it with a hook or permission.",
+    "Session events that contradict a rule in the instruction files.",
+    "The rule was changed after those sessions."
+  )
+]);
+var byId = (id) => CATALOG.find((c) => c.id === id) ?? null;
+
 // src/files.mjs
 import { execFileSync } from "node:child_process";
 import { lstatSync, readdirSync, readFileSync as readFileSync2, realpathSync, statSync } from "node:fs";
@@ -239,6 +670,16 @@ function pricesProblem(prices) {
   }
   return null;
 }
+var SCANNER_IDS = new Set(CATALOG.filter((c) => c.kind === "det").map((c) => c.id));
+function globVerdictProblem(v, i) {
+  if (v.smell === void 0 && v.paths === void 0) return `verdicts[${i}] needs a fingerprint, or smell and paths`;
+  if (typeof v.smell !== "string" || !SCANNER_IDS.has(v.smell)) return `verdicts[${i}].smell must be a scanner finding id (PB0xx), got ${describe(v.smell)}`;
+  if (DEFAULT_ENFORCE.includes(v.smell)) return `verdicts[${i}].smell: ${v.smell} is enforced by default (it loses or leaks instructions); keep it by fingerprint, one finding at a time`;
+  const globs = typeof v.paths === "string" ? [v.paths] : v.paths;
+  if (!Array.isArray(globs) || globs.length === 0 || globs.some((g) => typeof g !== "string" || g.trim() === "")) return `verdicts[${i}].paths must be a glob or a non-empty list of globs, got ${describe(v.paths)}`;
+  if (typeof v.reason !== "string" || v.reason.trim() === "") return `verdicts[${i}].reason must say why the team keeps these findings`;
+  return null;
+}
 function configProblem(user) {
   for (const k of NUMBER_KEYS) {
     if (k in user && !(isNumber(user[k]) && user[k] > 0)) return `${k} must be a positive number, got ${describe(user[k])}`;
@@ -272,7 +713,10 @@ function configProblem(user) {
     for (let i = 0; i < user.verdicts.length; i++) {
       const v = user.verdicts[i];
       if (!isPlainObject(v)) return `verdicts[${i}] must be an object, got ${describe(v)}`;
-      if (typeof v.fingerprint !== "string") return `verdicts[${i}].fingerprint must be a string`;
+      if (v.fingerprint === void 0) {
+        const problem = globVerdictProblem(v, i);
+        if (problem) return problem;
+      } else if (typeof v.fingerprint !== "string") return `verdicts[${i}].fingerprint must be a string`;
       if (typeof v.decision !== "string") return `verdicts[${i}].decision must be a string`;
     }
   }
@@ -2942,436 +3386,6 @@ function configOverlap(root, files, texts) {
   return out.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line);
 }
 
-// src/catalog.mjs
-var EFFORT = {
-  PB001: "S",
-  PB002: "M",
-  PB003: "M",
-  PB004: "S",
-  PB005: "S",
-  PB006: "S",
-  PB007: "S",
-  PB008: "S",
-  PB009: "M",
-  PB010: "S",
-  PB011: "M",
-  PB012: "M",
-  PB013: "S",
-  PB014: "S",
-  PB015: "S",
-  PB016: "S",
-  PB017: "S",
-  PB018: "M",
-  PB019: "S",
-  PB020: "S",
-  PB021: "M",
-  PB022: "S",
-  PB023: "S",
-  PB024: "S",
-  PB025: "M",
-  PB026: "S",
-  PB027: "S",
-  PB028: "M",
-  PB029: "S",
-  PB030: "S",
-  PB101: "M",
-  PB102: "M",
-  PB103: "S",
-  PB104: "S",
-  PB105: "S",
-  PB106: "M",
-  PB107: "S",
-  PB108: "S",
-  PB109: "S",
-  PB110: "M",
-  PB111: "S",
-  PB112: "L"
-};
-var det = (id, name, severity, summary, fix, signal, whenNot) => ({ id, name, severity, kind: "det", effort: EFFORT[id], summary, fix, signal, whenNot, docRef: `#${id.toLowerCase()}-${name}` });
-var llm = (id, name, severity, summary, fix, signal, whenNot) => ({ id, name, severity, kind: "llm", effort: EFFORT[id], summary, fix, signal, whenNot, docRef: "#model-judged-smells" });
-var SEVERITIES = ["critical", "high", "medium", "low"];
-var CATALOG = Object.freeze([
-  det(
-    "PB001",
-    "eager-import",
-    "high",
-    "An `@import` in a startup file pulls a data file, a large document or history into every session.",
-    "Replace the `@import` with a routing row that says when to read the file; keep `@import` for text the start file would hold anyway.",
-    "A startup file imports a non-prose file (YAML, JSON, CSV …), an archive or ADR record, or a file of 1,000 or more estimated tokens. High from 1,000 tokens, medium below. A `CLAUDE.md` (or `.claude/CLAUDE.md`) that imports the `AGENTS.md` next to it is the documented bridge to a shared instruction file and is not reported; what that `AGENTS.md` imports is.",
-    "The imported file is short prose that every session needs (commands, guardrails): importing it only splits the start file."
-  ),
-  det(
-    "PB002",
-    "context-bloat",
-    "medium",
-    "An instruction file is longer than the documented target: a start file over 200 lines, or a lazily loaded file over 30,000 characters.",
-    "Move task-only sections behind routing rows, path rules or nested `CLAUDE.md` files; delete what the code already says.",
-    "A startup file (`CLAUDE.md`, rule without `paths`, import) has more than `claudeMdLineWarn` lines (200), or a lazy file has more than `lazyCharWarn` characters (30,000) and is not cut.",
-    "The extra lines are a table or list that every session needs and that cannot be found from the code."
-  ),
-  det(
-    "PB003",
-    "truncation-loss",
-    "high",
-    "A lazily loaded file is longer than the size cap, so the model receives only its start; the rest, rules included, never reaches it.",
-    "Split the file below the cap (nested area files or topic documents behind routing rows); move safety rules to the top or into the root `CLAUDE.md`.",
-    "A nested `CLAUDE.md`, its imports or a path rule exceeds the truncation limit. High at the configured window's limit, critical when a safety rule sits past the cut, medium when only 200K-window models cut it.",
-    "Nobody on the team uses a model with the smaller window (medium findings only), and the lost tail holds nothing anyone needs."
-  ),
-  det(
-    "PB004",
-    "late-safety-rule",
-    "low",
-    'A safety rule (prod, secrets, destructive git, "never") sits in the last 30% of a long lazily loaded file (nested `CLAUDE.md`, its imports, a path rule) that is already past half of the size cap. That tail is what the cap cuts first if the file grows. Position itself has no measured effect on adherence (a study of 1,650 Claude Code sessions found none).',
-    "Keep guardrails out of the tail: split the file, or move them to the root `CLAUDE.md`.",
-    "A lazily loaded file over 200 lines whose injected text (frontmatter and HTML comments stripped) is between half of the configured truncation limit and the limit itself (75,000 to 150,000 chars by default; a file over it is PB003) has a safety keyword after 70% of its lines. Startup files are not checked: they were delivered whole up to 45,000 chars (larger not tested).",
-    "The keyword is part of an example or a quoted message, not a rule."
-  ),
-  det(
-    "PB005",
-    "over-broad-trigger",
-    "high",
-    "A pointer tells the agent to read a large document before any edit or task, so it loads for work that never needed it.",
-    'Route by section and kind of work: "Changing SCSS → `docs/style.md` §6", not "read X before editing any file".',
-    'A line with an over-broad phrase ("before editing any file", "always read", "перед будь-якою правкою") points to a file over 10,000 characters.',
-    "The target is short, or truly every change needs all of it."
-  ),
-  det(
-    "PB006",
-    "over-loading",
-    "medium",
-    "A path rule matches far more files than its content concerns, so it loads on most edits in its area.",
-    "Narrow the glob to the files the rule is about, or turn the rule into a routing row triggered by the kind of work.",
-    "A path rule matches more than 30 tracked files and either has a mixed-concern glob or matches at least half of the files under its directory.",
-    "The rule genuinely applies to every matching file (for example a directory-wide convention)."
-  ),
-  det(
-    "PB007",
-    "broken-pointer",
-    "medium",
-    "An instruction file points to a file that does not exist in the repository.",
-    "Fix the path or delete the line.",
-    'A markdown link, backticked path or `@import` in an instruction file resolves to nothing under the repository root. Targets inside paths excluded with `ignore` in `.agent-setup.json` are not reported. Prose that only looks like a pointer is not reported either. A word rule acts only on the words right next to the target, in the same clause (a line that says "old" or "optional" about something else still points at the file): "e.g." or "such as" before it, "generated" before or after it, "the old" before it or "are gone" after it, "(if it exists)" or "(optional)" right after it, "create" before it, "in owner/repo" after it, "a separate repository" (or "окремий репозиторій") before it in the same sentence. Other rules: a route template segment (`users/:id`), a host name as the first segment (`cdn.example.com/x.json`), a path starting with `/` on a line about a URL the application serves, a path that exists below another directory, a dependency directory, a build or output directory that is a known one at the root or is gitignored, a bare extension, a module specifier or user-created dot directory, a code symbol (`file.rs::fn()`), a path with an environment variable or `~`, a machine-local file (`*.local.*`), a placeholder name (`useX`, `XX`, `my-feature`; case-sensitive, so `ux`, `linux` and `index` are real), an abbreviated path (`a/.../b.java`), a template date or bracket (`YYYY-MM-DD`, `use[Name].ts`), a dot directory the repository does not have (not `.claude`, `.github`, `.agents`, `.codex`, `.gemini`, `.cursor` and the like), a `../` path that leaves the repository, a pointer or `@import` written in a vendored or built file or under a template folder (`templates/`, `scaffold/`, `boilerplate/` …), and a bare file name in backticks with no cue to read it ("see", "see also", "read", "X is in", a label before a colon).',
-    "The target is generated by a build step and the line says so."
-  ),
-  det(
-    "PB008",
-    "unshared-pointer",
-    "high",
-    "An instruction file points to a file that exists only on this machine (untracked or gitignored), so teammates and CI get a dangling reference.",
-    "Commit the target, or move the pointer to `CLAUDE.local.md`.",
-    "A pointer resolves to an existing file that git does not track. Targets under build output directories and Claude Code's personal files (`CLAUDE.local.md`, `.claude/settings.local.json`) and targets inside paths excluded with `ignore` in `.agent-setup.json` are not reported; a gitignored target is low confidence.",
-    "The pointer sits in a personal file (`CLAUDE.local.md`) or the target is created by a documented setup step."
-  ),
-  det(
-    "PB009",
-    "mixed-concern-glob",
-    "medium",
-    "A path rule is keyed to a file type that mixes concerns (`*.vue`, `*.tsx`, `*.cs`), so a logic change pulls in style rules and vice versa.",
-    "Trigger the rule by kind of work (a routing row or skill) or narrow the glob to single-concern files (`*.scss`, `*.stories.*`, a directory).",
-    "A `paths:` glob ends in `*.<ext>` where the extension holds markup and logic together.",
-    "The rule is about every aspect of those files (file naming, headers)."
-  ),
-  det(
-    "PB010",
-    "broken-rule-frontmatter",
-    "high",
-    "A `.claude/rules` file has frontmatter that does not parse, so its `paths` are ignored and it loads at every session start.",
-    "Fix the YAML (close the list, quote the globs).",
-    "The frontmatter of a rule file fails to parse.",
-    "Never: a rule that was meant to be always-on should drop the frontmatter instead."
-  ),
-  det(
-    "PB011",
-    "history-in-context",
-    "high",
-    "Decision history (ADR records, superseded decisions) loads at startup or behind an over-broad pointer.",
-    "Keep a current-decisions view (one line per decision in force) in the start path and leave the records where the agent reads them on demand.",
-    "A startup file holds three or more ADR headings or is an ADR record; or an over-broad pointer leads to an ADR record or a document of embedded ADRs. High from 1,000 tokens, medium below.",
-    "The file is a one-line-per-decision index, not the records."
-  ),
-  det(
-    "PB012",
-    "no-decisions-view",
-    "medium",
-    "The repository keeps three or more decision records but no file lists the decisions for a reader.",
-    "Generate an index (README in the ADR folder or a rules index) with one line per decision and its status.",
-    "Three or more ADR files and no index that mentions at least half of them.",
-    "Decisions are embedded in one document that already reads as the list."
-  ),
-  det(
-    "PB013",
-    "adr-status-inconsistent",
-    "low",
-    "Decision records disagree on status: some have none, some use a word no tool understands, or one is superseded by a record that does not exist.",
-    "Give every record a status from one vocabulary (proposed, accepted, rejected, deprecated, superseded by N).",
-    'A record without a status among records with one, an unrecognised status, or "superseded by N" where N is not a record.',
-    "The repository uses its own status words consistently and documents them."
-  ),
-  det(
-    "PB014",
-    "stale-cache",
-    "high",
-    "An instruction file states a framework version the repository no longer uses, and agents tend to follow the file over the code.",
-    "Update or delete the claim; prefer pointing at the manifest over restating versions.",
-    'An explicit "<Framework> <major>" claim in prose disagrees with the major installed or declared for that directory.',
-    "The line describes a deliberate migration target and says so."
-  ),
-  det(
-    "PB015",
-    "secret-in-agent-config",
-    "critical",
-    "A credential sits in an agent configuration or instruction file.",
-    "Rotate the credential, remove it from the file and read it from the environment.",
-    "A known token pattern (GitHub, GitLab, npm, Google, Stripe, Slack, AWS, Figma, `sk-`, JWT, Bearer, private key) in settings, `.mcp.json` or an instruction file.",
-    "Never, a revoked token included: the scanner cannot tell it from a live one."
-  ),
-  det(
-    "PB016",
-    "personal-permission-sprawl",
-    "low",
-    "Permissions live only in one person's local settings, so every teammate approves the same commands again and the team has no shared policy.",
-    "Move common allow rules and every deny rule to the shared `.claude/settings.json`.",
-    "More than 20 local allow rules (a project threshold) while the shared settings have no allow or deny rules.",
-    "A one-person repository."
-  ),
-  det(
-    "PB017",
-    "skill-listing-bloat",
-    "low",
-    "A model-invocable skill has a long description, and every description is in context on every turn.",
-    "Shorten the description to what and when (under 400 characters), or set `disable-model-invocation: true` for skills users call by name.",
-    "A model-invocable skill whose description plus `when_to_use` exceeds `skillDescWarn` characters (400, a project heuristic; the docs cut the listing entry at 1,536).",
-    "The skill is invoked often enough that a precise description pays for itself."
-  ),
-  det(
-    "PB018",
-    "budget-exceeded",
-    "high",
-    "What every session loads before the first prompt exceeds the budget for the repository's class.",
-    "Move task-only material out of the start path (see PB001, PB002, PB005, PB011 findings for the largest pieces).",
-    "Estimated tokens of committed startup files exceed the class budget (S 2,000, M 3,500, L 5,000, XL 6,000). High beyond 20% over the budget, medium within that margin, an assumed estimate error that is not measured. One finding per start directory whose own files cause the overrun: a directory below a start directory that is already over, whose own files stay within the budget, is named in that ancestor's finding instead of getting its own. `check` warns on it by default.",
-    "The team pinned a larger budget in `.agent-setup.json` after measuring."
-  ),
-  det(
-    "PB019",
-    "registry-inconsistent",
-    "medium",
-    "The rule registry references checks or decisions that do not exist or are no longer in force, or reuses an id.",
-    "Fix the row: name an existing check, cite an accepted decision, give each rule a unique id.",
-    "A registry row with a duplicate id, a missing or inactive source ADR, or a check name found nowhere (scripts, CI, hooks, files).",
-    "The check lives outside the repository and the row says where."
-  ),
-  det(
-    "PB020",
-    "hook-output-heavy",
-    "medium",
-    "A SessionStart or UserPromptSubmit hook puts a lot of text into context, or `cat`s a file with no limit, so its cost grows with the file.",
-    "Print a summary or bound the output (`head -n 40`); move the rest to a file the agent reads on demand.",
-    "A hook run (with consent) printed more than `hookOutputWarn` characters (2,000), or a hook `cat`s a file without `head`, `tail` or `cut -c`.",
-    "The output is the one thing every session needs and stays small by design."
-  ),
-  det(
-    "PB021",
-    "init-fossil",
-    "low",
-    "The root `CLAUDE.md` is the file `/init` generated and has not been edited since, while the code kept changing.",
-    "Review it against the current code: keep pitfalls and commands, drop what the code says.",
-    "The root `CLAUDE.md` contains the `/init` header sentence, git history shows one commit for it, and 20 or more commits came after.",
-    "The generated file was reviewed and is still accurate."
-  ),
-  det(
-    "PB022",
-    "no-edit-time-checks",
-    "low",
-    "The repository has a linter or formatter but no hook runs it when the agent edits, so style rules rely on prose.",
-    "Add a PostToolUse hook on Edit|Write that runs the formatter or linter on the changed file.",
-    "Instruction files and a lint/format tool configuration exist, and a start directory's own shared settings have no PreToolUse or PostToolUse hook (the shared `.claude/settings.json` is read from the start directory: settings docs, and measured for an `InstructionsLoaded` hook). One finding lists every such start directory.",
-    "CI or a pre-commit hook already gives the agent the same feedback within the session."
-  ),
-  det(
-    "PB023",
-    "archive-cited-as-current",
-    "medium",
-    "A current instruction points at an archived hand-off, plan or superseded decision as if it were still valid.",
-    "Point at the current source, or mark the line as history.",
-    "A pointer leads into `archive/`, `handoffs/`, `old/`, `deprecated/` (medium confidence), to a dated file (low confidence), or to a superseded or rejected ADR, and the line does not call it history.",
-    'The line explicitly cites the file as history ("superseded", "for background").'
-  ),
-  det(
-    "PB024",
-    "placeholder-in-always-on",
-    "low",
-    "An always-on file holds an unfilled placeholder (`TODO`, `TBD`, `<fill …>`), which costs context and tells the agent nothing.",
-    "Fill it in or delete the line.",
-    "A placeholder that is the whole line, labels it (`TBD: …`), or ends it after a colon (`Deploy: TODO`), in a startup file.",
-    "The word is part of a rule about placeholders."
-  ),
-  det(
-    "PB025",
-    "adr-without-rejected-alternatives",
-    "low",
-    "A decision record does not say which options were rejected and why, so nothing in it answers a re-proposal (one practitioner reports the section stops them; not measured more widely).",
-    'Add an "Alternatives considered" or "Rejected alternatives" section with one reason per option.',
-    "An ADR file without an alternatives heading or bold label. Sections embedded in a larger document are not checked.",
-    "The decision had no real alternative and the record says so."
-  ),
-  det(
-    "PB026",
-    "settings-gotcha",
-    "medium",
-    "A settings file does not do what it looks like: a rule another rule shadows, a redundant rule, a file that does not parse, or a personal file that git publishes.",
-    "Remove the shadowed or redundant rule, fix the JSON, untrack `settings.local.json`.",
-    "An allow rule covered by a deny or ask rule, a Write rule covered by an Edit rule, an unparsable settings file, or a tracked `.claude/settings.local.json`.",
-    "Never for unparsable files; for shadowed rules, when the overlap is intended and commented in the team docs."
-  ),
-  det(
-    "PB027",
-    "guardrail-lost-in-subdirectory",
-    "high",
-    "The shared root `.claude/settings.json` has deny rules or hooks, but a session started in a subdirectory with its own `CLAUDE.md` runs without them. High when deny rules or hooks that can block are lost; low when only other hooks (trackers, loggers, `PostToolUse` checks) are.",
-    "Repeat the guardrails in `<dir>/.claude/settings.json`; for bans that must hold everywhere use managed settings. These remedies are not measured.",
-    "The root shared `.claude/settings.json` has `permissions.deny` entries or hook events and a start directory below the root (its own `CLAUDE.md`, or a `startDirs` entry) has a shared `.claude/settings.json` that lacks some of them. One finding per start directory. Hook events that can block (`PreToolUse`, `UserPromptSubmit`, `Stop`, `PreCompact` and the others the hooks reference marks as blocking, plus `PermissionRequest`) and deny rules are guardrails: severity high. A finding that loses only other events (`PostToolUse`, `SessionStart`, `Notification` …) is severity low and says hooks, not guardrails. The root `settings.local.json` is not a source: it applied in the measurement. Deny rules are not counted when `facts.sharedDenyApplyBelowRoot` is true, hook events not when `facts.sharedSettingsApplyBelowRoot` is true. Measured on Claude Code 2.1.353 for an `InstructionsLoaded` hook and a `Read` deny rule; other rule types untested.",
-    "The subdirectory is never a session start, or the team runs sessions only from the repository root."
-  ),
-  det(
-    "PB028",
-    "ancestor-import-lost",
-    "medium",
-    "A `CLAUDE.md` at the root or in an ancestor directory holds `@imports`, but a session started in a subdirectory does not receive them.",
-    "Put what the area needs in its own `CLAUDE.md`, or route to the document with a trigger row there.",
-    "A `CLAUDE.md` or `.claude/CLAUDE.md` at the root or in an ancestor of a start directory has `@imports` of existing files, and a start directory exists below it. One finding per importing file and start directory. Silent when `facts.ancestorImportsLoad` is true. Severity high when the file is a bridge (it imports the `AGENTS.md` next to it and has at most about 200 characters of text of its own): below it none of the shared instructions arrive; medium otherwise. Measured on Claude Code 2.1.353, 5 runs; the bridge case once more with an `InstructionsLoaded` hook.",
-    "Nobody starts sessions in that subdirectory, the imported text is also in the area's own `CLAUDE.md`, or the user sets `instructionFiles` to `claude-md-and-agents-md` (the documentation says every `AGENTS.md` above the working directory then loads; not measured here)."
-  ),
-  det(
-    "PB029",
-    "personal-only-knowledge",
-    "medium",
-    "Knowledge about this repository lives only on this machine: auto-memory notes, a personal skill, rule or `~/.claude/CLAUDE.md` section that names it, `.claude/` files git does not track, local-only hooks, or an MCP server the instructions name that only this user configured. Teammates' sessions never get it.",
-    "Move what the team needs into the repository: a line in `CLAUDE.md`, a rule in `.claude/rules/`, a skill in `.claude/skills/`, hooks in the shared `.claude/settings.json`, the server in `.mcp.json` (credentials from the environment, never in the file). Keep what is truly personal and record a `keep` verdict.",
-    "Read on this machine only: notes in `~/.claude/projects/<project>/memory/` (index `MEMORY.md` excluded), counted by type; a personal skill, rule or `~/.claude/CLAUDE.md` section that names the repository (its folder, remote or root package name, or two of its distinctive paths and npm scripts); a personal rule whose `paths` glob is rooted in a non-generic folder of the repository; files under `.claude/{skills,rules,commands,agents}` that git neither tracks nor ignores; hook events in an untracked `.claude/settings.local.json` that the shared settings lack; an MCP server in `~/.claude.json` (user or local scope) that an instruction file names and `.mcp.json` lacks. Only names, counts, lines and the matched repository identifiers are reported, never personal text. `check` does not run it: the result depends on the machine.",
-    "The note, skill or rule is about you, not the repository (preferences, your own shortcuts), or it holds a credential: keep it personal."
-  ),
-  det(
-    "PB030",
-    "ignored-instruction-file",
-    "high",
-    "An instruction file (a rule, skill, command, subagent, `CLAUDE.md`, `AGENTS.md` or the shared `.claude/settings.json`) exists on this machine, but git ignores it: teammates and CI never get it.",
-    "Add a `.gitignore` exception for the folder (`!**/.claude/rules/`) and commit the files, or move what is personal to `~/.claude/` or `CLAUDE.local.md`.",
-    "Read on this machine only: Markdown files under `<dir>/.claude/{rules,skills,commands,agents}` (not in `node_modules`, `__pycache__`, `.venv`, `.cache`, `dist` or `build`), and `<dir>/CLAUDE.md`, `<dir>/.claude/CLAUDE.md`, `<dir>/AGENTS.md`, `<dir>/.claude/settings.json`, for the root and each start directory, that are on disk and that `git ls-files --others --ignored --exclude-standard` lists. One finding per folder or single file, with the `.gitignore` line that ignores it. The scan result also lists, in `gitignored.dirs`, the `.claude/rules` and `.claude/skills` folders where a new file would be ignored. `check` does not run it: the files exist only on this machine.",
-    "The file is personal on purpose: move it to `~/.claude/` or `CLAUDE.local.md`, or record a `keep` verdict."
-  ),
-  llm(
-    "PB101",
-    "lint-leakage",
-    "medium",
-    "Prose states a rule a linter or formatter could enforce.",
-    "Enforce it with the tool and delete the prose, or keep one line that names the command.",
-    "A mechanical style rule (naming, formatting, import order) in an instruction file.",
-    "No tool in the stack can express the rule."
-  ),
-  llm(
-    "PB102",
-    "skill-leakage",
-    "medium",
-    "A step-by-step procedure sits in an always-on file instead of a skill.",
-    "Move the procedure into a user- or model-invocable skill and keep a one-line pointer.",
-    "A numbered procedure of several steps in a startup file.",
-    "The procedure is two or three lines that every session uses."
-  ),
-  llm(
-    "PB103",
-    "conflicting-instructions",
-    "high",
-    "Two loaded instructions contradict each other; the model may follow either.",
-    "Keep one, delete the other, or scope each to where it applies.",
-    "Two rules in files that load together give opposite directions.",
-    "The rules apply to different paths and the files say so."
-  ),
-  llm(
-    "PB104",
-    "no-op-instruction",
-    "low",
-    'An instruction the model follows anyway ("write clean code") costs context and changes nothing.',
-    "Delete it.",
-    "A generic quality statement with no project-specific content.",
-    "The line carries a project-specific twist."
-  ),
-  llm(
-    "PB105",
-    "rule-without-reason",
-    "low",
-    "A hard rule gives no reason, so the agent cannot judge edge cases.",
-    "Add the reason in one clause or a pointer to the decision.",
-    'A "never/always" rule without a because, a link or an ADR id.',
-    "The reason is obvious from the rule itself."
-  ),
-  llm(
-    "PB106",
-    "task-only-material-always-on",
-    "medium",
-    "A section that only some tasks need loads in every session.",
-    "Move it to a topic document behind a routing row, a path rule or a nested `CLAUDE.md`.",
-    "A large section of a startup file about one area or one kind of work.",
-    "Most sessions touch that area."
-  ),
-  llm(
-    "PB107",
-    "duplication",
-    "low",
-    "The same instruction appears in several loaded files.",
-    "Keep it in one place and point to it.",
-    "Near-identical rules in files that load together.",
-    "The copies load in different sessions and never together."
-  ),
-  llm(
-    "PB108",
-    "blind-reference",
-    "low",
-    "A pointer names a file but not when to read it, so nothing in the pointer tells the agent which work needs it.",
-    'Add the trigger: "When <kind of work> → <file> §section".',
-    'A pointer line in a startup file without a trigger word or a "When to read" column.',
-    "The pointer is a citation inside a rule that already states its scope."
-  ),
-  llm(
-    "PB109",
-    "legacy-pattern-unmarked",
-    "medium",
-    "Code follows an old pattern that new code must not copy, and no instruction says so.",
-    'Add one line: "<pattern> in <area> is legacy; new code uses <pattern>".',
-    "A deprecated pattern that is still common in the code.",
-    "The pattern is not deprecated."
-  ),
-  llm(
-    "PB110",
-    "missing-review-step",
-    "low",
-    "Judgement rules exist but nothing applies them before commit or merge.",
-    "Add a diff-scoped review step (skill or CI job) that checks the judgement rules.",
-    "Judgement rules in instruction files and no review step documented.",
-    "A human review step already checks those rules."
-  ),
-  llm(
-    "PB111",
-    "dead-rule-config-overlap",
-    "low",
-    "A prose rule restates what a formatter or compiler setting already enforces.",
-    "Delete the prose rule; the tool already enforces it.",
-    "A rule that matches a setting of prettier, editorconfig, tsconfig or a project file (scanner candidate).",
-    "The setting differs from the prose (then it is a conflict, not a duplicate)."
-  ),
-  llm(
-    "PB112",
-    "rule-violated-in-sessions",
-    "high",
-    "Session history shows the agent acting against a rule.",
-    "Classify the cause (absence, conflict, defiance) and fix accordingly: make the rule reachable, resolve the contradiction (another instruction, or a legacy marker against the dominant code pattern), or enforce it with a hook or permission.",
-    "Session events that contradict a rule in the instruction files.",
-    "The rule was changed after those sessions."
-  )
-]);
-var byId = (id) => CATALOG.find((c) => c.id === id) ?? null;
-
 // src/findings/common.mjs
 import { createHash as createHash2 } from "node:crypto";
 var BUILD_DIRS = /* @__PURE__ */ new Set(["dist", "build", "out", ".next", "coverage", "node_modules"]);
@@ -4524,13 +4538,17 @@ var rank = (s) => SEVERITIES.indexOf(s);
 function deterministicFindings(core, ctx = {}) {
   const config = ctx.config ?? core.config;
   const generated = new Set(core.interop?.generated ?? []);
-  const kept = new Set((config.verdicts ?? []).filter((v) => v && v.decision === "keep").map((v) => v.fingerprint));
+  const keeps = (config.verdicts ?? []).filter((v) => v && v.decision === "keep");
+  const kept = new Set(keeps.filter((v) => typeof v.fingerprint === "string").map((v) => v.fingerprint));
+  const enforced = (id) => (config.checks?.[id] ?? (DEFAULT_ENFORCE.includes(id) ? "enforce" : "warn")) === "enforce";
+  const byGlob = keeps.filter((v) => typeof v.smell === "string" && v.paths !== void 0 && !enforced(v.smell)).map((v) => ({ smell: v.smell, match: ignoreMatcher(typeof v.paths === "string" ? [v.paths] : v.paths) }));
+  const keptByGlob = (f) => typeof f.file === "string" && byGlob.some((g) => g.smell === f.id && g.match(f.file));
   const all = [...loadingFindings(core), ...pointerFindings(core), ...knowledgeFindings(core), ...settingsFindings(core), ...subdirectoryFindings(core), ...personalFindings(core), ...ignoredFindings(core)];
   const seen = /* @__PURE__ */ new Set();
   const out = [];
   for (const f of all) {
     if (CONTENT_SMELLS.has(f.id) && generated.has(f.file)) continue;
-    if (kept.has(f.fingerprint)) continue;
+    if (kept.has(f.fingerprint) || keptByGlob(f)) continue;
     const key = `${f.id}|${f.file}|${f.line}|${f.message}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -4889,7 +4907,6 @@ function resultFindings(core) {
 // src/check.mjs
 var BASELINE_FILE = ".agent-setup-baseline.json";
 var BASELINE_VERSION = 1;
-var DEFAULT_ENFORCE = ["PB003", "PB008", "PB010", "PB015", "PB019"];
 var MACHINE_ONLY = /* @__PURE__ */ new Set(["PB029", "PB030"]);
 var MAX_LEVEL = 5;
 var CheckError = class extends Error {

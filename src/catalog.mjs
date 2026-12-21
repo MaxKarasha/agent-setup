@@ -19,6 +19,12 @@ const llm = (id, name, severity, summary, fix, signal, whenNot) => ({ id, name, 
 
 export const SEVERITIES = ['critical', 'high', 'medium', 'low'];
 
+/**
+ * Findings `check` fails on unless the configuration or the baseline says otherwise: they lose instructions or leak
+ * secrets, and have been checked for precision. A `keep` verdict by path glob cannot cover them.
+ */
+export const DEFAULT_ENFORCE = ['PB003', 'PB008', 'PB010', 'PB015', 'PB019'];
+
 export const CATALOG = Object.freeze([
   det('PB001', 'eager-import', 'high',
     'An `@import` in a startup file pulls a data file, a large document or history into every session.',

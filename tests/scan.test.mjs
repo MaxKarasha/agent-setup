@@ -641,7 +641,8 @@ test('CLI: an invalid .agent-setup.json is reported with its reason and exit cod
   for (const [text, reason] of [
     ['{"lazyCharWarn": "x"}', 'lazyCharWarn must be a positive number'],
     ['{"locales": "en"}', 'locales must be an array'],
-    ['{"verdicts": [{"decision": "keep"}]}', 'verdicts[0].fingerprint must be a string'],
+    ['{"verdicts": [{"decision": "keep"}]}', 'verdicts[0] needs a fingerprint, or smell and paths'],
+    ['{"verdicts": [{"fingerprint": 7, "decision": "keep"}]}', 'verdicts[0].fingerprint must be a string'],
     ['{"checks": {"PB003": "loud"}}', 'checks.PB003 must be "off", "warn" or "enforce"'],
     ['{"facts": {"grepTriggersPathRules": "no"}}', 'facts.grepTriggersPathRules must be true or false'],
   ]) {

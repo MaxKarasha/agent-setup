@@ -70,3 +70,35 @@ test('PB108: no candidate for a row of a table whose header says when to read', 
 test('PB108: a two-column table without a trigger header still gives a candidate (control)', () => {
   assert.equal(pb108('# X\n\n| File | What |\n|---|---|\n| `docs/a.md` | the API |\n').length, 1);
 });
+
+/** The budget repo plus svc2/ (another area over the budget), so a glob can keep part of the PB018 findings. */
+const withConfig = (config) => budgetRepo({ '.agent-setup.json': JSON.stringify({ registries: [{ path: 'registry.yaml' }], ...config }), 'svc2/CLAUDE.md': sized('Service 2', 8000) });
+const GLOB_KEEP = { smell: 'PB018', paths: 'svc/**', decision: 'keep', reason: 'The team starts sessions at the repository root.' };
+
+test('keep verdict by smell and path glob drops the matching findings of a smell that only warns', () => {
+  const r = run(withConfig({ verdicts: [GLOB_KEEP] }));
+  assert.deepEqual(ids(r, 'PB018').map((f) => f.file), ['svc2/CLAUDE.md']);
+  const list = run(withConfig({ verdicts: [{ ...GLOB_KEEP, paths: ['svc/big/**', 'svc2/**'] }] }));
+  assert.deepEqual(ids(list, 'PB018').map((f) => f.file), ['svc/CLAUDE.md']);
+});
+
+test('a glob verdict never drops a finding the team enforces', () => {
+  const r = run(withConfig({ verdicts: [GLOB_KEEP], checks: { PB018: 'enforce' } }));
+  assert.equal(ids(r, 'PB018').length, 3);
+});
+
+test('a glob verdict needs a reason, a known id, and an id that only warns by default', () => {
+  const problem = (v) => {
+    try {
+      run(withConfig({ verdicts: [v] }));
+      return null;
+    } catch (e) {
+      return e.message;
+    }
+  };
+  assert.match(problem({ ...GLOB_KEEP, reason: '' }), /verdicts\[0\]\.reason/);
+  assert.match(problem({ ...GLOB_KEEP, smell: 'PB999' }), /verdicts\[0\]\.smell/);
+  assert.match(problem({ ...GLOB_KEEP, smell: 'PB003' }), /PB003 .*enforced by default/);
+  assert.match(problem({ ...GLOB_KEEP, paths: 7 }), /verdicts\[0\]\.paths/);
+  assert.match(problem({ decision: 'keep', reason: 'x' }), /verdicts\[0\] needs a fingerprint, or smell and paths/);
+});
