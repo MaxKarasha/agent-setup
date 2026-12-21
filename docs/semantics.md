@@ -515,7 +515,10 @@ machine only:
   severity medium. The other notes are also sorted into classes: `security` (incidents, passwords, secrets,
   credentials, API or access tokens and keys), `personal` (a `feedback` note that names no path of the repository) and
   `team` (the rest). A note is stale when it names, in backticks, a path the repository does not have (not a file, a
-  folder above files, or the tail of a file's path): its facts need checking against the code before anyone moves them.
+  folder above files, the tail of a file's path, or a path on disk): its facts need checking against the code before
+  anyone moves them. Only tokens with a `/` count, without spaces, glob or placeholder characters, outside dependency
+  folders, and with a known file extension or a first folder the repository has, so branch names, version tags, code
+  members and host names are not paths.
   The finding gives the class counts and up to five stale note file names, never their text;
 - personal skills (`~/.claude/skills/*/SKILL.md`, except `synced/`), personal rules (`~/.claude/rules/`) and sections of
   `~/.claude/CLAUDE.md` that name the repository. A text names it when it contains one of the repository's names (its

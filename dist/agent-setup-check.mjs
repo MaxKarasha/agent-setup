@@ -2571,31 +2571,38 @@ function noteType(text2) {
   return "";
 }
 var CODE_SPAN = /`([^`\n]+)`/g;
-var PATH_EXT = /\.[A-Za-z0-9]{1,6}$/;
+var FILE_EXT = /\.(?:md|mdx|txt|json|jsonc|ya?ml|toml|xml|ini|env|mjs|cjs|js|jsx|ts|tsx|vue|svelte|css|scss|less|html|cs|csproj|sln|props|fs|vb|py|rb|go|rs|java|kt|kts|swift|php|sh|ps1|sql|graphql|gql|proto|dockerfile|lock)$/i;
+var PATTERN_CHARS = /[*?<>{}()[\],|]/;
 var SECURITY = /\b(?:incidents?|passwords?|passwd|secrets?|credentials?|vulnerab\w*|(?:api|access|auth|bearer|refresh|deploy)[ _-]?(?:tokens?|keys?))\b|інцидент|парол|секрет|облікові дані/i;
 var MAX_STALE_NAMES = 5;
-function notePaths(text2) {
+function notePaths(text2, folderNames) {
   const out = [];
   for (const m of text2.matchAll(CODE_SPAN)) {
     const t = m[1].trim().replace(/^\.\//, "").replace(/\/+$/, "");
-    if (!t || /\s/.test(t) || /^[~/$]/.test(t) || /^[a-z][a-z0-9+.-]*:/i.test(t) || t.startsWith("@")) continue;
-    if (t.includes("/") || PATH_EXT.test(t)) out.push(t);
+    if (!t || /\s/.test(t) || PATTERN_CHARS.test(t) || /^(?:[~/$@]|\.\.\/)/.test(t) || /^[a-z][a-z0-9+.-]*:/i.test(t)) continue;
+    if (t.split("/").some((seg) => EXCLUDED_DIRS.has(seg))) continue;
+    if (!t.includes("/")) continue;
+    const first = t.split("/")[0];
+    if (first.startsWith(".") && !folderNames.has(first)) continue;
+    if (FILE_EXT.test(t) || folderNames.has(first)) out.push(t);
   }
   return out;
 }
-function pathIndex(files) {
+function pathIndex(root, files) {
   const known = /* @__PURE__ */ new Set();
+  const folderNames = /* @__PURE__ */ new Set();
   for (const f of files?.all ?? []) {
     const parts = f.split("/");
     for (let i = 0; i < parts.length; i++) {
       known.add(parts.slice(i).join("/"));
       if (i > 0) known.add(parts.slice(0, i).join("/"));
+      if (i < parts.length - 1) folderNames.add(parts[i]);
     }
   }
-  return (path) => known.has(path);
+  return { has: (path) => known.has(path) || existsSync4(join7(root, ...path.split("/"))), folderNames };
 }
 function memoryNotes(root, home, files) {
-  const has = pathIndex(files);
+  const { has, folderNames } = pathIndex(root, files);
   for (const slug of memorySlugs(root)) {
     const dir = join7(home, ".claude", "projects", slug, "memory");
     if (!existsSync4(dir) || !statSync6(dir).isDirectory()) continue;
@@ -2611,7 +2618,7 @@ function memoryNotes(root, home, files) {
       const type = noteType(text2);
       byType[NOTE_TYPES.includes(type) ? type : "other"] += 1;
       if (type === "user") continue;
-      const paths = notePaths(text2);
+      const paths = notePaths(text2, folderNames);
       const present = paths.filter(has);
       if (paths.length > present.length) stale.push(name);
       if (SECURITY.test(text2)) classes.security += 1;
@@ -2820,7 +2827,7 @@ import { join as join8, posix as posix2 } from "node:path";
 var LINK = /(!?)\[[^\]]*\]\(\s*(<[^>]*>|[^)\s]*)(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g;
 var CODE = /(`+)(.+?)\1(?!`)/g;
 var URL_LIKE = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
-var FILE_EXT = /\.(?:md|mdx|txt|json|yaml|yml|mjs|js|ts|sh)$/i;
+var FILE_EXT2 = /\.(?:md|mdx|txt|json|yaml|yml|mjs|js|ts|sh)$/i;
 var NOT_A_PATH = /[\s<>*?{}|"']/;
 function proseLines2(text2) {
   const { text: kept, lineMap } = stripHtmlCommentsMapped(text2.replace(/\r\n/g, "\n"));
@@ -2859,7 +2866,7 @@ function cleanTarget(raw, { backticked, topLevel }) {
     return t;
   }
   if (NOT_A_PATH.test(t) || t.startsWith("@") || /^\.[A-Za-z0-9]+$/.test(t)) return null;
-  if (FILE_EXT.test(t) || t.startsWith("./") || t.startsWith("../")) return t;
+  if (FILE_EXT2.test(t) || t.startsWith("./") || t.startsWith("../")) return t;
   return t.includes("/") && topLevel.has(t.split("/")[0]) ? t : null;
 }
 function extractPointers(text2, files) {

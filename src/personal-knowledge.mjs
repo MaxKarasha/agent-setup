@@ -11,7 +11,7 @@ import { parseFrontmatter } from './frontmatter.mjs';
 import { readText } from './files.mjs';
 import { matchesAny } from './globs.mjs';
 import { readRules } from './loadmodel.mjs';
-import { joinPath } from './paths.mjs';
+import { EXCLUDED_DIRS, joinPath } from './paths.mjs';
 import { memorySlugs } from './settings.mjs';
 
 /** Directory names too common to tie a text to one repository. */
@@ -162,33 +162,50 @@ function noteType(text) {
 
 /** Notes of the project's auto memory, by type (the index file `MEMORY.md` excluded). */
 const CODE_SPAN = /`([^`\n]+)`/g;
-const PATH_EXT = /\.[A-Za-z0-9]{1,6}$/;
+/** File extensions that make a backticked token a file name (`UserRole.Role`, `v0.1.3`, `example.com` are not). */
+const FILE_EXT = /\.(?:md|mdx|txt|json|jsonc|ya?ml|toml|xml|ini|env|mjs|cjs|js|jsx|ts|tsx|vue|svelte|css|scss|less|html|cs|csproj|sln|props|fs|vb|py|rb|go|rs|java|kt|kts|swift|php|sh|ps1|sql|graphql|gql|proto|dockerfile|lock)$/i;
+/** Glob, placeholder and template characters: such a token names a pattern, not one path. */
+const PATTERN_CHARS = /[*?<>{}()[\],|]/;
 // Credentials and incidents; a bare "token" is left out (in agent work it usually counts model tokens).
 const SECURITY = /\b(?:incidents?|passwords?|passwd|secrets?|credentials?|vulnerab\w*|(?:api|access|auth|bearer|refresh|deploy)[ _-]?(?:tokens?|keys?))\b|інцидент|парол|секрет|облікові дані/i;
 const MAX_STALE_NAMES = 5;
 
-/** Backticked tokens of `text` that look like repository paths: no spaces, a `/` or a file extension, not a URL. */
-function notePaths(text) {
+/**
+ * Backticked tokens of `text` that name one repository path: a `/` in it, no spaces, no glob or placeholder
+ * characters, not a URL, not outside the repository (`~`, `/`, `$`, `../`), not in a dependency folder or a dot folder
+ * the repository lacks; and either a known file extension, or a first folder the repository has (`feat/new-core` is a
+ * branch, `UserRole.Role` a member).
+ */
+function notePaths(text, folderNames) {
   const out = [];
   for (const m of text.matchAll(CODE_SPAN)) {
     const t = m[1].trim().replace(/^\.\//, '').replace(/\/+$/, '');
-    if (!t || /\s/.test(t) || /^[~/$]/.test(t) || /^[a-z][a-z0-9+.-]*:/i.test(t) || t.startsWith('@')) continue;
-    if (t.includes('/') || PATH_EXT.test(t)) out.push(t);
+    if (!t || /\s/.test(t) || PATTERN_CHARS.test(t) || /^(?:[~/$@]|\.\.\/)/.test(t) || /^[a-z][a-z0-9+.-]*:/i.test(t)) continue;
+    if (t.split('/').some((seg) => EXCLUDED_DIRS.has(seg))) continue;
+    if (!t.includes('/')) continue; // a bare file name could be anywhere, or nowhere on purpose
+    const first = t.split('/')[0];
+    if (first.startsWith('.') && !folderNames.has(first)) continue; // a tool's local folder (`.cache/…`)
+    if (FILE_EXT.test(t) || folderNames.has(first)) out.push(t);
   }
   return out;
 }
 
-/** A lookup for paths the repository has: a file, a folder above files, or the tail of a file's path. */
-function pathIndex(files) {
+/**
+ * A lookup for paths the repository has: a file, a folder above files, the tail of a file's path, or a path that
+ * exists on disk (a gitignored draft is still there), plus the set of folder names the repository uses.
+ */
+function pathIndex(root, files) {
   const known = new Set();
+  const folderNames = new Set();
   for (const f of files?.all ?? []) {
     const parts = f.split('/');
     for (let i = 0; i < parts.length; i++) {
       known.add(parts.slice(i).join('/')); // the file and every tail of it
       if (i > 0) known.add(parts.slice(0, i).join('/')); // every folder above it
+      if (i < parts.length - 1) folderNames.add(parts[i]);
     }
   }
-  return (path) => known.has(path);
+  return { has: (path) => known.has(path) || existsSync(join(root, ...path.split('/'))), folderNames };
 }
 
 /**
@@ -198,7 +215,7 @@ function pathIndex(files) {
  * their facts need checking against the code before anyone moves them). Only counts and note file names leave here.
  */
 function memoryNotes(root, home, files) {
-  const has = pathIndex(files);
+  const { has, folderNames } = pathIndex(root, files);
   for (const slug of memorySlugs(root)) {
     const dir = join(home, '.claude', 'projects', slug, 'memory');
     if (!existsSync(dir) || !statSync(dir).isDirectory()) continue;
@@ -214,7 +231,7 @@ function memoryNotes(root, home, files) {
       const type = noteType(text);
       byType[NOTE_TYPES.includes(type) ? type : 'other'] += 1;
       if (type === 'user') continue;
-      const paths = notePaths(text);
+      const paths = notePaths(text, folderNames);
       const present = paths.filter(has);
       if (paths.length > present.length) stale.push(name);
       if (SECURITY.test(text)) classes.security += 1;
