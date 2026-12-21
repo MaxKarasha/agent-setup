@@ -62,7 +62,10 @@ other numbers are not part of it, so a `keep` verdict survives edits that move l
 
 **Checks:** an `@import` in a file that loads at session start, whose target is a data file (anything that is not
 `.md`, `.mdx`, `.markdown` or `.txt`), an ADR record, an archive, or 1,000 or more estimated tokens. High from 1,000
-tokens, medium below. A `CLAUDE.md` or `.claude/CLAUDE.md` whose import target is the `AGENTS.md` next to it (or, for
+tokens, medium below. For a YAML or JSON import, the finding also lists the lines of the same start files that name
+one of the file's keys in backticks (keys of three or more characters; `name`, `path`, `type`, `id` and other generic
+keys are left out): rules that read the imported data and lose it when the import is replaced by a routing row. A
+`CLAUDE.md` or `.claude/CLAUDE.md` whose import target is the `AGENTS.md` next to it (or, for
 `.claude/CLAUDE.md`, in the repository directory it belongs to) is the bridge the documentation recommends for sharing
 one instruction file with other tools; it is not reported, however large the `AGENTS.md` is. Imports inside that
 `AGENTS.md` are still checked. In a field study of 60 public repositories 17 of 19 PB001 hits were this bridge and only 2

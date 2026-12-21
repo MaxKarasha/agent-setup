@@ -121,6 +121,40 @@ export function isAgentsMdBridge(importer, path) {
   return path === joinPath(areaOf(importer), 'AGENTS.md') || path === joinPath(dirOf(importer), 'AGENTS.md');
 }
 
+const DATA_EXT = /\.(?:ya?ml|json)$/i;
+/** Keys too common to tie a line to one data file. */
+const GENERIC_KEYS = new Set(['name', 'path', 'type', 'id', 'title', 'description', 'value', 'key', 'items', 'list', 'data']);
+const MAX_RELYING_LINES = 5;
+
+/** Keys of a YAML or JSON data file: `key:` at any indentation, `"key":`; 3+ characters, not generic. */
+function dataKeys(text) {
+  const keys = new Set();
+  for (const m of text.matchAll(/^[ \t-]*([A-Za-z_][\w-]{2,})\s*:/gm)) keys.add(m[1]);
+  for (const m of text.matchAll(/"([A-Za-z_][\w-]{2,})"\s*:/g)) keys.add(m[1]);
+  for (const k of [...keys]) if (GENERIC_KEYS.has(k.toLowerCase())) keys.delete(k);
+  return keys;
+}
+
+/**
+ * Lines of the start files of `d` (the imported file excluded) whose backticked spans name one of `keys` as a word:
+ * rules that read the imported data ("never name a client marked `confidential: true`") and lose it with the import.
+ */
+function linesRelyingOn(core, d, importedPath, keys) {
+  const out = [];
+  if (keys.size === 0) return out;
+  for (const f of d.startup) {
+    if (f.path === importedPath || f.status !== 'ok' || f.personal || !PROSE_EXT.test(f.path)) continue;
+    const text = readText(core.root, f.path);
+    if (text === null) continue;
+    text.split('\n').forEach((line, i) => {
+      const named = new Set();
+      for (const m of line.matchAll(/`([^`]+)`/g)) for (const w of m[1].match(/[A-Za-z_][\w-]*/g) ?? []) if (keys.has(w)) named.add(w);
+      if (named.size) out.push({ file: f.path, line: i + 1, keys: [...named] });
+    });
+  }
+  return out;
+}
+
 function importFindings(core) {
   const out = [];
   const recordPaths = new Set(core.adr.records.map((r) => r.path));
@@ -154,12 +188,17 @@ function importFindings(core) {
       const site = importSite(core.root, f.importedBy, f.path);
       const kind = history ? 'decision history or an archive' : data ? 'a data file' : 'a large document';
       // `importedPath`: the file the import loads (the finding's `file` is the importer), for consumers that count it.
+      const relying = DATA_EXT.test(f.path) ? linesRelyingOn(core, d, f.path, dataKeys(readText(core.root, f.path) ?? '')) : [];
+      const relyKeys = [...new Set(relying.flatMap((r) => r.keys))].slice(0, 3);
+      const relyNote = relying.length
+        ? ` ${plural(relying.length, 'start-file line')} ${relying.length === 1 ? 'names' : 'name'} its keys (${relyKeys.map((k) => `\`${k}\``).join(', ')}): ${relying.length === 1 ? 'it loses' : 'they lose'} that data when the import goes; move what ${relying.length === 1 ? 'it needs' : 'they need'} into the start file.`
+        : '';
       out.push({ ...finding('PB001', {
         key: f.path,
         file: f.importedBy,
         line: site.line,
-        message: `${f.importedBy} imports ${f.path} (${kind}) with @: its ${fmt(f.tokens)} estimated tokens load at every session start, and an import does not defer loading.`,
-        evidence: `${f.importedBy}${site.line ? `:${site.line}` : ''}: @${site.target} → ${f.path}, ${fmt(f.chars)} chars, hop ${f.hop}`,
+        message: `${f.importedBy} imports ${f.path} (${kind}) with @: its ${fmt(f.tokens)} estimated tokens load at every session start, and an import does not defer loading.${relyNote}`,
+        evidence: `${f.importedBy}${site.line ? `:${site.line}` : ''}: @${site.target} → ${f.path}, ${fmt(f.chars)} chars, hop ${f.hop}${relying.length ? `; relies on its keys: ${relying.slice(0, MAX_RELYING_LINES).map((r) => `${r.file}:${r.line}`).join(', ')}${relying.length > MAX_RELYING_LINES ? ` and ${relying.length - MAX_RELYING_LINES} more` : ''}` : ''}`,
         tokens: f.tokens,
         severity: big ? 'high' : 'medium',
       }), importedPath: f.path });

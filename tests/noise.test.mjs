@@ -169,3 +169,16 @@ test('a verdict with a fingerprint and smell or paths is validated as a glob ver
   assert.match(problem({ fingerprint: 'abc', smell: 'PB018', paths: 7, decision: 'keep', reason: 'x' }), /verdicts\[0\]\.paths/);
   assert.match(problem({ fingerprint: 'abc', smell: 'PB003', paths: '**', decision: 'keep', reason: 'x' }), /PB003 .*enforced by default/);
 });
+
+test('PB001: removing a data import names the start-file lines that rely on its keys', () => {
+  const yaml = `projects:\n${Array.from({ length: 40 }, (_, i) => `  - name: p${i}\n    location: repo\n    confidential: ${i % 2 === 0}\n    path: x/${i}`).join('\n')}\n`;
+  const r = run(makeRepo({
+    'CLAUDE.md': '# Root\n\n@hub/projects.yaml\n\nNever name a client marked `confidential: true` in a commit.\nEach project has a `name` and a `path`.\n',
+    'hub/projects.yaml': yaml,
+  }));
+  const [f] = ids(r, 'PB001');
+  assert.ok(f, 'control: the data import is reported');
+  assert.match(f.message, /1 start-file line names its keys \(`confidential`\): it loses that data when the import goes/);
+  assert.match(f.evidence, /relies on its keys: CLAUDE\.md:5/);
+  assert.doesNotMatch(f.evidence, /CLAUDE\.md:6/, 'generic keys (name, path) do not count');
+});
