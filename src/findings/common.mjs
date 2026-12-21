@@ -70,3 +70,15 @@ export function lineOf(text, re) {
 export const lineAt = (text, n) => String(text ?? '').split('\n')[n - 1] ?? '';
 
 export const plural = (n, one, many = `${one}s`) => `${fmt(n)} ${n === 1 ? one : many}`;
+
+/** True when `path` lies in a template folder of the scan (`core.templateDirs`): copied elsewhere before use. */
+export const inTemplateDir = (core, path) => typeof path === 'string' && (core.templateDirs ?? []).some((d) => path === d || path.startsWith(`${d}/`));
+
+/**
+ * `f` with the start directory it is about ('' is the root), as a property JSON never serializes: a glob verdict
+ * (`smell` + `paths`) matches it as well as the finding's file.
+ */
+export function atStartDir(f, dir) {
+  Object.defineProperty(f, 'startDir', { value: dir, enumerable: false });
+  return f;
+}

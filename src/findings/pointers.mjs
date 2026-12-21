@@ -7,7 +7,7 @@ import { isIgnored } from '../files.mjs';
 import { isInactiveStatus } from '../adr.mjs';
 import { ignoreMatcher } from '../globs.mjs';
 import { placeholders } from '../pointers.mjs';
-import { BUILD_DIRS, finding, fmt, quote, underBuildDir } from './common.mjs';
+import { BUILD_DIRS, finding, fmt, inTemplateDir, quote, underBuildDir } from './common.mjs';
 
 const OVER_BROAD_MIN_CHARS = 10000;
 // A line that already calls the target history is not citing it as current.
@@ -146,6 +146,7 @@ function existsBySuffix(index, target) {
 function proseReason(p, index, ctx) {
   const t = p.target.replace(/^(?:\.\/)+/, '').replace(/\/+$/, '');
   if (p.file.split('/').some((seg) => THIRD_PARTY.has(seg))) return 'file of a dependency';
+  if (ctx.template(p.file)) return 'template to copy';
   if (t.startsWith('../') && posix.join(posix.dirname(p.file), t).startsWith('..')) return 'outside the repository';
   const at = p.lineText.indexOf(p.target);
   const { before, after, beforeAll, afterAll } = at === -1 ? { before: '', after: '', beforeAll: '', afterAll: '' } : clauseAround(p.lineText, at, p.target.length);
@@ -199,7 +200,7 @@ export function pointerFindings(core) {
   // whether a target there is tracked or exists: no broken or unshared pointer is reported for them.
   const ignoredByConfig = ignoreMatcher(core.config?.ignore);
   let index = null; // built on the first missing target
-  const ctx = { ignored: (rel) => core.files.git && isIgnored(core.root, rel) };
+  const ctx = { ignored: (rel) => core.files.git && isIgnored(core.root, rel), template: (rel) => inTemplateDir(core, rel) };
   for (const p of core.pointers) {
     const at = `${p.file}:${p.line}`;
     const evidence = `${at}: ${quote(p.lineText)}`;

@@ -8,8 +8,9 @@ import { extractImports, stripHtmlCommentsMapped, truncation } from '../loadmode
 import { proseLinesOf } from '../pointers.mjs';
 import { isMixedConcern } from '../globs.mjs';
 import { charCount } from '../tokens.mjs';
+import { keptBy } from '../verdicts.mjs';
 import { areaOf, dirOf, joinPath, showDir } from '../paths.mjs';
-import { ARCHIVE_DIR, PROSE_EXT, finding, fmt, lineAt, lineOf, plural, quote } from './common.mjs';
+import { ARCHIVE_DIR, PROSE_EXT, atStartDir, finding, fmt, inTemplateDir, lineAt, lineOf, plural, quote } from './common.mjs';
 
 const BIG_IMPORT_TOKENS = 1000;
 const LATE_SHARE = 0.7;
@@ -129,7 +130,7 @@ function importFindings(core) {
   for (const d of core.startDirs) {
     for (const f of [...d.startup, ...d.lazy.flatMap((a) => a.files)]) {
       const key = `${f.importedBy}>${f.path}`;
-      if (f.reason !== 'import' || f.personal || f.status !== 'missing' || seenMissing.has(key)) continue;
+      if (f.reason !== 'import' || f.personal || f.status !== 'missing' || seenMissing.has(key) || inTemplateDir(core, f.importedBy)) continue;
       seenMissing.add(key);
       const site = importSite(core.root, f.importedBy, f.path);
       out.push(finding('PB007', {
@@ -176,6 +177,10 @@ function bloatFindings(core, cuts) {
     for (const f of d.startup) if (f.status === 'ok' && !f.personal && PROSE_EXT.test(f.path)) startup.set(f.path, f);
     for (const a of d.lazy) for (const f of a.files) if (f.status === 'ok' && !f.personal && f.reason !== 'skill-listing') lazy.set(f.path, f);
   }
+  // A file a root session loads at start costs every session; an area's CLAUDE.md costs only the sessions that start
+  // in or touch that area (its share of a start directory's budget is PB018's), so its length is low.
+  const root = core.startDirs.find((d) => d.dir === '');
+  const everySession = root ? new Set(root.startup.map((f) => f.path)) : new Set(startup.keys());
   const done = new Set();
   for (const [path, f] of [...startup, ...lazy]) {
     if (done.has(path) || cuts.has(path)) continue;
@@ -187,8 +192,9 @@ function bloatFindings(core, cuts) {
         file: path,
         line: null,
         message: `${path} has ${fmt(f.lines)} lines (${fmt(f.tokens)} estimated tokens); the documented target is under ${claudeMdLineWarn} lines per CLAUDE.md file.`,
-        evidence: `${path}: ${fmt(f.lines)} lines, ${fmt(f.chars)} chars as delivered${startup.has(path) ? ', loaded at session start' : ', loaded on first touch of its area'}`,
+        evidence: `${path}: ${fmt(f.lines)} lines, ${fmt(f.chars)} chars as delivered${everySession.has(path) ? ', loaded at session start' : startup.has(path) ? ', loaded at session start only in its area, and on first touch of it' : ', loaded on first touch of its area'}`,
         tokens: f.tokens,
+        severity: everySession.has(path) ? 'medium' : 'low',
       }));
     } else if (!startup.has(path) && f.chars > lazyCharWarn) {
       out.push(finding('PB002', {
@@ -289,26 +295,86 @@ function ruleFindings(core) {
   return out;
 }
 
+const MAX_BELOW_NAMED = 5;
+/** `dir` is a strict ancestor of `other` ('' is the root). */
+const isAncestor = (dir, other) => dir !== other && (dir === '' || other.startsWith(`${dir}/`));
+
+/**
+ * PB018, attributed: a start directory over its budget gets its own finding when nothing it inherits is already over
+ * (its own files push it over) or when its own files alone are over. Otherwise the overrun is the same files' as the
+ * nearest ancestor start directory's, and the directory is named in that ancestor's finding instead: a short
+ * `CLAUDE.md` under an area that is already over adds no finding of its own. Inherited = the committed startup files
+ * that the nearest ancestor start directory of the scan also loads; with no such ancestor, everything is own.
+ */
 function budgetFindings(core) {
-  const out = [];
+  const committedOf = (d) => d.startup.filter((f) => f.status === 'ok' && !f.personal && (!core.files.git || core.files.tracked.has(f.path)));
+  const over = core.startDirs.filter((d) => d.budget.limit !== null && d.budget.tokens > d.budget.limit);
+  const parentOf = new Map();
   for (const d of core.startDirs) {
+    const ancestors = core.startDirs.filter((p) => isAncestor(p.dir, d.dir));
+    parentOf.set(d.dir, ancestors.sort((x, y) => y.dir.length - x.dir.length)[0] ?? null);
+  }
+  const reported = new Set();
+  for (const d of over) {
+    const parent = parentOf.get(d.dir);
+    if (parent === null) {
+      reported.add(d.dir);
+      continue;
+    }
+    const fromParent = new Set(committedOf(parent).map((f) => f.path));
+    const inherited = committedOf(d).filter((f) => fromParent.has(f.path)).reduce((n, f) => n + f.tokens, 0);
+    const own = d.budget.tokens - inherited;
+    if (inherited <= d.budget.limit || own > d.budget.limit) reported.add(d.dir);
+  }
+  // each directory not reported joins the finding of its nearest reported ancestor
+  const below = new Map([...reported].map((dir) => [dir, []]));
+  for (const d of over) {
+    if (reported.has(d.dir)) continue;
+    let up = parentOf.get(d.dir);
+    while (up !== null && !reported.has(up.dir)) up = parentOf.get(up.dir);
+    if (up === null) {
+      reported.add(d.dir); // no reported ancestor: keep its own finding
+      below.set(d.dir, []);
+    } else below.get(up.dir).push(d.dir);
+  }
+
+  const byDir = new Map(over.map((d) => [d.dir, d]));
+  const make = (d, dirs) => {
     const b = d.budget;
-    if (b.limit === null || b.tokens <= b.limit) continue;
-    const committed = d.startup.filter((f) => f.status === 'ok' && !f.personal && (!core.files.git || core.files.tracked.has(f.path)));
+    const committed = committedOf(d);
     const own = joinPath(d.dir, 'CLAUDE.md');
     const file = committed.some((f) => f.path === own) ? own : (committed[0]?.path ?? null);
     const top = [...committed].sort((a, b2) => b2.tokens - a.tokens).slice(0, 3).map((f) => `${f.path} ${fmt(f.tokens)}`);
-    const clear = b.tokens > b.limit * 1.2;
-    out.push(finding('PB018', {
+    const clearOf = (x) => x.budget.tokens > x.budget.limit * 1.2;
+    const folded = dirs.map((x) => byDir.get(x));
+    // the finding speaks for the folded directories too: high when any of them is clearly over
+    const clear = clearOf(d) || folded.some(clearOf);
+    const largest = folded.reduce((m, x) => (x.budget.tokens > (m?.budget.tokens ?? b.tokens) ? x : m), null);
+    const named = dirs.slice(0, MAX_BELOW_NAMED).map(showDir).join(', ') + (dirs.length > MAX_BELOW_NAMED ? ` and ${dirs.length - MAX_BELOW_NAMED} more` : '');
+    const tail = dirs.length
+      ? ` The same files also load in ${plural(dirs.length, 'start directory', 'start directories')} below it (${named}), which add their own files on top${largest ? `; the largest, ${showDir(largest.dir)}, loads ${fmt(largest.budget.tokens)}` : ''}.`
+      : '';
+    return atStartDir(finding('PB018', {
       key: `start:${d.dir}`,
       file,
       line: null,
-      message: `A session started in ${showDir(d.dir)} loads ${fmt(b.tokens)} estimated tokens of committed instructions before the first prompt; the class ${b.class} budget is ${fmt(b.limit)}${clear ? '' : ' (over by less than the estimate\'s 20% error margin)'}.`,
+      message: `A session started in ${showDir(d.dir)} loads ${fmt(b.tokens)} estimated tokens of committed instructions before the first prompt; the class ${b.class} budget is ${fmt(b.limit)}${clearOf(d) ? '' : ' (over by less than the estimate\'s 20% error margin)'}.${tail}`,
       evidence: `largest startup files (estimated tokens): ${top.join('; ')}`,
       tokens: b.tokens - b.limit,
       severity: clear ? 'high' : 'medium',
       confidence: clear ? 'high' : 'medium',
-    }));
+    }), d.dir);
+  };
+
+  // A kept ancestor finding must not hide what was folded into it: those directories come back on their own.
+  const kept = keptBy(core.config);
+  const out = [];
+  for (const d of over) {
+    if (!reported.has(d.dir)) continue;
+    const dirs = (below.get(d.dir) ?? []).sort();
+    const f = make(d, dirs);
+    out.push(f);
+    if (dirs.length && kept(f)) for (const x of dirs) out.push(make(byDir.get(x), []));
   }
   return out;
 }

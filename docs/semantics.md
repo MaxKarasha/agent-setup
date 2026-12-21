@@ -80,7 +80,9 @@ they load (loading facts, caveat 2).
 ## PB002 context-bloat
 
 **Checks:** a `CLAUDE.md`, or any file that loads at session start, with more than 200 lines (`claudeMdLineWarn`); a
-lazily loaded file over 30,000 characters (`lazyCharWarn`) that is not already cut (that is PB003).
+lazily loaded file over 30,000 characters (`lazyCharWarn`) that is not already cut (that is PB003). The line count is
+severity medium for a file that a session started at the root loads at start, and low for an area `CLAUDE.md`: its
+length costs only the sessions that start in or touch that area, and its share of a start directory's budget is PB018.
 
 **Basis (vendor documentation):** "target under 200 lines per CLAUDE.md file. Longer files consume more context and
 reduce adherence." (https://code.claude.com/docs/en/memory)
@@ -184,7 +186,10 @@ machine-local file (`*.local.*`); a placeholder segment, case-sensitive (`X`, `X
 `linux`, `index` and `matrix` are real names); an abbreviated path (`a/.../b.java`); a template date or bracket
 (`YYYY-MM-DD`, `use[Name].ts`); a path in a dot directory the repository does not have (a tool creates it at run time;
 `.claude`, `.github`, `.agents`, `.codex`, `.gemini`, `.cursor` and the like are always checked); a `../` path that
-leaves the repository; a pointer written in a file under `vendor`, `third_party`, `node_modules`, `dist` or `build`; and a
+leaves the repository; a pointer or `@import` written in a file under `vendor`, `third_party`, `node_modules`, `dist` or
+`build`, or in a template folder (a folder named `templates`, `skeleton`, `scaffold`, `blueprint` or `boilerplate`,
+outside `.claude/`, whose `CLAUDE.md` has an `@import` that resolves to nothing: it resolves only after the template is
+copied into another repository; such a folder is not a default start directory either, unless `startDirs` names it); and a
 bare file name in backticks that no cue ("see", "see also", "read", "refer to", "documented in", "X is in", a label
 before a colon) precedes. A markdown link is never dropped for the words near it, except "generated". The rules are
 heuristics, tuned on the field-study sample; `tests/pointer-recall.test.mjs` holds 28 lines that must be reported.
@@ -309,10 +314,19 @@ context every turn … `disable-model-invocation: true` removes the cost." (desi
 
 ## PB018 budget-exceeded
 
-**Checks:** for each start directory (the root and every directory with its own `CLAUDE.md`, or `startDirs`), the
+**Checks:** for each start directory (the root and every directory with its own `CLAUDE.md` outside a template
+folder, or `startDirs`), the
 estimated tokens of committed files that load at session start against the class budget (S 2,000, M 3,500, L 5,000,
 XL 6,000). Personal files (`CLAUDE.local.md`, `~/.claude`) and the skill listing are reported separately and not
 counted. High when more than 20% over the budget; medium within that margin, an assumed error of the estimate.
+
+The overrun is reported where it is caused. For a start directory over its budget, the files that the nearest ancestor
+start directory of the scan also loads are inherited, the rest are its own. It gets its own finding when it has no
+such ancestor, when its inherited files fit the budget (its own files push it over), or when its own files alone exceed
+the budget. Otherwise it is named in the finding of its nearest reported ancestor ("the same files also load in N
+start directories below it"), so a short `CLAUDE.md` under an area that is already over adds no finding. That
+finding is high when the directory or any directory named in it is more than 20% over. When a team keeps it with a
+verdict, the directories named in it come back as findings of their own.
 
 **Basis (vendor documentation, summary):** the feature comparison lists CLAUDE.md and rules without paths as loading at
 "session start" at the cost of "every request" (https://code.claude.com/docs/en/features-overview).

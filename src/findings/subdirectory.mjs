@@ -7,7 +7,7 @@ import { readText } from '../files.mjs';
 import { areaOf, chainOf, joinPath, showDir } from '../paths.mjs';
 import { extractImports, MAX_HOPS, stripHtmlCommentsMapped } from '../loadmodel.mjs';
 import { isAgentsMdBridge } from './loading.mjs';
-import { finding, lineOf, plural } from './common.mjs';
+import { atStartDir, finding, lineOf, plural } from './common.mjs';
 
 const MEMORY_FILES = ['CLAUDE.md', '.claude/CLAUDE.md'];
 const MAX_LISTED = 5;
@@ -76,7 +76,7 @@ function guardrailFindings(core) {
     const state = own?.sharedError ? 'does not parse' : own?.shared === null || own === undefined ? 'absent' : 'does not repeat them';
     // measured kinds: a Read deny rule and an InstructionsLoaded hook; other rule types and events are untested
     const measured = lostDeny.some((r) => r.startsWith('Read(')) || lostEvents.includes('InstructionsLoaded');
-    out.push(finding('PB027', {
+    out.push(atStartDir(finding('PB027', {
       file: root.sharedPath,
       line: lineOf(root.sharedText, lostDeny.length ? /"deny"\s*:/ : /"hooks"\s*:/),
       key: dir,
@@ -84,7 +84,7 @@ function guardrailFindings(core) {
       severity: guardrail ? 'high' : 'low',
       message: `Sessions started in ${dir} run without ${list(lost)} that ${root.sharedPath} defines: Claude Code reads the shared .claude/settings.json from the start directory only.${guardrail ? '' : ' None of these events can block a tool call, a prompt or a stop, so this is a lost hook, not a lost guardrail.'} Basis: measured on Claude Code 2.1.353 for an InstructionsLoaded hook and a Read deny rule; other rule types untested.`,
       evidence: `${root.sharedPath}: ${plural(allDeny.length, 'deny rule')}, ${plural(allEvents.length, 'hook event')}${allEvents.length ? ` (${allEvents.join(', ')})` : ''}; ${own?.sharedPath ?? joinPath(dir, '.claude/settings.json')} ${state}; lost in ${showDir(dir)}: ${lostDeny.length} deny, ${lostGuard.length} blocking hook ${lostGuard.length === 1 ? 'event' : 'events'}${lostGuard.length ? ` (${lostGuard.join(', ')})` : ''}, ${lostOther.length} other hook ${lostOther.length === 1 ? 'event' : 'events'}${lostOther.length ? ` (${lostOther.join(', ')})` : ''}${uncounted.length ? `; not counted, measured as applying below the root: ${uncounted.join(', ')}` : ''}`,
-    }));
+    }), dir));
   }
   return out;
 }
@@ -161,7 +161,7 @@ function ancestorImportFindings(core) {
         const area = areaOf(file);
         const whose = area === '' ? 'the root instructions' : `the instructions of ${area}`;
         const others = imports.length - 1;
-        out.push(finding('PB028', {
+        out.push(atStartDir(finding('PB028', {
           file,
           line: imports[0].line ?? lineOf(text, /@/),
           key: `${file}|${dir}`,
@@ -172,7 +172,7 @@ function ancestorImportFindings(core) {
               : `${file} imports ${plural(imports.length, 'file')}, but sessions started in ${dir} do not receive them: Claude Code did not load the imports of an ancestor CLAUDE.md for a session started below it (measured on 2.1.353, 5 runs).`,
           evidence: `${file}: ${listed.join(', ')}${more}; start directory ${dir}${forwardsAgentsMd ? `; the file holds ${ownChars(text)} characters besides the imports` : ''}`,
           severity: forwardsAgentsMd ? 'high' : 'medium',
-        }));
+        }), dir));
       }
     }
   }

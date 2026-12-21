@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.4.0 (2026-12-21)
+
+Less noise on large repositories. On a large monorepo the scan went from 35 findings to 18, and PB018 from 20 high
+findings to 3.
+
+- PB018 is reported once, on the start directory whose own files cause the overrun. A directory below a start
+  directory that is already over, whose own files stay within the budget, is named in that ancestor's finding ("the
+  same files also load in N start directories below it") instead of getting its own, so a short `CLAUDE.md` in a
+  project folder adds no finding. A directory whose own files alone exceed the budget is still reported; the
+  ancestor's finding is high when any directory in it is clearly over; keeping it brings those directories back.
+- Template folders are not default start directories, and pointers and `@imports` in them are not checked for
+  PB007: a folder named `templates`, `skeleton`, `scaffold`, `blueprint` or `boilerplate` whose `CLAUDE.md` has an
+  `@import` that resolves only after the template is copied. A folder that is only named `templates` stays a normal
+  area, and `startDirs` can still name a template folder.
+- `keep` verdicts by smell and path glob: `{"smell": "PB018", "paths": "packages/**", "decision": "keep", "reason":
+  "…"}` keeps every finding of that smell whose file or start directory matches the glob. The reason is required; the verdict is refused for the
+  smells `check` enforces by default and has no effect on a smell a team sets to `enforce`.
+- PB002 for a `CLAUDE.md` over 200 lines is low when the file is an area's (it costs only the sessions that start in
+  or touch the area), and stays medium for a file every root session loads.
+- PB108 gives no candidate for a row of a table whose header says when to read ("Read it when", "Коли читати").
+- The summary and the HTML report say what the next maturity level needs ("To reach level 2 (…): …").
+- The audit treats the start directories seen in `sessions.json` as evidence for start-directory findings, not as a
+  verdict: the history is one person's.
+
 ## 0.3.1 (2026-12-21)
 
 Fixes found by a full audit of a large monorepo.

@@ -1,6 +1,7 @@
 // Catalogued findings from the facts `collect` gathers (src/scan.mjs), plus the candidates the model judges into
 // PB1xx findings. The builders live in src/findings/*.mjs, one file per concern. Runtime imports: sibling modules only.
 import { SEVERITIES } from './catalog.mjs';
+import { keptBy } from './verdicts.mjs';
 import { fingerprint, quote } from './findings/common.mjs';
 import { loadingFindings } from './findings/loading.mjs';
 import { pointerFindings } from './findings/pointers.mjs';
@@ -10,6 +11,7 @@ import { subdirectoryFindings } from './findings/subdirectory.mjs';
 import { personalFindings } from './findings/personal.mjs';
 import { ignoredFindings } from './findings/ignored.mjs';
 import { charCount } from './tokens.mjs';
+import { readText } from './files.mjs';
 
 export { fingerprint };
 
@@ -20,19 +22,20 @@ const rank = (s) => SEVERITIES.indexOf(s);
 
 /**
  * Deterministic findings for the facts in `core` (see `collect` in src/scan.mjs). Content smells on files listed in
- * `interop.generated` are dropped; so are findings whose fingerprint has a `keep` verdict in `config.verdicts`.
+ * `interop.generated` are dropped; so are findings whose fingerprint has a `keep` verdict in `config.verdicts`, and
+ * findings of a smell a glob verdict (`smell` + `paths`) keeps, unless the team enforces that smell.
  * Identical findings reached from several start directories appear once. Sorted by severity, id, file, line.
  */
 export function deterministicFindings(core, ctx = {}) {
   const config = ctx.config ?? core.config;
   const generated = new Set(core.interop?.generated ?? []);
-  const kept = new Set((config.verdicts ?? []).filter((v) => v && v.decision === 'keep').map((v) => v.fingerprint));
+  const kept = keptBy(config);
   const all = [...loadingFindings(core), ...pointerFindings(core), ...knowledgeFindings(core), ...settingsFindings(core), ...subdirectoryFindings(core), ...personalFindings(core), ...ignoredFindings(core)];
   const seen = new Set();
   const out = [];
   for (const f of all) {
     if (CONTENT_SMELLS.has(f.id) && generated.has(f.file)) continue;
-    if (kept.has(f.fingerprint)) continue;
+    if (kept(f)) continue;
     const key = `${f.id}|${f.file}|${f.line}|${f.message}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -50,6 +53,17 @@ export function deterministicFindings(core, ctx = {}) {
 // A pointer line says when to read its target: a trigger word, an arrow, or a table row with a "When to read" cell.
 const TRIGGER = /→|->|=>|\b(?:when|whenever|before|after|if|while|during|for|on)\b|коли|якщо|перед|після|під час|для/i;
 const SECTION_MIN_CHARS = 2000;
+// A table header cell that says when to read the row's file: "Read it when", "When", "Trigger", "Коли читати".
+const TRIGGER_HEADER = /\bwhen\b|\btrigger|\bread (?:it )?(?:when|before|if)\b|коли|тригер/i;
+
+/** True when line `line` (1-based) of `text` is a table row whose table has a header cell that says when to read. */
+function inTriggerTable(text, line) {
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  let i = line - 1;
+  if (!lines[i]?.trim().startsWith('|')) return false;
+  while (i > 0 && lines[i - 1].trim().startsWith('|')) i--;
+  return lines[i].split('|').some((cell) => TRIGGER_HEADER.test(cell));
+}
 
 /** Sections (`#`..`###` headings) of a text with their 1-based start line and size. */
 function sections(text) {
@@ -67,7 +81,7 @@ function sections(text) {
 
 /**
  * Inputs for model judgement: `{id, file, line, detail}`. PB111 from config overlap, PB108 from pointer lines in
- * always-on files that give no trigger, PB106 from large sections of always-on files. Generated files are skipped.
+ * always-on files that give no trigger (a row of a table whose header says when to read gives one), PB106 from large sections of always-on files. Generated files are skipped.
  */
 export function candidatesOf(core) {
   const out = [];
@@ -75,10 +89,17 @@ export function candidatesOf(core) {
     out.push({ id: 'PB111', file: o.path, line: o.line, detail: `${quote(o.ruleText)} is already set by ${o.enforcedBy}` });
   }
   const blind = new Map(); // one candidate per line
+  const raw = new Map();
+  const rawText = (file) => {
+    if (!raw.has(file)) raw.set(file, readText(core.root, file) ?? '');
+    return raw.get(file);
+  };
   for (const p of core.pointers) {
     if (!core.texts.get(p.file)?.alwaysOn || p.status === 'missing') continue;
-    const cells = p.lineText.trim().startsWith('|') ? p.lineText.split('|').filter((c) => c.trim() !== '') : [];
+    const isRow = p.lineText.trim().startsWith('|');
+    const cells = isRow ? p.lineText.split('|').filter((c) => c.trim() !== '') : [];
     if (cells.length >= 3 || TRIGGER.test(p.lineText)) continue;
+    if (isRow && inTriggerTable(rawText(p.file), p.line)) continue;
     const key = `${p.file}:${p.line}`;
     if (!blind.has(key)) blind.set(key, { file: p.file, line: p.line, targets: [], text: p.lineText });
     blind.get(key).targets.push(p.target);

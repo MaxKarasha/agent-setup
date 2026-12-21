@@ -93,7 +93,8 @@ function retroTraces(dir) {
 }
 
 /**
- * Maturity of a scanned repository: `{level, levels}`; `level` is 0 when no instruction file exists, else 1..5.
+ * Maturity of a scanned repository: `{level, levels, next}`; `level` is 0 when no instruction file exists, else 1..5;
+ * `next` is `{n, name, missing}` for the lowest level not reached (its failed checks), or null.
  * Each of the five `levels` is `{n, name, passed, total, reached, checks: {name, pass}[]}`; `pass` is true, false, or
  * null (skipped); `reached` is true, false, or null (no check applies).
  *
@@ -140,12 +141,18 @@ export function maturity(scan, { root = null, judged } = {}) {
     return { n: i + 1, name: names[i], passed, total, reached, checks };
   });
 
-  if (L1[0][1] === false) return { level: 0, levels }; // the scan alone proves there are no instructions
-  if (root === null) return { level: null, reason: REASON_NO_ROOT, levels }; // an inflated level is worse than none
+  if (L1[0][1] === false) return { level: 0, levels, next: nextLevel(levels, 0) }; // the scan alone proves there are no instructions
+  if (root === null) return { level: null, reason: REASON_NO_ROOT, levels, next: null }; // an inflated level is worse than none
   let level = 0;
   for (const l of levels) {
     if (l.reached === false) break;
     if (l.reached === true) level = l.n;
   }
-  return { level, levels };
+  return { level, levels, next: nextLevel(levels, level) };
+}
+
+/** The lowest level above `level` that is not reached, with the names of its failed checks; null when none is left. */
+function nextLevel(levels, level) {
+  const l = levels.find((x) => x.n > level && x.reached === false);
+  return l ? { n: l.n, name: l.name, missing: l.checks.filter((c) => c.pass === false).map((c) => c.name) } : null;
 }

@@ -1,4 +1,5 @@
 // Defaults and `.agent-setup.json` loading. Runtime imports: node:* only.
+import { CATALOG, DEFAULT_ENFORCE } from './catalog.mjs';
 import { readText } from './files.mjs';
 
 export const CONFIG_FILE = '.agent-setup.json';
@@ -98,6 +99,23 @@ function pricesProblem(prices) {
 }
 
 /** The first problem with the known keys of a parsed user config, or null. Unknown keys are left alone. */
+const SCANNER_IDS = new Set(CATALOG.filter((c) => c.kind === 'det').map((c) => c.id));
+
+/**
+ * A verdict without a fingerprint keeps every finding of one scanner smell whose file matches `paths` (a glob or a
+ * list of globs, as in `ignore`). It needs a reason, and it is refused for the smells `check` enforces by default.
+ */
+function globVerdictProblem(v, i) {
+  if (v.smell === undefined && v.paths === undefined) return `verdicts[${i}] needs a fingerprint, or smell and paths`;
+  if (v.smell === undefined || v.paths === undefined) return `verdicts[${i}] needs both smell and paths for a verdict by path glob`;
+  if (typeof v.smell !== 'string' || !SCANNER_IDS.has(v.smell)) return `verdicts[${i}].smell must be a scanner finding id (PB0xx), got ${describe(v.smell)}`;
+  if (DEFAULT_ENFORCE.includes(v.smell)) return `verdicts[${i}].smell: ${v.smell} is enforced by default (it loses or leaks instructions); keep it by fingerprint, one finding at a time`;
+  const globs = typeof v.paths === 'string' ? [v.paths] : v.paths;
+  if (!Array.isArray(globs) || globs.length === 0 || globs.some((g) => typeof g !== 'string' || g.trim() === '')) return `verdicts[${i}].paths must be a glob or a non-empty list of globs, got ${describe(v.paths)}`;
+  if (typeof v.reason !== 'string' || v.reason.trim() === '') return `verdicts[${i}].reason must say why the team keeps these findings`;
+  return null;
+}
+
 export function configProblem(user) {
   for (const k of NUMBER_KEYS) {
     if (k in user && !(isNumber(user[k]) && user[k] > 0)) return `${k} must be a positive number, got ${describe(user[k])}`;
@@ -131,7 +149,11 @@ export function configProblem(user) {
     for (let i = 0; i < user.verdicts.length; i++) {
       const v = user.verdicts[i];
       if (!isPlainObject(v)) return `verdicts[${i}] must be an object, got ${describe(v)}`;
-      if (typeof v.fingerprint !== 'string') return `verdicts[${i}].fingerprint must be a string`;
+      if (v.fingerprint === undefined || v.smell !== undefined || v.paths !== undefined) {
+        const problem = globVerdictProblem(v, i);
+        if (problem) return problem;
+      }
+      if (v.fingerprint !== undefined && typeof v.fingerprint !== 'string') return `verdicts[${i}].fingerprint must be a string`;
       if (typeof v.decision !== 'string') return `verdicts[${i}].decision must be a string`;
     }
   }

@@ -19,6 +19,12 @@ const llm = (id, name, severity, summary, fix, signal, whenNot) => ({ id, name, 
 
 export const SEVERITIES = ['critical', 'high', 'medium', 'low'];
 
+/**
+ * Findings `check` fails on unless the configuration or the baseline says otherwise: they lose instructions or leak
+ * secrets, and have been checked for precision. A `keep` verdict by path glob cannot cover them.
+ */
+export const DEFAULT_ENFORCE = ['PB003', 'PB008', 'PB010', 'PB015', 'PB019'];
+
 export const CATALOG = Object.freeze([
   det('PB001', 'eager-import', 'high',
     'An `@import` in a startup file pulls a data file, a large document or history into every session.',
@@ -28,7 +34,7 @@ export const CATALOG = Object.freeze([
   det('PB002', 'context-bloat', 'medium',
     'An instruction file is longer than the documented target: a start file over 200 lines, or a lazily loaded file over 30,000 characters.',
     'Move task-only sections behind routing rows, path rules or nested `CLAUDE.md` files; delete what the code already says.',
-    'A startup file (`CLAUDE.md`, rule without `paths`, import) has more than `claudeMdLineWarn` lines (200), or a lazy file has more than `lazyCharWarn` characters (30,000) and is not cut.',
+    'A startup file (`CLAUDE.md`, rule without `paths`, import) has more than `claudeMdLineWarn` lines (200), or a lazy file has more than `lazyCharWarn` characters (30,000) and is not cut. The line count is medium for a file a root session loads at start and low for an area `CLAUDE.md`, which costs only the sessions that start in or touch its area.',
     'The extra lines are a table or list that every session needs and that cannot be found from the code.'),
   det('PB003', 'truncation-loss', 'high',
     'A lazily loaded file is longer than the size cap, so the model receives only its start; the rest, rules included, never reaches it.',
@@ -53,7 +59,7 @@ export const CATALOG = Object.freeze([
   det('PB007', 'broken-pointer', 'medium',
     'An instruction file points to a file that does not exist in the repository.',
     'Fix the path or delete the line.',
-    'A markdown link, backticked path or `@import` in an instruction file resolves to nothing under the repository root. Targets inside paths excluded with `ignore` in `.agent-setup.json` are not reported. Prose that only looks like a pointer is not reported either. A word rule acts only on the words right next to the target, in the same clause (a line that says "old" or "optional" about something else still points at the file): "e.g." or "such as" before it, "generated" before or after it, "the old" before it or "are gone" after it, "(if it exists)" or "(optional)" right after it, "create" before it, "in owner/repo" after it, "a separate repository" (or "окремий репозиторій") before it in the same sentence. Other rules: a route template segment (`users/:id`), a host name as the first segment (`cdn.example.com/x.json`), a path starting with `/` on a line about a URL the application serves, a path that exists below another directory, a dependency directory, a build or output directory that is a known one at the root or is gitignored, a bare extension, a module specifier or user-created dot directory, a code symbol (`file.rs::fn()`), a path with an environment variable or `~`, a machine-local file (`*.local.*`), a placeholder name (`useX`, `XX`, `my-feature`; case-sensitive, so `ux`, `linux` and `index` are real), an abbreviated path (`a/.../b.java`), a template date or bracket (`YYYY-MM-DD`, `use[Name].ts`), a dot directory the repository does not have (not `.claude`, `.github`, `.agents`, `.codex`, `.gemini`, `.cursor` and the like), a `../` path that leaves the repository, a pointer written in a vendored or built file, and a bare file name in backticks with no cue to read it ("see", "see also", "read", "X is in", a label before a colon).',
+    'A markdown link, backticked path or `@import` in an instruction file resolves to nothing under the repository root. Targets inside paths excluded with `ignore` in `.agent-setup.json` are not reported. Prose that only looks like a pointer is not reported either. A word rule acts only on the words right next to the target, in the same clause (a line that says "old" or "optional" about something else still points at the file): "e.g." or "such as" before it, "generated" before or after it, "the old" before it or "are gone" after it, "(if it exists)" or "(optional)" right after it, "create" before it, "in owner/repo" after it, "a separate repository" (or "окремий репозиторій") before it in the same sentence. Other rules: a route template segment (`users/:id`), a host name as the first segment (`cdn.example.com/x.json`), a path starting with `/` on a line about a URL the application serves, a path that exists below another directory, a dependency directory, a build or output directory that is a known one at the root or is gitignored, a bare extension, a module specifier or user-created dot directory, a code symbol (`file.rs::fn()`), a path with an environment variable or `~`, a machine-local file (`*.local.*`), a placeholder name (`useX`, `XX`, `my-feature`; case-sensitive, so `ux`, `linux` and `index` are real), an abbreviated path (`a/.../b.java`), a template date or bracket (`YYYY-MM-DD`, `use[Name].ts`), a dot directory the repository does not have (not `.claude`, `.github`, `.agents`, `.codex`, `.gemini`, `.cursor` and the like), a `../` path that leaves the repository, a pointer or `@import` written in a vendored or built file or in a template folder (named `templates`, `scaffold`, `boilerplate` … with a `CLAUDE.md` whose `@import` resolves to nothing), and a bare file name in backticks with no cue to read it ("see", "see also", "read", "X is in", a label before a colon).',
     'The target is generated by a build step and the line says so.'),
   det('PB008', 'unshared-pointer', 'high',
     'An instruction file points to a file that exists only on this machine (untracked or gitignored), so teammates and CI get a dangling reference.',
@@ -108,7 +114,7 @@ export const CATALOG = Object.freeze([
   det('PB018', 'budget-exceeded', 'high',
     'What every session loads before the first prompt exceeds the budget for the repository\'s class.',
     'Move task-only material out of the start path (see PB001, PB002, PB005, PB011 findings for the largest pieces).',
-    'Estimated tokens of committed startup files exceed the class budget (S 2,000, M 3,500, L 5,000, XL 6,000). High beyond 20% over the budget, medium within that margin, an assumed estimate error that is not measured. `check` warns on it by default.',
+    'Estimated tokens of committed startup files exceed the class budget (S 2,000, M 3,500, L 5,000, XL 6,000). High beyond 20% over the budget, medium within that margin, an assumed estimate error that is not measured. One finding per start directory whose own files cause the overrun: a directory below a start directory that is already over, whose own files stay within the budget, is named in that ancestor\'s finding instead of getting its own; that finding is high when any directory in it is clearly over, and keeping it brings the named directories back. `check` warns on it by default.',
     'The team pinned a larger budget in `.agent-setup.json` after measuring.'),
   det('PB019', 'registry-inconsistent', 'medium',
     'The rule registry references checks or decisions that do not exist or are no longer in force, or reuses an id.',

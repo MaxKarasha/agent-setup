@@ -7,9 +7,9 @@ disable-model-invocation: true
 # agent-setup
 
 Detect the state of this repository, say it in one line, and route. The CLI is
-`npx --yes @maxkarasha/agent-setup@0.3.1`, the npm release this plugin was built with: the first run downloads it,
+`npx --yes @maxkarasha/agent-setup@0.4.0`, the npm release this plugin was built with: the first run downloads it,
 and it needs Node 20 or newer. If `npx` cannot fetch it (offline, or a private registry in `.npmrc`), ask the user to install it once with
-`npm install -g @maxkarasha/agent-setup@0.3.1` and run `agent-setup` instead; stop if neither works.
+`npm install -g @maxkarasha/agent-setup@0.4.0` and run `agent-setup` instead; stop if neither works.
 
 1. Detect. From the repository root (`git rev-parse --show-toplevel`), count tracked files (`git ls-files`) and
    instruction files: `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` at any depth, `.claude/rules/**/*.md`,

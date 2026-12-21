@@ -82,6 +82,14 @@ message are not part of it, so moving a line or growing a file does not re-raise
 target, glob, row, heading or line does. CI stays deterministic: the verdicts are data, and no model runs in the
 pipeline.
 
+For a heuristic that fires once per directory (a budget per start directory, settings lost below the root), a team
+can keep every finding of one scanner smell under a path glob: `{"smell": "PB018", "paths": "packages/**",
+"decision": "keep", "reason": "…"}` (`paths` is a glob or a list of globs, as in `ignore`, matched against the
+finding's file and, for findings about a start directory such as PB018, PB027 and PB028, that directory). The reason
+is required.
+Such a verdict is refused for the smells `check` enforces by default (PB003, PB008, PB010, PB015, PB019) and has no
+effect on a smell the team sets to `enforce`: a lost or leaked instruction is kept one fingerprint at a time.
+
 ## Triggers
 
 The audit and the registry name where a rule lives: T1 start (every session), T2 task (on a path or work-type
