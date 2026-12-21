@@ -59,3 +59,14 @@ test('the same lines outside a template folder are still broken pointers (contro
   const r = run(makeRepo({ 'CLAUDE.md': '# Root\n', 'docs/CLAUDE.md': TEMPLATE_LINES.replace('platform/', 'docs/platform/') }));
   assert.ok(ids(r, 'PB007').length >= 1);
 });
+
+const pb108 = (claudeMd) => scan(makeRepo({ 'CLAUDE.md': claudeMd, 'docs/a.md': '# A\n' }), { home: HOME }).candidates.filter((c) => c.id === 'PB108');
+
+test('PB108: no candidate for a row of a table whose header says when to read', () => {
+  assert.deepEqual(pb108('# X\n\n| File | Read it when |\n|---|---|\n| `docs/a.md` | changing the API |\n'), []);
+  assert.deepEqual(pb108('# X\n\n| Файл | Коли читати |\n|---|---|\n| `docs/a.md` | зміни API |\n'), []);
+});
+
+test('PB108: a two-column table without a trigger header still gives a candidate (control)', () => {
+  assert.equal(pb108('# X\n\n| File | What |\n|---|---|\n| `docs/a.md` | the API |\n').length, 1);
+});

@@ -4542,6 +4542,14 @@ function deterministicFindings(core, ctx = {}) {
 }
 var TRIGGER = /→|->|=>|\b(?:when|whenever|before|after|if|while|during|for|on)\b|коли|якщо|перед|після|під час|для/i;
 var SECTION_MIN_CHARS = 2e3;
+var TRIGGER_HEADER = /\bwhen\b|\btrigger|\bread (?:it )?(?:when|before|if)\b|коли|тригер/i;
+function inTriggerTable(text2, line) {
+  const lines = text2.replace(/\r\n/g, "\n").split("\n");
+  let i = line - 1;
+  if (!lines[i]?.trim().startsWith("|")) return false;
+  while (i > 0 && lines[i - 1].trim().startsWith("|")) i--;
+  return lines[i].split("|").some((cell) => TRIGGER_HEADER.test(cell));
+}
 function sections2(text2) {
   const out = [];
   let cur = null;
@@ -4560,10 +4568,17 @@ function candidatesOf(core) {
     out.push({ id: "PB111", file: o.path, line: o.line, detail: `${quote(o.ruleText)} is already set by ${o.enforcedBy}` });
   }
   const blind = /* @__PURE__ */ new Map();
+  const raw = /* @__PURE__ */ new Map();
+  const rawText = (file) => {
+    if (!raw.has(file)) raw.set(file, readText(core.root, file) ?? "");
+    return raw.get(file);
+  };
   for (const p of core.pointers) {
     if (!core.texts.get(p.file)?.alwaysOn || p.status === "missing") continue;
-    const cells = p.lineText.trim().startsWith("|") ? p.lineText.split("|").filter((c) => c.trim() !== "") : [];
+    const isRow = p.lineText.trim().startsWith("|");
+    const cells = isRow ? p.lineText.split("|").filter((c) => c.trim() !== "") : [];
     if (cells.length >= 3 || TRIGGER.test(p.lineText)) continue;
+    if (isRow && inTriggerTable(rawText(p.file), p.line)) continue;
     const key = `${p.file}:${p.line}`;
     if (!blind.has(key)) blind.set(key, { file: p.file, line: p.line, targets: [], text: p.lineText });
     blind.get(key).targets.push(p.target);
