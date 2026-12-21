@@ -13,6 +13,9 @@ first run downloads it; it needs Node 20 or newer). If `npx` cannot fetch it (of
 1. Before writing any prose into the repository, ask once which language to use, and write it in that language.
 2. `measure status` says whether logging is on; then `start` or `stop`, as the user asks.
 3. `start`:
+   - Ask the user first, in one question: `measure start` adds one temporary hook to `.claude/settings.local.json`,
+     and `measure stop` removes exactly that hook. Run it only after a yes. Claude Code's auto mode can block a write
+     to a settings file the user did not ask for; the explicit yes is that request.
    - Run `measure start`. It adds one InstructionsLoaded hook to `.claude/settings.local.json`, records it in
      `.agent-setup/measure.json` and copies the hook script to `.agent-setup/measure-log.mjs`. Nothing else in the
      repository changes.
