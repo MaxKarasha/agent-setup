@@ -8,6 +8,7 @@ import { isInactiveStatus } from '../adr.mjs';
 import { ignoreMatcher } from '../globs.mjs';
 import { placeholders } from '../pointers.mjs';
 import { BUILD_DIRS, finding, fmt, quote, underBuildDir } from './common.mjs';
+import { isTemplatePath } from '../paths.mjs';
 
 const OVER_BROAD_MIN_CHARS = 10000;
 // A line that already calls the target history is not citing it as current.
@@ -146,6 +147,7 @@ function existsBySuffix(index, target) {
 function proseReason(p, index, ctx) {
   const t = p.target.replace(/^(?:\.\/)+/, '').replace(/\/+$/, '');
   if (p.file.split('/').some((seg) => THIRD_PARTY.has(seg))) return 'file of a dependency';
+  if (isTemplatePath(p.file)) return 'template to copy';
   if (t.startsWith('../') && posix.join(posix.dirname(p.file), t).startsWith('..')) return 'outside the repository';
   const at = p.lineText.indexOf(p.target);
   const { before, after, beforeAll, afterAll } = at === -1 ? { before: '', after: '', beforeAll: '', afterAll: '' } : clauseAround(p.lineText, at, p.target.length);

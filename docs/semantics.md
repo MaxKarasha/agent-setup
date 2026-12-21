@@ -184,7 +184,9 @@ machine-local file (`*.local.*`); a placeholder segment, case-sensitive (`X`, `X
 `linux`, `index` and `matrix` are real names); an abbreviated path (`a/.../b.java`); a template date or bracket
 (`YYYY-MM-DD`, `use[Name].ts`); a path in a dot directory the repository does not have (a tool creates it at run time;
 `.claude`, `.github`, `.agents`, `.codex`, `.gemini`, `.cursor` and the like are always checked); a `../` path that
-leaves the repository; a pointer written in a file under `vendor`, `third_party`, `node_modules`, `dist` or `build`; and a
+leaves the repository; a pointer or `@import` written in a file under `vendor`, `third_party`, `node_modules`, `dist` or
+`build`, or under a template folder (`templates/`, `skeleton/`, `scaffold/`, `blueprint/`, `boilerplate/`: it resolves
+only after the template is copied); and a
 bare file name in backticks that no cue ("see", "see also", "read", "refer to", "documented in", "X is in", a label
 before a colon) precedes. A markdown link is never dropped for the words near it, except "generated". The rules are
 heuristics, tuned on the field-study sample; `tests/pointer-recall.test.mjs` holds 28 lines that must be reported.
@@ -309,7 +311,8 @@ context every turn … `disable-model-invocation: true` removes the cost." (desi
 
 ## PB018 budget-exceeded
 
-**Checks:** for each start directory (the root and every directory with its own `CLAUDE.md`, or `startDirs`), the
+**Checks:** for each start directory (the root and every directory with its own `CLAUDE.md` outside a template folder
+such as `templates/`, `scaffold/` or `boilerplate/`, or `startDirs`), the
 estimated tokens of committed files that load at session start against the class budget (S 2,000, M 3,500, L 5,000,
 XL 6,000). Personal files (`CLAUDE.local.md`, `~/.claude`) and the skill listing are reported separately and not
 counted. High when more than 20% over the budget; medium within that margin, an assumed error of the estimate.

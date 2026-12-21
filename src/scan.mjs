@@ -20,7 +20,7 @@ import { profile } from './profile.mjs';
 import { frameworkDrift } from './drift.mjs';
 import { interop } from './interop.mjs';
 import { configOverlap } from './overlap.mjs';
-import { areaOf, isExcluded, joinPath } from './paths.mjs';
+import { areaOf, isExcluded, isTemplatePath, joinPath } from './paths.mjs';
 import { charCount, estimateTokens } from './tokens.mjs';
 import { deterministicFindings, candidatesOf } from './findings.mjs';
 import { ARCHIVE_DIR, PROSE_EXT, permissionCount } from './findings/common.mjs';
@@ -63,11 +63,11 @@ export function inventory(root, config, exclude = []) {
   return { git: files.git, tracked: new Set([...files.tracked].filter(keep)), all: new Set([...files.all].filter(keep)) };
 }
 
-/** Directories with their own CLAUDE.md (or .claude/CLAUDE.md), below the root. */
+/** Directories with their own CLAUDE.md (or .claude/CLAUDE.md), below the root; not those inside a template folder. */
 function areaDirs(files) {
   const out = new Set();
   for (const rel of files.all) {
-    if (isExcluded(rel) || basename(rel) !== 'CLAUDE.md') continue;
+    if (isExcluded(rel) || isTemplatePath(rel) || basename(rel) !== 'CLAUDE.md') continue;
     const a = areaOf(rel);
     if (a !== '') out.add(a);
   }

@@ -8,6 +8,15 @@ export const EXCLUDED_DIRS = new Set(['node_modules', 'vendor', 'dist', 'build',
 /** True when any segment of `rel` is an excluded directory. */
 export const isExcluded = (rel) => rel.split('/').some((s) => EXCLUDED_DIRS.has(s));
 
+/** Folder names of templates and scaffolds: files under them are copied elsewhere before anyone uses them. */
+const TEMPLATE_DIR = /^(?:_?templates?|skeletons?|scaffold(?:s|ing)?|blueprints?|boilerplates?)$/i;
+
+/**
+ * True when a directory segment of `rel` (not the file name) names a template folder. An instruction file there is a
+ * template to copy, not a place sessions start, and its pointers resolve only after the copy.
+ */
+export const isTemplatePath = (rel) => rel.split('/').slice(0, -1).some((s) => TEMPLATE_DIR.test(s));
+
 /** Parent directory of `rel`: 'a/b/c.md' → 'a/b', 'c.md' → ''. */
 export const dirOf = (rel) => (rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '');
 

@@ -41,3 +41,21 @@ test('PB018: with no ancestor start directory in the scan, each start directory 
   const r = run(budgetRepo(), { startDirs: ['svc/a'] });
   assert.deepEqual(ids(r, 'PB018').map((f) => f.file), ['svc/a/CLAUDE.md']);
 });
+
+const TEMPLATE_LINES = '# Project\n\n@platform/hub/PROJECT.md\n\nSee `platform/hub/projects.yaml`.\n';
+
+test('a CLAUDE.md under a template folder is not a start directory and its pointers are not checked', () => {
+  const r = run(makeRepo({ 'CLAUDE.md': '# Root\n', 'hub/templates/project/CLAUDE.md': TEMPLATE_LINES }));
+  assert.deepEqual(r.startDirs.map((d) => d.dir), ['.']);
+  assert.deepEqual(ids(r, 'PB007'), []);
+});
+
+test('a template folder named in startDirs is a start directory again', () => {
+  const root = makeRepo({ 'CLAUDE.md': '# Root\n', 'hub/templates/project/CLAUDE.md': TEMPLATE_LINES });
+  assert.deepEqual(run(root, { startDirs: ['', 'hub/templates/project'] }).startDirs.map((d) => d.dir), ['.', 'hub/templates/project']);
+});
+
+test('the same lines outside a template folder are still broken pointers (control)', () => {
+  const r = run(makeRepo({ 'CLAUDE.md': '# Root\n', 'docs/CLAUDE.md': TEMPLATE_LINES.replace('platform/', 'docs/platform/') }));
+  assert.ok(ids(r, 'PB007').length >= 1);
+});

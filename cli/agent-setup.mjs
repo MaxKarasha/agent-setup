@@ -41,6 +41,7 @@ Usage:
       --run-hooks  run the SessionStart hooks of .claude/settings.json to measure their output
                    (this executes commands from the repository: pass it only if you trust them)
       --start dir  start directory to model (repeatable); default: the root and every directory with a CLAUDE.md
+                   outside a template folder (templates/, scaffold/, boilerplate/ …)
       --area dir   scan one area only: its start directory and the findings inside it
       --home dir   read the personal layer (~/.claude) from dir instead of the home directory
   agent-setup explain <dir|file> [--root dir] [--start dir] [--json] [--home dir]

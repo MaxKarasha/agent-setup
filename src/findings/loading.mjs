@@ -8,7 +8,7 @@ import { extractImports, stripHtmlCommentsMapped, truncation } from '../loadmode
 import { proseLinesOf } from '../pointers.mjs';
 import { isMixedConcern } from '../globs.mjs';
 import { charCount } from '../tokens.mjs';
-import { areaOf, dirOf, joinPath, showDir } from '../paths.mjs';
+import { areaOf, dirOf, isTemplatePath, joinPath, showDir } from '../paths.mjs';
 import { ARCHIVE_DIR, PROSE_EXT, finding, fmt, lineAt, lineOf, plural, quote } from './common.mjs';
 
 const BIG_IMPORT_TOKENS = 1000;
@@ -129,7 +129,7 @@ function importFindings(core) {
   for (const d of core.startDirs) {
     for (const f of [...d.startup, ...d.lazy.flatMap((a) => a.files)]) {
       const key = `${f.importedBy}>${f.path}`;
-      if (f.reason !== 'import' || f.personal || f.status !== 'missing' || seenMissing.has(key)) continue;
+      if (f.reason !== 'import' || f.personal || f.status !== 'missing' || seenMissing.has(key) || isTemplatePath(f.importedBy)) continue;
       seenMissing.add(key);
       const site = importSite(core.root, f.importedBy, f.path);
       out.push(finding('PB007', {
