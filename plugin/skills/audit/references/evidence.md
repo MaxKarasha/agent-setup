@@ -4,7 +4,9 @@ Read it in step 5 when `.agent-setup/sessions.json` or `.agent-setup/loads.jsonl
 
 ## Sources
 
-- `sessions.json` (from `agent-setup sessions`): `{sessions, skipped, events}`; each event has `session`, `ts`,
+- `sessions.json` (from `agent-setup sessions`): `{sessions, skipped, starts, events}`; `starts` counts the sessions
+  per start directory (`.` is the root). It is this user's history on this machine, not the team's: a directory
+  nobody here started in may still be where teammates start. Each event has `session`, `ts`,
   `tool`, and either `command` (Bash) or `path` plus `snippet` (Edit, Write, MultiEdit). Secrets are already masked;
   prose, thinking and tool results are not in it. It is the only window into transcripts: work from it, never from
   the raw `~/.claude/projects` files.

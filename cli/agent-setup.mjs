@@ -71,7 +71,8 @@ Usage:
       or cancelled. --write stores the observed facts and the version in .agent-setup.json. See "verify --help".
   agent-setup sessions [root] [--since YYYY-MM-DD] [--max ${DEFAULT_MAX_SESSIONS}] [--out file] [--home dir]
       What agents actually did in this repository: the Bash commands and the Edit/Write/MultiEdit changes recorded in your
-      local Claude Code transcripts (~/.claude/projects). Prints JSON, or writes it to --out. Never prints prose or tool
+      local Claude Code transcripts (~/.claude/projects), for sessions started at the root or below it, with the number
+      of sessions per start directory. Prints JSON, or writes it to --out. Never prints prose or tool
       results; known token formats and values of keys such as password, secret, token, api_key, private_key are
       masked; other secrets may not be. --since keeps sessions modified on or after that day; --max keeps the newest
       sessions.
