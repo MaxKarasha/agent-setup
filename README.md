@@ -64,7 +64,7 @@ Other checks cover what is documented but easy to miss: a rule file whose frontm
 session (PB010), an `@import` pulls a data file into every session (PB001), a pointer leads to a file that does not
 exist or exists only on the author's machine (PB007, PB008), knowledge about the repository sits only in your auto
 memory, a personal skill or rule, or a `.claude/` file git does not track (PB029, on your machine only). The [smell catalog](plugin/skills/audit/references/smells.md)
-lists all 29 deterministic checks, and [docs/semantics.md](docs/semantics.md) cites the documented or measured
+lists all 30 deterministic checks, and [docs/semantics.md](docs/semantics.md) cites the documented or measured
 behaviour each relies on.
 
 ## In the wild
@@ -296,7 +296,8 @@ Only their names, sizes and token counts enter the result, to separate shared in
 knowledge about the repository that lives only on your machine (PB029), it also reads this project's auto-memory notes,
 your personal skills, rules and `~/.claude/CLAUDE.md`, and the MCP server names in `~/.claude.json`, and matches them
 against the repository's names and paths: only names, counts, line numbers and the matched repository identifiers
-enter the result, never your text. `check` drops PB029, so CI never depends on a machine. `--home <dir>` reads another
+enter the result, never your text. Instruction files on your machine that git ignores are reported too (PB030).
+`check` drops PB029 and PB030, so CI never depends on a machine. `--home <dir>` reads another
 directory instead, for example an empty one. The HTML report also writes one history file (per
 run: the date, startup tokens per start directory, finding counts by severity and the maturity level) to your user
 cache: `$AGENT_SETUP_CACHE_DIR`, else `$XDG_CACHE_HOME/agent-setup` or `~/.cache/agent-setup`, or

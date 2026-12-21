@@ -25,7 +25,8 @@ const CLAIMS = [
 const RANGE_AFTER = /^(?:\s*\+|\s*[/|&–—-]\s*v?\d|\s*(?:,\s*)?(?:and|or|to)\s+v?\d|\s*,\s*\d)/i;
 const MAX_MAJOR = 99; // "Vue 2024" is a year, not a major
 // A line about a migration or a past state does not describe the current version.
-const HISTORY = /\bfrom\b.*\bto\b|\b(?:migrat\w*|upgrad\w*|legacy|deprecated|previously|formerly|instead of)\b|→|->|=>|міграц|мігру|оновлен|застар|раніше|замість/i;
+// "was"/"were" are left out: "Nuxt 3 was chosen" still says what the repository uses; "is used to build" is present.
+const HISTORY = /\bfrom\b.*\bto\b|\b(?:migrat\w*|upgrad\w*|legacy|deprecated|previously|formerly|instead of|moved (?:off|away from)|any ?more|no longer|(?<!\b(?:is|are|be|being|been|was|were)\s)used to)\b|→|->|=>|міграц|мігру|оновлен|застар|раніше|замість|більше не|вже не|перейшли з|переїхали з/i;
 const NEGATED = /\b(?:not|never|no longer|without|avoid|avoiding)\s+(?:use\s+|using\s+)?(?:the\s+)?$/i;
 const DEP_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies'];
 const MIN_DOTNET = 5;

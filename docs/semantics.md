@@ -175,7 +175,11 @@ of a tracked path); a `node_modules` segment; a build or output directory (`dist
 at the root, `target`, `.gradle`, `.cache` anywhere) only when it is at the root among the known ones or gitignored, so
 `docs/release/build/steps.md` and `docs/target/plan.md` are checked; a bare extension such as `.md`; a single-segment name
 without an extension (a module specifier such as `./lib`) or a dot directory without an extension; a target followed
-by "in owner/repo" or "in the … repo"; a code symbol (`utils.rs::strip()`); a path with `$VAR`, `%VAR%` or `~`; a
+by "in owner/repo" or "in the … repo", or preceded in the same sentence by "a separate (another, other) repository"
+or "окремий (інший) репозиторій"; a segment of a route template (`users/:id`); a first segment that is a host name
+(lower-case labels ending in a common top-level domain such as `.com` or `.design`; `Acme.Loans.Api` is a project
+folder) and is not a top-level entry of the repository; a path starting with `/` on a line that says URL, endpoint, serves, route, віддає or
+маршрут; a code symbol (`utils.rs::strip()`); a path with `$VAR`, `%VAR%` or `~`; a
 machine-local file (`*.local.*`); a placeholder segment, case-sensitive (`X`, `XX`, `foo`, `my-feature`, `useX`; `ux`,
 `linux`, `index` and `matrix` are real names); an abbreviated path (`a/.../b.java`); a template date or bracket
 (`YYYY-MM-DD`, `use[Name].ts`); a path in a dot directory the repository does not have (a tool creates it at run time;
@@ -258,7 +262,10 @@ A record without a readable status cannot be placed in a current-decisions view.
 
 **Checks:** an explicit "<Framework> <major>" claim (Nuxt, Vue, React, Next.js, Angular, TypeScript, Vite, .NET) in
 instruction prose whose major is not the one installed or declared for that directory. Ranges, lists, lines about
-migrations and negated mentions are skipped.
+migrations or a past state ("moved off", "no longer", "any more", "used to" but not "is used to", "більше не",
+"перейшли з" and the like) and
+negated mentions are skipped. The whole line is skipped, so a stale claim on a line that also talks about the past is
+missed.
 
 **Basis (study, summary):** the research note records: "When CLAUDE.md contradicts the code, agents followed the stale
 file in 90.1% of choices, even after noticing the conflict." (https://arxiv.org/abs/2610.30571)
@@ -527,6 +534,29 @@ depends on the machine (`MACHINE_ONLY` in `src/check.mjs`). `--home <empty dir>`
 session was run to confirm it. Whether a matched note, skill or rule is knowledge the team needs is a judgement the
 scanner does not make: the identifiers are a heuristic, and a personal text that names the repository may still be
 personal. The finding says where the item is; the user decides whether to move it or record a `keep` verdict.
+
+## PB030 ignored-instruction-file
+
+**Checks:** instruction files that exist on the machine running the scan but that git ignores: Markdown files under
+`.claude/{rules,skills,commands,agents}` (outside `node_modules`, `__pycache__`, `.venv`, `venv`, `.cache`, `dist` and
+`build`, so OS files, caches and a skill's installed dependencies do not count) and the files `CLAUDE.md`, `.claude/CLAUDE.md`, `AGENTS.md` and
+`.claude/settings.json`, at the root and in each start directory, listed by `git ls-files --others --ignored
+--exclude-standard`. One finding per folder or single file, severity high, with the `.gitignore` source, line and
+pattern from `git check-ignore -v`. Git repositories only. Default mode `warn`, but `check` drops PB030 before gating,
+like PB029 (`MACHINE_ONLY` in `src/check.mjs`): a CI checkout never has ignored files.
+
+The scan result also records `gitignored.dirs`: the `.claude/rules` and `.claude/skills` folders of the root and each
+start directory where git would ignore a new file (probed with `git check-ignore`, nothing is written). The audit reads
+it before it moves text into a new file.
+
+**Basis (git documentation):** "A gitignore file specifies intentionally untracked files that Git should ignore. Files
+already tracked by Git are not affected" (https://git-scm.com/docs/gitignore). An ignored file is not added by `git add`
+without `--force`, so it is not in the commits teammates and CI check out. Claude Code reads `.claude/rules/`, skills
+and `CLAUDE.md` from the working tree (https://code.claude.com/docs/en/memory), so a teammate's session cannot load a
+file their checkout lacks.
+
+**Not measured:** no session was run to confirm the teammate's side; it follows from git. Whether an ignored file is
+meant for the team is the user's call: a personal rule may be ignored on purpose.
 
 ## Model-judged smells
 

@@ -4,13 +4,18 @@ Read it in step 8.
 
 ## The cycle, for every item
 
-1. List every file the item touches, new files included.
+1. List every file the item touches, new files included. For each new file, check that git will keep it:
+   `scan.gitignored.dirs` lists the `.claude/rules` and `.claude/skills` folders where git ignores new files, and
+   `git check-ignore -v <path>` answers for any other path. When a new file would be ignored, stop and show the user
+   the line that ignores it; the item then starts with a `.gitignore` exception (`!**/.claude/rules/`), or the text
+   goes to a place git keeps. A moved text that lands in an ignored file vanishes for every teammate.
 2. `agent-setup backup <file>...` and note the id it prints. Items that touch the same file share one backup, and
    `revert <id>` undoes every item under that id: keep a list of the items each id covers and show it to the user.
 3. Edit. Text you add goes in the chosen language.
 4. `agent-setup backup --applied <id>`, so `revert` can tell this apply from a later hand edit.
 5. Check the item's own effect: `agent-setup explain <dir or file>` for loading changes, `agent-setup scan` for
    findings. An item whose effect does not show is reported as such, not as done.
+6. Run `git check-ignore -v` on every file the item created; report any that git ignores (PB030) as not done.
 
 Annotate rather than rewrite prose a person wrote, unless the item says rewrite: move it verbatim, cut it
 verbatim, or add a block-level HTML comment (`<!-- agent-setup: … -->`), which Claude Code strips before injection
@@ -80,6 +85,13 @@ are drafts. Local-only hooks: move the ones the team needs to the shared `.claud
 instructions name: add it to `.mcp.json` with credentials from environment variables, never in the file. Preferences
 about the user, and anything holding a credential, stay personal: record `keep`. Never quote the personal text in the
 report; describe it by kind.
+
+## Ignored instruction files (PB030)
+
+Show the user the `.gitignore` line the finding names. If the files are meant for the team, add an exception right
+after that line (`!**/.claude/rules/` for a folder; git cannot re-include a file whose parent directory is excluded, so
+exclude the folder's contents, `**/.claude/*`, not the folder) and `git status` to confirm they now show as new files.
+If they are personal, move them to `~/.claude/` or `CLAUDE.local.md`, or record `keep`.
 
 ## CI check
 

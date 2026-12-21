@@ -299,6 +299,22 @@
         }
       }
     },
+    "gitignored": {
+      "type": "object",
+      "description": "Instruction files and folders git ignores (PB030). dirs: the .claude/rules and .claude/skills folders where git would ignore a new file. files: instruction files on disk that git ignores (empty under check).",
+      "required": ["dirs", "files"],
+      "properties": {
+        "dirs": { "type": "array", "items": { "type": "string" } },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "pattern"],
+            "properties": { "path": { "type": "string" }, "pattern": { "type": ["string", "null"] } }
+          }
+        }
+      }
+    },
     "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } },
     "candidates": {
       "type": "array",

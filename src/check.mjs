@@ -23,8 +23,11 @@ export const BASELINE_FILE = '.agent-setup-baseline.json';
 export const BASELINE_VERSION = 1;
 /** Findings that fail the build unless the configuration or the baseline says otherwise. */
 export const DEFAULT_ENFORCE = ['PB003', 'PB008', 'PB010', 'PB015', 'PB019'];
-/** Findings about one machine's personal files (PB029): `scan` and the report show them, `check` never does. */
-export const MACHINE_ONLY = new Set(['PB029']);
+/**
+ * Findings about files only this machine has (PB029 personal files, PB030 files git ignores): `scan` and the report
+ * show them, `check` never does.
+ */
+export const MACHINE_ONLY = new Set(['PB029', 'PB030']);
 export const MAX_LEVEL = 5;
 
 /** A problem with the options or with a file the user keeps (the baseline): the caller's mistake, not a failed check. */

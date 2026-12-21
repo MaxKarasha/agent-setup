@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { extractSessions } from '../src/sessions.mjs';
 import { memorySlugs } from '../src/settings.mjs';
 import { main } from '../cli/agent-setup.mjs';
@@ -69,7 +70,7 @@ test('--since filters sessions by file mtime; max keeps the newest', () => {
   const root = tempDir('agent-setup-proj-');
   const { home } = fakeHome(root);
   const cut = extractSessions(root, { home, since: new Date(Date.now() + DAY * 1000).toISOString().slice(0, 10) });
-  assert.deepEqual(cut, { sessions: 0, skipped: 0, events: [] });
+  assert.deepEqual(cut, { sessions: 0, skipped: 0, starts: [], events: [] });
   const one = extractSessions(root, { home, max: 1 });
   assert.equal(one.sessions, 1);
   assert.deepEqual(one.events.map((e) => e.session), ['commit-session', 'commit-session']);
@@ -87,7 +88,7 @@ test('--since is inclusive of the whole day by mtime', () => {
 
 test('a project without sessions, or a home without .claude, gives nothing', () => {
   const root = tempDir('agent-setup-proj-');
-  assert.deepEqual(extractSessions(root, { home: tempDir('agent-setup-home-') }), { sessions: 0, skipped: 0, events: [] });
+  assert.deepEqual(extractSessions(root, { home: tempDir('agent-setup-home-') }), { sessions: 0, skipped: 0, starts: [], events: [] });
 });
 
 test('the project folder is found by the loose slug (every non-alphanumeric becomes a dash) too', () => {
@@ -176,7 +177,7 @@ test('transcripts over the size limit and unreadable project folders are counted
   const odd = tempDir('agent-setup-home-');
   mkdirSync(join(odd, '.claude', 'projects'), { recursive: true });
   writeFileSync(join(odd, '.claude', 'projects', slugOf(root)), 'not a folder');
-  assert.deepEqual(extractSessions(root, { home: odd }), { sessions: 0, skipped: 0, events: [] });
+  assert.deepEqual(extractSessions(root, { home: odd }), { sessions: 0, skipped: 0, starts: [], events: [] });
 });
 
 test('secrets are masked before the text is cut: no half of a token survives the cut', () => {
@@ -250,4 +251,81 @@ test('sessions --out that cannot be written names the sessions command and strip
   assert.ok(!r.err.includes('\u001b'), r.err);
   assert.match(r.err, /agent-setup sessions \[root\] --out <file>/);
   assert.doesNotMatch(r.err, /agent-setup scan/);
+});
+
+/** One transcript in `<home>/.claude/projects/<folder>/<name>.jsonl` whose lines say the session ran in `cwd`. */
+function writeSession(home, folder, name, cwd, { ageDays = 0 } = {}) {
+  const dir = join(home, '.claude', 'projects', folder);
+  mkdirSync(dir, { recursive: true });
+  const line = (o) => JSON.stringify({ cwd, ...o });
+  const file = join(dir, `${name}.jsonl`);
+  writeFileSync(file, [
+    line({ type: 'user', message: { content: 'hi' } }),
+    line({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: `echo ${name}` } }] } }),
+  ].join('\n'));
+  const t = Date.now() / 1000 - ageDays * DAY;
+  utimesSync(file, t, t);
+}
+
+test('sessions started in a subdirectory are read and counted by start directory', () => {
+  const root = tempDir('agent-setup-proj-');
+  const { home } = fakeHome(root);
+  writeSession(home, `${slugOf(root)}-web`, 'web-session', join(root, 'web'));
+  const r = extractSessions(root, { home });
+  assert.equal(r.sessions, 4);
+  assert.deepEqual(r.starts, [{ dir: '.', sessions: 3 }, { dir: 'web', sessions: 1 }]);
+  assert.ok(r.events.some((e) => e.command === 'echo web-session'));
+});
+
+test('a sibling folder with a longer name is not this repository', () => {
+  const root = tempDir('agent-setup-proj-');
+  const { home } = fakeHome(root);
+  writeSession(home, `${slugOf(root)}-old`, 'sibling', `${root}-old`);
+  writeSession(home, `${slugOf(root)}-nocwd`, 'unknown', undefined);
+  const r = extractSessions(root, { home });
+  assert.equal(r.sessions, 3);
+  assert.deepEqual(r.starts, [{ dir: '.', sessions: 3 }]);
+  assert.ok(!r.events.some((e) => e.command === 'echo sibling' || e.command === 'echo unknown'));
+});
+
+test('max keeps the newest sessions across the root and its subdirectories', () => {
+  const root = tempDir('agent-setup-proj-');
+  const { home } = fakeHome(root); // fixture sessions are 1 to 3 days old
+  writeSession(home, `${slugOf(root)}-api`, 'api-new', join(root, 'api'), { ageDays: 0 });
+  const r = extractSessions(root, { home, max: 2 });
+  assert.equal(r.sessions, 2);
+  assert.deepEqual(r.starts, [{ dir: '.', sessions: 1 }, { dir: 'api', sessions: 1 }]);
+});
+
+test('no history: starts is empty', () => {
+  const root = tempDir('agent-setup-proj-');
+  const home = tempDir('agent-setup-home-');
+  assert.deepEqual(extractSessions(root, { home }), { sessions: 0, skipped: 0, starts: [], events: [] });
+});
+
+test('each transcript is placed by its own cwd: a folder shared with a sibling repository is split, not taken whole', () => {
+  const root = tempDir('agent-setup-proj-');
+  const { home } = fakeHome(root);
+  const folder = `${slugOf(root)}-old`; // <root>/old and the sibling <root>.old share one slug
+  writeSession(home, folder, 'inside', join(root, 'old'), { ageDays: 1 });
+  writeSession(home, folder, 'sibling', `${root}.old`, { ageDays: 0 });
+  const r = extractSessions(root, { home });
+  assert.deepEqual(r.starts, [{ dir: '.', sessions: 3 }, { dir: 'old', sessions: 1 }]);
+  assert.ok(r.events.some((e) => e.command === 'echo inside'));
+  assert.ok(!r.events.some((e) => e.command === 'echo sibling'));
+});
+
+test('sessions in a nested repository or worktree, or in a folder git ignores, are not this repository\'s', () => {
+  const root = tempDir('agent-setup-proj-');
+  execFileSync('git', ['init', '-q'], { cwd: root, stdio: 'ignore' });
+  writeFileSync(join(root, '.gitignore'), 'scratch/\n');
+  mkdirSync(join(root, 'scratch', 'tmp'), { recursive: true });
+  mkdirSync(join(root, 'tools', 'nested', '.git'), { recursive: true });
+  mkdirSync(join(root, 'web'), { recursive: true });
+  const { home } = fakeHome(root);
+  writeSession(home, `${slugOf(root)}-scratch-tmp`, 'scratch', join(root, 'scratch', 'tmp'));
+  writeSession(home, `${slugOf(root)}-tools-nested`, 'nested', join(root, 'tools', 'nested'));
+  writeSession(home, `${slugOf(root)}-web`, 'web', join(root, 'web'));
+  const r = extractSessions(root, { home });
+  assert.deepEqual(r.starts, [{ dir: '.', sessions: 3 }, { dir: 'web', sessions: 1 }]);
 });

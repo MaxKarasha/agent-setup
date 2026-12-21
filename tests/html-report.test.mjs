@@ -586,3 +586,11 @@ test('commands in the report: npx uses the scoped npm package, the plugin keeps 
   const text = renderSummary(result, DEFAULTS.cost, { prices: PRICING, root, htmlPath: 'r.html' });
   assert.ok(text.includes('`npx @maxkarasha/agent-setup check`'));
 });
+
+test('the excess-context figure says it prices root sessions at start and leaves lazy loads out', () => {
+  const { root, result } = scanned('bloated');
+  const text = renderSummary(result, DEFAULTS.cost, { prices: PRICING, root, htmlPath: 'r.html' });
+  assert.match(text, /^Excess context: .*tokens per root session at start; lazy loads not counted/m);
+  const page = html('bloated');
+  assert.match(page, /Instructions that load later, when a session reads or edits a file \(nested <code>CLAUDE\.md<\/code> files, path rules\), are not counted/);
+});

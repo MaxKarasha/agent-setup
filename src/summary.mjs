@@ -23,8 +23,8 @@ export function renderSummary(scan, cost = DEFAULTS.cost, { prices = loadPricing
 
   const amount = usd(m.excess.cost.perTeamMonth);
   lines.push(amount === null
-    ? `Excess context: ${fmt(m.excess.tokens)} tokens per session; no price for ${m.model}, so no dollar amount`
-    : `Excess context: ${amount} per team-month (${fmt(m.excess.tokens)} tokens per session; ${m.model}, prices of ${m.pricing.date})`);
+    ? `Excess context: ${fmt(m.excess.tokens)} tokens per root session at start; lazy loads not counted; no price for ${m.model}, so no dollar amount`
+    : `Excess context: ${amount} per team-month (${fmt(m.excess.tokens)} tokens per root session at start; lazy loads not counted; ${m.model}, prices of ${m.pricing.date})`);
 
   const touch = m.share.area === null ? '' : `; ${pct(m.share.afterTouch)} after first touch of ${m.share.area}/`;
   lines.push(`Context share: ${pct(m.share.atStart)} of a ${windowName(m.share.window)} window at start${touch}`);

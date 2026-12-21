@@ -20,7 +20,12 @@ starts without `CLAUDE.md`. Each brief carries:
   evidence `evidence.md` plus `.agent-setup/sessions.json`, using only events whose path lies in the area.
 - Read every instruction file of the area, and every pointer target over 10,000 chars, in the sections its findings
   cite.
-- Judge every scan finding and candidate of the area as in `SKILL.md` step 5.
+- Judge every scan finding and candidate of the area as in `SKILL.md` step 5. The area JSON holds only findings on
+  files under the area; findings on the root and other ancestor files are yours, so the subagent writes no verdict on
+  them.
+- A finding the subagent adds that is not in its scan JSON takes a PB1xx id from `smells.md` and a fingerprint per
+  `report-template.md`, never a PB0xx id: PB0xx findings and their fingerprints come only from the scanner, and
+  `validate-report` rejects a PB0xx fingerprint the scan does not hold.
 - Change nothing in the repository; write only that area JSON.
 - Return a JSON object `{"area", "findings": [...], "goodPractices": [...], "notVerified": [...]}` whose findings
   have the fields of `report-template.md`, in the chosen language, quoting at most one line per finding.
