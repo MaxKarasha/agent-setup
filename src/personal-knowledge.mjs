@@ -161,23 +161,69 @@ function noteType(text) {
 }
 
 /** Notes of the project's auto memory, by type (the index file `MEMORY.md` excluded). */
-function memoryNotes(root, home) {
+const CODE_SPAN = /`([^`\n]+)`/g;
+const PATH_EXT = /\.[A-Za-z0-9]{1,6}$/;
+// Credentials and incidents; a bare "token" is left out (in agent work it usually counts model tokens).
+const SECURITY = /\b(?:incidents?|passwords?|passwd|secrets?|credentials?|vulnerab\w*|(?:api|access|auth|bearer|refresh|deploy)[ _-]?(?:tokens?|keys?))\b|інцидент|парол|секрет|облікові дані/i;
+const MAX_STALE_NAMES = 5;
+
+/** Backticked tokens of `text` that look like repository paths: no spaces, a `/` or a file extension, not a URL. */
+function notePaths(text) {
+  const out = [];
+  for (const m of text.matchAll(CODE_SPAN)) {
+    const t = m[1].trim().replace(/^\.\//, '').replace(/\/+$/, '');
+    if (!t || /\s/.test(t) || /^[~/$]/.test(t) || /^[a-z][a-z0-9+.-]*:/i.test(t) || t.startsWith('@')) continue;
+    if (t.includes('/') || PATH_EXT.test(t)) out.push(t);
+  }
+  return out;
+}
+
+/** A lookup for paths the repository has: a file, a folder above files, or the tail of a file's path. */
+function pathIndex(files) {
+  const known = new Set();
+  for (const f of files?.all ?? []) {
+    const parts = f.split('/');
+    for (let i = 0; i < parts.length; i++) {
+      known.add(parts.slice(i).join('/')); // the file and every tail of it
+      if (i > 0) known.add(parts.slice(0, i).join('/')); // every folder above it
+    }
+  }
+  return (path) => known.has(path);
+}
+
+/**
+ * Auto-memory notes of this project: counts by type, plus, for the notes that are not `user` notes, `classes`
+ * (`security` when the text is about incidents or credentials, `personal` for a feedback note that names no path of
+ * the repository, `team` otherwise) and `stale` (notes that name a path in backticks the repository no longer has:
+ * their facts need checking against the code before anyone moves them). Only counts and note file names leave here.
+ */
+function memoryNotes(root, home, files) {
+  const has = pathIndex(files);
   for (const slug of memorySlugs(root)) {
     const dir = join(home, '.claude', 'projects', slug, 'memory');
     if (!existsSync(dir) || !statSync(dir).isDirectory()) continue;
     const byType = Object.fromEntries([...NOTE_TYPES, 'other'].map((t) => [t, 0]));
+    const classes = { team: 0, security: 0, personal: 0 };
+    const stale = [];
     let chars = 0;
-    for (const name of safeReaddir(dir)) {
+    for (const name of safeReaddir(dir).sort()) {
       if (!name.endsWith('.md') || name === 'MEMORY.md') continue;
       const text = readText(dir, name, { within: null });
       if (text === null) continue;
       chars += text.length;
       const type = noteType(text);
       byType[NOTE_TYPES.includes(type) ? type : 'other'] += 1;
+      if (type === 'user') continue;
+      const paths = notePaths(text);
+      const present = paths.filter(has);
+      if (paths.length > present.length) stale.push(name);
+      if (SECURITY.test(text)) classes.security += 1;
+      else if (type === 'feedback' && present.length === 0) classes.personal += 1;
+      else classes.team += 1;
     }
     const total = Object.values(byType).reduce((a, b) => a + b, 0);
     if (total === 0) continue; // an empty folder under one slug; the notes may sit under another
-    return { path: '~/.claude/projects/<project>/memory/', byType, total, chars };
+    return { path: '~/.claude/projects/<project>/memory/', byType, total, chars, classes, stale: { count: stale.length, names: stale.slice(0, MAX_STALE_NAMES) } };
   }
   return null;
 }
@@ -335,7 +381,7 @@ export function personalKnowledge(root, { home, files, dirs, settings, texts }) 
   if (!home) return { ids: null, items: [] };
   const ids = repoIdentifiers(root, files);
   const items = [];
-  const memory = memoryNotes(root, home);
+  const memory = memoryNotes(root, home, files);
   if (memory) items.push({ kind: 'memory', ...memory });
   items.push(...personalSkills(home, ids), ...personalRules(home, files, ids), ...personalClaudeMd(home, ids));
   items.push(...untrackedClaudeFiles(files, dirs), ...localOnlyHooks(settings), ...personalMcp(root, home, texts));

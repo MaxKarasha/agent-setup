@@ -11,14 +11,15 @@ export function personalFindings(core) {
     switch (it.kind) {
       case 'memory': {
         const shared = it.total - it.byType.user;
+        const stale = it.stale?.count ?? 0;
         if (shared === 0) break;
         const parts = ['project', 'feedback', 'reference', 'other'].filter((t) => it.byType[t] > 0).map((t) => `${t} ${it.byType[t]}`);
         out.push(finding('PB029', {
           file: it.path,
           key: 'memory',
           severity: 'medium',
-          message: `${plural(shared, 'note')} about this repository live only in your auto memory (${parts.join(', ')}); teammates' sessions never see them.`,
-          evidence: `${it.path}: ${fmt(it.total)} notes, ${fmt(it.chars)} characters; by type ${Object.entries(it.byType).filter(([, n]) => n > 0).map(([t, n]) => `${t} ${n}`).join(', ')}`,
+          message: `${plural(shared, 'note')} about this repository live only in your auto memory (${parts.join(', ')}); teammates' sessions never see them${stale ? `; ${fmt(stale)} of them ${stale === 1 ? 'names' : 'name'} paths the repository no longer has` : ''}.`,
+          evidence: `${it.path}: ${fmt(it.total)} notes, ${fmt(it.chars)} characters; by type ${Object.entries(it.byType).filter(([, n]) => n > 0).map(([t, n]) => `${t} ${n}`).join(', ')}${it.classes ? `; classes: team ${it.classes.team}, security ${it.classes.security}, personal ${it.classes.personal}` : ''}${stale ? `; stale: ${it.stale.names.join(', ')}${stale > it.stale.names.length ? ` and ${stale - it.stale.names.length} more` : ''}` : ''}`,
         }));
         break;
       }

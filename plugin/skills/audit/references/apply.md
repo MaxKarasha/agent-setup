@@ -77,7 +77,10 @@ runs in CI or `package.json`; ask before adding a dependency such as `jq`.
 
 ## Personal-only knowledge (PB029)
 
-Open the item on the user's machine and ask, per item, whether a teammate needs it. A project or reference memory
+Open the item on the user's machine and ask, per item, whether a teammate needs it. Before a fact from a note goes
+into the repository, check it against the code: the paths, names and numbers it states. A note the finding lists as
+stale names a path the repository no longer has: check it line by line, and move only what still holds. Notes of the
+`security` class (incidents, credentials) move only after the user's explicit yes, and never with a secret in them. A project or reference memory
 note, or a skill or rule written for this repository, usually does: move its substance into the repository (a line in
 the root `CLAUDE.md` or a trigger row, a rule in `.claude/rules/`, a skill in `.claude/skills/`), then delete or trim
 the personal copy so the two do not drift. Untracked `.claude/` files: commit them, or add them to `.gitignore` if they

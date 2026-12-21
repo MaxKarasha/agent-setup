@@ -509,7 +509,11 @@ machine only:
 
 - notes in the project's auto memory, `~/.claude/projects/<project>/memory/*.md` (the index `MEMORY.md` excluded),
   counted by their frontmatter `type` (top-level or under `metadata:`); notes typed `user` do not count. One finding,
-  severity medium;
+  severity medium. The other notes are also sorted into classes: `security` (incidents, passwords, secrets,
+  credentials, API or access tokens and keys), `personal` (a `feedback` note that names no path of the repository) and
+  `team` (the rest). A note is stale when it names, in backticks, a path the repository does not have (not a file, a
+  folder above files, or the tail of a file's path): its facts need checking against the code before anyone moves them.
+  The finding gives the class counts and up to five stale note file names, never their text;
 - personal skills (`~/.claude/skills/*/SKILL.md`, except `synced/`), personal rules (`~/.claude/rules/`) and sections of
   `~/.claude/CLAUDE.md` that name the repository. A text names it when it contains one of the repository's names (its
   folder, its `origin` remote or the root `package.json` name, four characters or longer and not generic, matched as a

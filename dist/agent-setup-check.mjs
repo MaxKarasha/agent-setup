@@ -370,7 +370,7 @@ var CATALOG = Object.freeze([
     "medium",
     "Knowledge about this repository lives only on this machine: auto-memory notes, a personal skill, rule or `~/.claude/CLAUDE.md` section that names it, `.claude/` files git does not track, local-only hooks, or an MCP server the instructions name that only this user configured. Teammates' sessions never get it.",
     "Move what the team needs into the repository: a line in `CLAUDE.md`, a rule in `.claude/rules/`, a skill in `.claude/skills/`, hooks in the shared `.claude/settings.json`, the server in `.mcp.json` (credentials from the environment, never in the file). Keep what is truly personal and record a `keep` verdict.",
-    "Read on this machine only: notes in `~/.claude/projects/<project>/memory/` (index `MEMORY.md` excluded), counted by type; a personal skill, rule or `~/.claude/CLAUDE.md` section that names the repository (its folder, remote or root package name, or two of its distinctive paths and npm scripts); a personal rule whose `paths` glob is rooted in a non-generic folder of the repository; files under `.claude/{skills,rules,commands,agents}` that git neither tracks nor ignores; hook events in an untracked `.claude/settings.local.json` that the shared settings lack; an MCP server in `~/.claude.json` (user or local scope) that an instruction file names and `.mcp.json` lacks. Only names, counts, lines and the matched repository identifiers are reported, never personal text. `check` does not run it: the result depends on the machine.",
+    "Read on this machine only: notes in `~/.claude/projects/<project>/memory/` (index `MEMORY.md` excluded), counted by type and by class (team, security, personal), with the notes that name repository paths that no longer exist; a personal skill, rule or `~/.claude/CLAUDE.md` section that names the repository (its folder, remote or root package name, or two of its distinctive paths and npm scripts); a personal rule whose `paths` glob is rooted in a non-generic folder of the repository; files under `.claude/{skills,rules,commands,agents}` that git neither tracks nor ignores; hook events in an untracked `.claude/settings.local.json` that the shared settings lack; an MCP server in `~/.claude.json` (user or local scope) that an instruction file names and `.mcp.json` lacks. Only names, counts, lines and the matched repository identifiers are reported, never personal text. `check` does not run it: the result depends on the machine.",
     "The note, skill or rule is about you, not the repository (preferences, your own shortcuts), or it holds a credential: keep it personal."
   ),
   det(
@@ -2560,23 +2560,57 @@ function noteType(text2) {
   }
   return "";
 }
-function memoryNotes(root, home) {
+var CODE_SPAN = /`([^`\n]+)`/g;
+var PATH_EXT = /\.[A-Za-z0-9]{1,6}$/;
+var SECURITY = /\b(?:incidents?|passwords?|passwd|secrets?|credentials?|vulnerab\w*|(?:api|access|auth|bearer|refresh|deploy)[ _-]?(?:tokens?|keys?))\b|інцидент|парол|секрет|облікові дані/i;
+var MAX_STALE_NAMES = 5;
+function notePaths(text2) {
+  const out = [];
+  for (const m of text2.matchAll(CODE_SPAN)) {
+    const t = m[1].trim().replace(/^\.\//, "").replace(/\/+$/, "");
+    if (!t || /\s/.test(t) || /^[~/$]/.test(t) || /^[a-z][a-z0-9+.-]*:/i.test(t) || t.startsWith("@")) continue;
+    if (t.includes("/") || PATH_EXT.test(t)) out.push(t);
+  }
+  return out;
+}
+function pathIndex(files) {
+  const known = /* @__PURE__ */ new Set();
+  for (const f of files?.all ?? []) {
+    const parts = f.split("/");
+    for (let i = 0; i < parts.length; i++) {
+      known.add(parts.slice(i).join("/"));
+      if (i > 0) known.add(parts.slice(0, i).join("/"));
+    }
+  }
+  return (path) => known.has(path);
+}
+function memoryNotes(root, home, files) {
+  const has = pathIndex(files);
   for (const slug of memorySlugs(root)) {
     const dir = join7(home, ".claude", "projects", slug, "memory");
     if (!existsSync4(dir) || !statSync6(dir).isDirectory()) continue;
     const byType = Object.fromEntries([...NOTE_TYPES, "other"].map((t) => [t, 0]));
+    const classes = { team: 0, security: 0, personal: 0 };
+    const stale = [];
     let chars = 0;
-    for (const name of safeReaddir(dir)) {
+    for (const name of safeReaddir(dir).sort()) {
       if (!name.endsWith(".md") || name === "MEMORY.md") continue;
       const text2 = readText(dir, name, { within: null });
       if (text2 === null) continue;
       chars += text2.length;
       const type = noteType(text2);
       byType[NOTE_TYPES.includes(type) ? type : "other"] += 1;
+      if (type === "user") continue;
+      const paths = notePaths(text2);
+      const present = paths.filter(has);
+      if (paths.length > present.length) stale.push(name);
+      if (SECURITY.test(text2)) classes.security += 1;
+      else if (type === "feedback" && present.length === 0) classes.personal += 1;
+      else classes.team += 1;
     }
     const total = Object.values(byType).reduce((a, b) => a + b, 0);
     if (total === 0) continue;
-    return { path: "~/.claude/projects/<project>/memory/", byType, total, chars };
+    return { path: "~/.claude/projects/<project>/memory/", byType, total, chars, classes, stale: { count: stale.length, names: stale.slice(0, MAX_STALE_NAMES) } };
   }
   return null;
 }
@@ -2702,7 +2736,7 @@ function personalKnowledge(root, { home, files, dirs, settings, texts }) {
   if (!home) return { ids: null, items: [] };
   const ids = repoIdentifiers(root, files);
   const items = [];
-  const memory = memoryNotes(root, home);
+  const memory = memoryNotes(root, home, files);
   if (memory) items.push({ kind: "memory", ...memory });
   items.push(...personalSkills(home, ids), ...personalRules(home, files, ids), ...personalClaudeMd(home, ids));
   items.push(...untrackedClaudeFiles(files, dirs), ...localOnlyHooks(settings), ...personalMcp(root, home, texts));
@@ -3785,7 +3819,7 @@ var LINE_END = String.raw`[\s.,:;!?…)]*$`;
 var PLACEHOLDER_AT_START = new RegExp(String.raw`^(?:[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX]\]\s+)?${PLACEHOLDER2}(?:${LINE_END}|\s*[:—–-]\s)`);
 var PLACEHOLDER_AFTER_COLON = new RegExp(String.raw`:\s*${PLACEHOLDER2}${LINE_END}`);
 var PERSONAL_FILE = /(?:^|\/)(?:CLAUDE\.local\.md|\.claude\/settings\.local\.json)$/;
-var CODE_SPAN = /(`+)(.+?)\1(?!`)/g;
+var CODE_SPAN2 = /(`+)(.+?)\1(?!`)/g;
 var isBare = (target) => !target.replace(/^\.\//, "").includes("/");
 var GENERATED_WORDS = /\b(?:generated|auto-?generated|autogenerated|gitignored|git-ignored|build output|build artifacts?)\b|\bcreated (?:by|at build)\b|\bproduced by\b/i;
 var EXAMPLE_BEFORE = /(?:\be\.g\.|\bi\.e\.|\bfor (?:example|instance)|\bsuch as|\blike|\bpor ejemplo|\bzum Beispiel|наприклад|напр\.|например)[,:]?\s*(?:X(?:,\s*|\s+(?:and|or)\s+))*\W{0,2}$/i;
@@ -3818,7 +3852,7 @@ var OUTPUT_DIRS = /* @__PURE__ */ new Set(["target", ".gradle", ".cache", ".turb
 var PLACEHOLDER_SEGMENT = /^(?:X{1,3}|foo|bar|baz|my-[\w-]+|your-[\w-]+|use[A-Z]\w*)$/;
 var CLAUSE_END = /[;()—–]|\.\s|:\s|\s-\s/;
 function clauseAround(lineText, at2, length) {
-  const collapse = (t) => t.replace(CODE_SPAN, "X");
+  const collapse = (t) => t.replace(CODE_SPAN2, "X");
   const beforeFull = collapse(lineText.slice(0, at2));
   let cut = -1;
   for (const m of beforeFull.matchAll(new RegExp(CLAUSE_END, "g"))) cut = m.index + m[0].length;
@@ -3987,7 +4021,7 @@ function pointerFindings(core) {
     if (!alwaysOn) continue;
     const seen = /* @__PURE__ */ new Map();
     for (const ph of placeholders(text2, core.loc)) {
-      const visible = ph.text.replace(CODE_SPAN, (m) => " ".repeat(m.length)).trim();
+      const visible = ph.text.replace(CODE_SPAN2, (m) => " ".repeat(m.length)).trim();
       if (!PLACEHOLDER_AT_START.test(visible) && !PLACEHOLDER_AFTER_COLON.test(visible)) continue;
       const n = seen.get(ph.text) ?? 0;
       seen.set(ph.text, n + 1);
@@ -4474,14 +4508,15 @@ function personalFindings(core) {
     switch (it.kind) {
       case "memory": {
         const shared = it.total - it.byType.user;
+        const stale = it.stale?.count ?? 0;
         if (shared === 0) break;
         const parts = ["project", "feedback", "reference", "other"].filter((t) => it.byType[t] > 0).map((t) => `${t} ${it.byType[t]}`);
         out.push(finding("PB029", {
           file: it.path,
           key: "memory",
           severity: "medium",
-          message: `${plural(shared, "note")} about this repository live only in your auto memory (${parts.join(", ")}); teammates' sessions never see them.`,
-          evidence: `${it.path}: ${fmt(it.total)} notes, ${fmt(it.chars)} characters; by type ${Object.entries(it.byType).filter(([, n]) => n > 0).map(([t, n]) => `${t} ${n}`).join(", ")}`
+          message: `${plural(shared, "note")} about this repository live only in your auto memory (${parts.join(", ")}); teammates' sessions never see them${stale ? `; ${fmt(stale)} of them ${stale === 1 ? "names" : "name"} paths the repository no longer has` : ""}.`,
+          evidence: `${it.path}: ${fmt(it.total)} notes, ${fmt(it.chars)} characters; by type ${Object.entries(it.byType).filter(([, n]) => n > 0).map(([t, n]) => `${t} ${n}`).join(", ")}${it.classes ? `; classes: team ${it.classes.team}, security ${it.classes.security}, personal ${it.classes.personal}` : ""}${stale ? `; stale: ${it.stale.names.join(", ")}${stale > it.stale.names.length ? ` and ${stale - it.stale.names.length} more` : ""}` : ""}`
         }));
         break;
       }

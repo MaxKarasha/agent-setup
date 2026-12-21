@@ -236,3 +236,22 @@ test('PB029 claude-md: two sections with the same heading get different fingerpr
   assert.equal(fps.length, 2);
   assert.notEqual(fps[0], fps[1]);
 });
+
+test('PB029 memory: notes that name paths the repository no longer has are stale; notes are sorted by class', () => {
+  const root = makeRepo({ 'CLAUDE.md': '# X\n', 'packages/api/src/client.ts': 'x\n', 'docs/guide.md': 'x\n' });
+  const dir = memoryDir(root);
+  const note = (type, body) => `---\nname: n\ntype: ${type}\n---\n${body}\n`;
+  const home = makeHome({
+    [`${dir}/live.md`]: note('project', 'The client lives in `src/client.ts`; see `docs/guide.md`.'),
+    [`${dir}/gone.md`]: note('project', 'Deploys read `deploy/old-stands.yaml` and `docs/guide.md`.'),
+    [`${dir}/commands.md`]: note('reference', 'Run `npm test` and `useState` patterns; the budget is 6,000 tokens.'),
+    [`${dir}/incident.md`]: note('project', 'The token leak incident of March.'),
+    [`${dir}/style.md`]: note('feedback', 'Answer briefly.'),
+    [`${dir}/me.md`]: note('user', 'About me.'),
+  });
+  const [f] = scan(root, { home }).findings.filter((x) => x.id === 'PB029');
+  assert.match(f.message, /^5 notes about this repository .*; 1 of them names paths the repository no longer has/);
+  assert.match(f.evidence, /classes: team 3, security 1, personal 1/);
+  assert.match(f.evidence, /stale: gone\.md/);
+  assert.ok(!f.message.includes('old-stands') && !f.evidence.includes('old-stands'), 'the note text never enters the finding');
+});
