@@ -8,7 +8,7 @@
     {
       "name": "agent-setup",
       "source": "./plugin",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "description": "Audit how a repository's Claude Code instructions load into context, and propose evidence-backed improvements.",
       "author": { "name": "Maksym Karasha" },
       "homepage": "https://github.com/MaxKarasha/agent-setup",

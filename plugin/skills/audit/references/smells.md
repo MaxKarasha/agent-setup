@@ -52,6 +52,7 @@ Effort is the estimated cost to apply the usual fix: S under an hour, M a few ho
 | [PB110](#pb110-missing-review-step) | missing-review-step | low | M | model | Judgement rules exist but nothing applies them before commit or merge. |
 | [PB111](#pb111-dead-rule-config-overlap) | dead-rule-config-overlap | low | S | model | A prose rule restates what a formatter or compiler setting already enforces. |
 | [PB112](#pb112-rule-violated-in-sessions) | rule-violated-in-sessions | high | L | model | Session history shows the agent acting against a rule. |
+| [PB113](#pb113-rule-misses-named-files) | rule-misses-named-files | medium | S | model | A path rule names files its own `paths` globs do not match, so the rule does not load while those files are edited. |
 
 ## PB001 eager-import
 
@@ -367,7 +368,7 @@ Severity medium, found by the scanner; effort S (under an hour, estimated).
 
 Knowledge about this repository lives only on this machine: auto-memory notes, a personal skill, rule or `~/.claude/CLAUDE.md` section that names it, `.claude/` files git does not track, local-only hooks, or an MCP server the instructions name that only this user configured. Teammates' sessions never get it.
 
-- **Signal:** Read on this machine only: notes in `~/.claude/projects/<project>/memory/` (index `MEMORY.md` excluded), counted by type; a personal skill, rule or `~/.claude/CLAUDE.md` section that names the repository (its folder, remote or root package name, or two of its distinctive paths and npm scripts); a personal rule whose `paths` glob is rooted in a non-generic folder of the repository; files under `.claude/{skills,rules,commands,agents}` that git neither tracks nor ignores; hook events in an untracked `.claude/settings.local.json` that the shared settings lack; an MCP server in `~/.claude.json` (user or local scope) that an instruction file names and `.mcp.json` lacks. Only names, counts, lines and the matched repository identifiers are reported, never personal text. `check` does not run it: the result depends on the machine.
+- **Signal:** Read on this machine only: notes in `~/.claude/projects/<project>/memory/` (index `MEMORY.md` excluded), counted by type and by class (team, security, personal), with the notes that name repository paths that no longer exist; a personal skill, rule or `~/.claude/CLAUDE.md` section that names the repository (its folder, remote or root package name, or two of its distinctive paths and npm scripts); a personal rule whose `paths` glob is rooted in a non-generic folder of the repository; files under `.claude/{skills,rules,commands,agents}` that git neither tracks nor ignores; hook events in an untracked `.claude/settings.local.json` that the shared settings lack; an MCP server in `~/.claude.json` (user or local scope) that an instruction file names and `.mcp.json` lacks. Only names, counts, lines and the matched repository identifiers are reported, never personal text. `check` does not run it: the result depends on the machine.
 - **Fix:** Move what the team needs into the repository: a line in `CLAUDE.md`, a rule in `.claude/rules/`, a skill in `.claude/skills/`, hooks in the shared `.claude/settings.json`, the server in `.mcp.json` (credentials from the environment, never in the file). Keep what is truly personal and record a `keep` verdict.
 - **When not to act:** The note, skill or rule is about you, not the repository (preferences, your own shortcuts), or it holds a credential: keep it personal.
 - **Why it matters:** [docs/semantics.md#pb029-personal-only-knowledge](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb029-personal-only-knowledge)
@@ -513,4 +514,15 @@ Session history shows the agent acting against a rule.
 - **Signal:** Session events that contradict a rule in the instruction files.
 - **Fix:** Classify the cause (absence, conflict, defiance) and fix accordingly: make the rule reachable, resolve the contradiction (another instruction, or a legacy marker against the dominant code pattern), or enforce it with a hook or permission.
 - **When not to act:** The rule was changed after those sessions.
+- **Why it matters:** [docs/semantics.md#model-judged-smells](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#model-judged-smells)
+
+## PB113 rule-misses-named-files
+
+Severity medium, judged by the model; effort S (under an hour, estimated).
+
+A path rule names files its own `paths` globs do not match, so the rule does not load while those files are edited.
+
+- **Signal:** A `.claude/rules` file with `paths` names, in backticks, repository files (by path, or by a file name shared by at most three files, none of them matched) that none of its globs match, relative to the folder that holds `.claude/`.
+- **Fix:** Widen the globs to the files the rule is about, or move the part about the other files to a rule whose globs match them.
+- **When not to act:** The rule names the file as an example, as something it does not cover, or as a file to read rather than to edit.
 - **Why it matters:** [docs/semantics.md#model-judged-smells](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#model-judged-smells)

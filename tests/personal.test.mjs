@@ -236,3 +236,39 @@ test('PB029 claude-md: two sections with the same heading get different fingerpr
   assert.equal(fps.length, 2);
   assert.notEqual(fps[0], fps[1]);
 });
+
+test('PB029 memory: notes that name paths the repository no longer has are stale; notes are sorted by class', () => {
+  const root = makeRepo({ 'CLAUDE.md': '# X\n', '.gitignore': 'scratch/\n', 'scratch/plan.md': 'x\n', 'packages/api/src/client.ts': 'x\n', 'docs/guide.md': 'x\n' });
+  const dir = memoryDir(root);
+  const note = (type, body) => `---\nname: n\ntype: ${type}\n---\n${body}\n`;
+  const home = makeHome({
+    [`${dir}/live.md`]: note('project', 'The client lives in `src/client.ts`; see `docs/guide.md`.'),
+    [`${dir}/gone.md`]: note('project', 'Deploys read `deploy/old-stands.yaml` and `docs/guide.md`.'),
+    [`${dir}/commands.md`]: note('reference', 'Run `npm test` and `useState` patterns; the budget is 6,000 tokens.'),
+    [`${dir}/not-paths.md`]: note('project', 'Globs `packages/**` and `api/<name>/x.ts`, tag `release-v0.1.3`, branch `feat/new-core`, member `UserRole.Role`, host `example.com`, route `api/items/{id}`, sibling `../other/x.md`, cache `node_modules/.cache/vite`.'),
+    [`${dir}/ignored.md`]: note('project', 'Drafts live in `scratch/plan.md`.'),
+    [`${dir}/incident.md`]: note('project', 'The token leak incident of March.'),
+    [`${dir}/style.md`]: note('feedback', 'Answer briefly.'),
+    [`${dir}/me.md`]: note('user', 'About me.'),
+  });
+  const [f] = scan(root, { home }).findings.filter((x) => x.id === 'PB029');
+  assert.match(f.message, /^7 notes about this repository .*; 1 of them names paths the repository no longer has/);
+  assert.match(f.evidence, /classes: team 5, security 1, personal 1/);
+  assert.match(f.evidence, /stale: gone\.md/);
+  assert.ok(!f.message.includes('old-stands') && !f.evidence.includes('old-stands'), 'the note text never enters the finding');
+});
+
+test('PB029 memory: a line suffix, an anchor or a folder named by its tail keeps a note fresh; security in any language', () => {
+  const root = makeRepo({ 'CLAUDE.md': '# X\n', 'packages/web/src/components/Button.tsx': 'x\n', 'docs/guide.md': 'x\n', 'src/client.ts': 'x\n' });
+  const dir = memoryDir(root);
+  const note = (type, body) => `---\nname: n\ntype: ${type}\n---\n${body}\n`;
+  const home = makeHome({
+    [`${dir}/a.md`]: note('project', 'See `src/client.ts:42` and `docs/guide.md#setup`; components live in `src/components`.'),
+    [`${dir}/b.md`]: note('project', 'Инцидент: утечка ключа доступа.'),
+    [`${dir}/c.md`]: note('project', 'A private key was committed once.'),
+    [`${dir}/d.md`]: note('project', 'Витік токена доступу в логах.'),
+  });
+  const [f] = scan(root, { home }).findings.filter((x) => x.id === 'PB029');
+  assert.doesNotMatch(f.message, /no longer has/);
+  assert.match(f.evidence, /classes: team 1, security 3, personal 0/);
+});

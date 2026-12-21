@@ -11,7 +11,7 @@ import { parseFrontmatter } from './frontmatter.mjs';
 import { readText } from './files.mjs';
 import { matchesAny } from './globs.mjs';
 import { readRules } from './loadmodel.mjs';
-import { joinPath } from './paths.mjs';
+import { EXCLUDED_DIRS, joinPath } from './paths.mjs';
 import { memorySlugs } from './settings.mjs';
 
 /** Directory names too common to tie a text to one repository. */
@@ -161,23 +161,88 @@ function noteType(text) {
 }
 
 /** Notes of the project's auto memory, by type (the index file `MEMORY.md` excluded). */
-function memoryNotes(root, home) {
+const CODE_SPAN = /`([^`\n]+)`/g;
+/** File extensions that make a backticked token a file name (`UserRole.Role`, `v0.1.3`, `example.com` are not). */
+const FILE_EXT = /\.(?:md|mdx|txt|json|jsonc|ya?ml|toml|xml|ini|env|mjs|cjs|js|jsx|ts|tsx|vue|svelte|css|scss|less|html|cs|csproj|sln|props|fs|vb|py|rb|go|rs|java|kt|kts|swift|php|sh|ps1|sql|graphql|gql|proto|dockerfile|lock)$/i;
+/** Glob, placeholder and template characters: such a token names a pattern, not one path. */
+const PATTERN_CHARS = /[*?<>{}()[\],|]/;
+// Credentials and incidents; a bare "token" is left out (in agent work it usually counts model tokens).
+const SECURITY = /\b(?:incidents?|passwords?|passwd|secrets?|credentials?|vulnerab\w*|leak(?:s|ed|age)?|(?:private|ssh|signing)[ _-]?keys?|(?:api|access|auth|bearer|refresh|deploy)[ _-]?(?:tokens?|keys?))\b|інцидент|инцидент|парол|секрет|облікові дані|учетн\S* данн|витік|утечк|ключ\S* доступ|токен\S* доступ|приватн\S* ключ|ssh-ключ/i;
+const MAX_STALE_NAMES = 5;
+
+/**
+ * Backticked tokens of `text` that name one repository path: a `/` in it, no spaces, no glob or placeholder
+ * characters, not a URL, not outside the repository (`~`, `/`, `$`, `../`), not in a dependency folder or a dot folder
+ * the repository lacks; and either a known file extension, or a first folder the repository has (`feat/new-core` is a
+ * branch, `UserRole.Role` a member).
+ */
+function notePaths(text, folderNames) {
+  const out = [];
+  for (const m of text.matchAll(CODE_SPAN)) {
+    // `src/a.ts:42`, `docs/guide.md#setup`: the file is what the note names
+    const t = m[1].trim().replace(/^\.\//, '').replace(/#[\w-]*$/, '').replace(/:\d+(?::\d+)?$/, '').replace(/\/+$/, '');
+    if (!t || /\s/.test(t) || PATTERN_CHARS.test(t) || /^(?:[~/$@]|\.\.\/)/.test(t) || /^[a-z][a-z0-9+.-]*:/i.test(t)) continue;
+    if (t.split('/').some((seg) => EXCLUDED_DIRS.has(seg))) continue;
+    if (!t.includes('/')) continue; // a bare file name could be anywhere, or nowhere on purpose
+    const first = t.split('/')[0];
+    if (first.startsWith('.') && !folderNames.has(first)) continue; // a tool's local folder (`.cache/…`)
+    if (FILE_EXT.test(t) || folderNames.has(first)) out.push(t);
+  }
+  return out;
+}
+
+/**
+ * A lookup for paths the repository has: a file, a folder above files, the tail of a file's path, or a path that
+ * exists on disk (a gitignored draft is still there), plus the set of folder names the repository uses.
+ */
+function pathIndex(root, files) {
+  const known = new Set();
+  const folderNames = new Set();
+  for (const f of files?.all ?? []) {
+    const parts = f.split('/');
+    for (let i = 0; i < parts.length; i++) {
+      known.add(parts.slice(i).join('/')); // the file and every tail of it
+      // every folder above it, and every tail of that folder (`src/components` for `packages/web/src/components`)
+      for (let j = 0; j < i; j++) known.add(parts.slice(j, i).join('/'));
+      if (i < parts.length - 1) folderNames.add(parts[i]);
+    }
+  }
+  return { has: (path) => known.has(path) || existsSync(join(root, ...path.split('/'))), folderNames };
+}
+
+/**
+ * Auto-memory notes of this project: counts by type, plus, for the notes that are not `user` notes, `classes`
+ * (`security` when the text is about incidents or credentials, `personal` for a feedback note that names no path of
+ * the repository, `team` otherwise) and `stale` (notes that name a path in backticks the repository no longer has:
+ * their facts need checking against the code before anyone moves them). Only counts and note file names leave here.
+ */
+function memoryNotes(root, home, files) {
+  const { has, folderNames } = pathIndex(root, files);
   for (const slug of memorySlugs(root)) {
     const dir = join(home, '.claude', 'projects', slug, 'memory');
     if (!existsSync(dir) || !statSync(dir).isDirectory()) continue;
     const byType = Object.fromEntries([...NOTE_TYPES, 'other'].map((t) => [t, 0]));
+    const classes = { team: 0, security: 0, personal: 0 };
+    const stale = [];
     let chars = 0;
-    for (const name of safeReaddir(dir)) {
+    for (const name of safeReaddir(dir).sort()) {
       if (!name.endsWith('.md') || name === 'MEMORY.md') continue;
       const text = readText(dir, name, { within: null });
       if (text === null) continue;
       chars += text.length;
       const type = noteType(text);
       byType[NOTE_TYPES.includes(type) ? type : 'other'] += 1;
+      if (type === 'user') continue;
+      const paths = notePaths(text, folderNames);
+      const present = paths.filter(has);
+      if (paths.length > present.length) stale.push(name);
+      if (SECURITY.test(text)) classes.security += 1;
+      else if (type === 'feedback' && present.length === 0) classes.personal += 1;
+      else classes.team += 1;
     }
     const total = Object.values(byType).reduce((a, b) => a + b, 0);
     if (total === 0) continue; // an empty folder under one slug; the notes may sit under another
-    return { path: '~/.claude/projects/<project>/memory/', byType, total, chars };
+    return { path: '~/.claude/projects/<project>/memory/', byType, total, chars, classes, stale: { count: stale.length, names: stale.slice(0, MAX_STALE_NAMES) } };
   }
   return null;
 }
@@ -335,7 +400,7 @@ export function personalKnowledge(root, { home, files, dirs, settings, texts }) 
   if (!home) return { ids: null, items: [] };
   const ids = repoIdentifiers(root, files);
   const items = [];
-  const memory = memoryNotes(root, home);
+  const memory = memoryNotes(root, home, files);
   if (memory) items.push({ kind: 'memory', ...memory });
   items.push(...personalSkills(home, ids), ...personalRules(home, files, ids), ...personalClaudeMd(home, ids));
   items.push(...untrackedClaudeFiles(files, dirs), ...localOnlyHooks(settings), ...personalMcp(root, home, texts));

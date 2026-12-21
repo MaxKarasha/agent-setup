@@ -118,3 +118,6 @@ Each PB1xx finding needs the evidence its signal names. A false positive example
 - PB112 rule-violated-in-sessions. True: "Never `git push --force`" and `sessions.json` holds that command in 3
   sessions. False: `git log --format=%cs --no-patch -L <line>,<line>:<file> | tail -1` dates the rule after those
   sessions.
+- PB113 rule-misses-named-files. True: an auth rule with `paths: ["api/auth/**"]` says how `UserRepository.cs` must
+  read claims, and that file lives in `api/users/`: editing it never loads the rule. False: the rule says "unlike
+  `UserRepository.cs`, handlers here …": the file is a contrast, not a place the rule governs.

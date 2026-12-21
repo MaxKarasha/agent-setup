@@ -1,4 +1,4 @@
-// agent-setup-check v0.4.0. Generated; do not edit. https://github.com/MaxKarasha/agent-setup
+// agent-setup-check v0.5.0. Generated; do not edit. https://github.com/MaxKarasha/agent-setup
 var __defProp = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
@@ -105,7 +105,8 @@ var EFFORT = {
   PB109: "S",
   PB110: "M",
   PB111: "S",
-  PB112: "L"
+  PB112: "L",
+  PB113: "S"
 };
 var det = (id, name, severity, summary, fix, signal, whenNot) => ({ id, name, severity, kind: "det", effort: EFFORT[id], summary, fix, signal, whenNot, docRef: `#${id.toLowerCase()}-${name}` });
 var llm = (id, name, severity, summary, fix, signal, whenNot) => ({ id, name, severity, kind: "llm", effort: EFFORT[id], summary, fix, signal, whenNot, docRef: "#model-judged-smells" });
@@ -370,7 +371,7 @@ var CATALOG = Object.freeze([
     "medium",
     "Knowledge about this repository lives only on this machine: auto-memory notes, a personal skill, rule or `~/.claude/CLAUDE.md` section that names it, `.claude/` files git does not track, local-only hooks, or an MCP server the instructions name that only this user configured. Teammates' sessions never get it.",
     "Move what the team needs into the repository: a line in `CLAUDE.md`, a rule in `.claude/rules/`, a skill in `.claude/skills/`, hooks in the shared `.claude/settings.json`, the server in `.mcp.json` (credentials from the environment, never in the file). Keep what is truly personal and record a `keep` verdict.",
-    "Read on this machine only: notes in `~/.claude/projects/<project>/memory/` (index `MEMORY.md` excluded), counted by type; a personal skill, rule or `~/.claude/CLAUDE.md` section that names the repository (its folder, remote or root package name, or two of its distinctive paths and npm scripts); a personal rule whose `paths` glob is rooted in a non-generic folder of the repository; files under `.claude/{skills,rules,commands,agents}` that git neither tracks nor ignores; hook events in an untracked `.claude/settings.local.json` that the shared settings lack; an MCP server in `~/.claude.json` (user or local scope) that an instruction file names and `.mcp.json` lacks. Only names, counts, lines and the matched repository identifiers are reported, never personal text. `check` does not run it: the result depends on the machine.",
+    "Read on this machine only: notes in `~/.claude/projects/<project>/memory/` (index `MEMORY.md` excluded), counted by type and by class (team, security, personal), with the notes that name repository paths that no longer exist; a personal skill, rule or `~/.claude/CLAUDE.md` section that names the repository (its folder, remote or root package name, or two of its distinctive paths and npm scripts); a personal rule whose `paths` glob is rooted in a non-generic folder of the repository; files under `.claude/{skills,rules,commands,agents}` that git neither tracks nor ignores; hook events in an untracked `.claude/settings.local.json` that the shared settings lack; an MCP server in `~/.claude.json` (user or local scope) that an instruction file names and `.mcp.json` lacks. Only names, counts, lines and the matched repository identifiers are reported, never personal text. `check` does not run it: the result depends on the machine.",
     "The note, skill or rule is about you, not the repository (preferences, your own shortcuts), or it holds a credential: keep it personal."
   ),
   det(
@@ -489,6 +490,15 @@ var CATALOG = Object.freeze([
     "Classify the cause (absence, conflict, defiance) and fix accordingly: make the rule reachable, resolve the contradiction (another instruction, or a legacy marker against the dominant code pattern), or enforce it with a hook or permission.",
     "Session events that contradict a rule in the instruction files.",
     "The rule was changed after those sessions."
+  ),
+  llm(
+    "PB113",
+    "rule-misses-named-files",
+    "medium",
+    "A path rule names files its own `paths` globs do not match, so the rule does not load while those files are edited.",
+    "Widen the globs to the files the rule is about, or move the part about the other files to a rule whose globs match them.",
+    "A `.claude/rules` file with `paths` names, in backticks, repository files (by path, or by a file name shared by at most three files, none of them matched) that none of its globs match, relative to the folder that holds `.claude/`.",
+    "The rule names the file as an example, as something it does not cover, or as a file to read rather than to edit."
   )
 ]);
 var byId = (id) => CATALOG.find((c) => c.id === id) ?? null;
@@ -2321,7 +2331,7 @@ import { homedir as homedir3 } from "node:os";
 import { basename as basename8, posix as posix7 } from "node:path";
 
 // src/package.mjs
-var PACKAGE = { "name": "@maxkarasha/agent-setup", "cli": "agent-setup", "version": "0.4.0", "homepage": "https://github.com/MaxKarasha/agent-setup" };
+var PACKAGE = { "name": "@maxkarasha/agent-setup", "cli": "agent-setup", "version": "0.5.0", "homepage": "https://github.com/MaxKarasha/agent-setup" };
 
 // src/locales/en.mjs
 var en_exports = {};
@@ -2560,23 +2570,64 @@ function noteType(text2) {
   }
   return "";
 }
-function memoryNotes(root, home) {
+var CODE_SPAN = /`([^`\n]+)`/g;
+var FILE_EXT = /\.(?:md|mdx|txt|json|jsonc|ya?ml|toml|xml|ini|env|mjs|cjs|js|jsx|ts|tsx|vue|svelte|css|scss|less|html|cs|csproj|sln|props|fs|vb|py|rb|go|rs|java|kt|kts|swift|php|sh|ps1|sql|graphql|gql|proto|dockerfile|lock)$/i;
+var PATTERN_CHARS = /[*?<>{}()[\],|]/;
+var SECURITY = /\b(?:incidents?|passwords?|passwd|secrets?|credentials?|vulnerab\w*|leak(?:s|ed|age)?|(?:private|ssh|signing)[ _-]?keys?|(?:api|access|auth|bearer|refresh|deploy)[ _-]?(?:tokens?|keys?))\b|інцидент|инцидент|парол|секрет|облікові дані|учетн\S* данн|витік|утечк|ключ\S* доступ|токен\S* доступ|приватн\S* ключ|ssh-ключ/i;
+var MAX_STALE_NAMES = 5;
+function notePaths(text2, folderNames) {
+  const out = [];
+  for (const m of text2.matchAll(CODE_SPAN)) {
+    const t = m[1].trim().replace(/^\.\//, "").replace(/#[\w-]*$/, "").replace(/:\d+(?::\d+)?$/, "").replace(/\/+$/, "");
+    if (!t || /\s/.test(t) || PATTERN_CHARS.test(t) || /^(?:[~/$@]|\.\.\/)/.test(t) || /^[a-z][a-z0-9+.-]*:/i.test(t)) continue;
+    if (t.split("/").some((seg) => EXCLUDED_DIRS.has(seg))) continue;
+    if (!t.includes("/")) continue;
+    const first = t.split("/")[0];
+    if (first.startsWith(".") && !folderNames.has(first)) continue;
+    if (FILE_EXT.test(t) || folderNames.has(first)) out.push(t);
+  }
+  return out;
+}
+function pathIndex(root, files) {
+  const known = /* @__PURE__ */ new Set();
+  const folderNames = /* @__PURE__ */ new Set();
+  for (const f of files?.all ?? []) {
+    const parts = f.split("/");
+    for (let i = 0; i < parts.length; i++) {
+      known.add(parts.slice(i).join("/"));
+      for (let j = 0; j < i; j++) known.add(parts.slice(j, i).join("/"));
+      if (i < parts.length - 1) folderNames.add(parts[i]);
+    }
+  }
+  return { has: (path) => known.has(path) || existsSync4(join7(root, ...path.split("/"))), folderNames };
+}
+function memoryNotes(root, home, files) {
+  const { has, folderNames } = pathIndex(root, files);
   for (const slug of memorySlugs(root)) {
     const dir = join7(home, ".claude", "projects", slug, "memory");
     if (!existsSync4(dir) || !statSync6(dir).isDirectory()) continue;
     const byType = Object.fromEntries([...NOTE_TYPES, "other"].map((t) => [t, 0]));
+    const classes = { team: 0, security: 0, personal: 0 };
+    const stale = [];
     let chars = 0;
-    for (const name of safeReaddir(dir)) {
+    for (const name of safeReaddir(dir).sort()) {
       if (!name.endsWith(".md") || name === "MEMORY.md") continue;
       const text2 = readText(dir, name, { within: null });
       if (text2 === null) continue;
       chars += text2.length;
       const type = noteType(text2);
       byType[NOTE_TYPES.includes(type) ? type : "other"] += 1;
+      if (type === "user") continue;
+      const paths = notePaths(text2, folderNames);
+      const present = paths.filter(has);
+      if (paths.length > present.length) stale.push(name);
+      if (SECURITY.test(text2)) classes.security += 1;
+      else if (type === "feedback" && present.length === 0) classes.personal += 1;
+      else classes.team += 1;
     }
     const total = Object.values(byType).reduce((a, b) => a + b, 0);
     if (total === 0) continue;
-    return { path: "~/.claude/projects/<project>/memory/", byType, total, chars };
+    return { path: "~/.claude/projects/<project>/memory/", byType, total, chars, classes, stale: { count: stale.length, names: stale.slice(0, MAX_STALE_NAMES) } };
   }
   return null;
 }
@@ -2702,7 +2753,7 @@ function personalKnowledge(root, { home, files, dirs, settings, texts }) {
   if (!home) return { ids: null, items: [] };
   const ids = repoIdentifiers(root, files);
   const items = [];
-  const memory = memoryNotes(root, home);
+  const memory = memoryNotes(root, home, files);
   if (memory) items.push({ kind: "memory", ...memory });
   items.push(...personalSkills(home, ids), ...personalRules(home, files, ids), ...personalClaudeMd(home, ids));
   items.push(...untrackedClaudeFiles(files, dirs), ...localOnlyHooks(settings), ...personalMcp(root, home, texts));
@@ -2776,7 +2827,7 @@ import { join as join8, posix as posix2 } from "node:path";
 var LINK = /(!?)\[[^\]]*\]\(\s*(<[^>]*>|[^)\s]*)(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g;
 var CODE = /(`+)(.+?)\1(?!`)/g;
 var URL_LIKE = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
-var FILE_EXT = /\.(?:md|mdx|txt|json|yaml|yml|mjs|js|ts|sh)$/i;
+var FILE_EXT2 = /\.(?:md|mdx|txt|json|yaml|yml|mjs|js|ts|sh)$/i;
 var NOT_A_PATH = /[\s<>*?{}|"']/;
 function proseLines2(text2) {
   const { text: kept, lineMap } = stripHtmlCommentsMapped(text2.replace(/\r\n/g, "\n"));
@@ -2815,7 +2866,7 @@ function cleanTarget(raw, { backticked, topLevel }) {
     return t;
   }
   if (NOT_A_PATH.test(t) || t.startsWith("@") || /^\.[A-Za-z0-9]+$/.test(t)) return null;
-  if (FILE_EXT.test(t) || t.startsWith("./") || t.startsWith("../")) return t;
+  if (FILE_EXT2.test(t) || t.startsWith("./") || t.startsWith("../")) return t;
   return t.includes("/") && topLevel.has(t.split("/")[0]) ? t : null;
 }
 function extractPointers(text2, files) {
@@ -3536,6 +3587,34 @@ function isAgentsMdBridge(importer, path) {
   if (posix4.basename(importer) !== "CLAUDE.md") return false;
   return path === joinPath(areaOf(importer), "AGENTS.md") || path === joinPath(dirOf(importer), "AGENTS.md");
 }
+var DATA_EXT = /\.(?:ya?ml|json)$/i;
+var GENERIC_KEYS = /* @__PURE__ */ new Set(["name", "path", "type", "id", "title", "description", "value", "key", "items", "list", "data"]);
+var MAX_RELYING_LINES = 5;
+function dataKeys(text2) {
+  const keys = /* @__PURE__ */ new Set();
+  for (const m of text2.matchAll(/^[ \t-]*([A-Za-z_][\w-]{2,})\s*:(?!\/\/)/gm)) keys.add(m[1]);
+  for (const m of text2.matchAll(/"([A-Za-z_][\w-]{2,})"\s*:/g)) keys.add(m[1]);
+  for (const k of [...keys]) if (GENERIC_KEYS.has(k.toLowerCase())) keys.delete(k);
+  return keys;
+}
+function linesRelyingOn(core, d, importedPath, keys) {
+  const out = [];
+  if (keys.size === 0) return out;
+  for (const f of d.startup) {
+    if (f.path === importedPath || f.status !== "ok" || f.personal || !PROSE_EXT.test(f.path)) continue;
+    const text2 = readText(core.root, f.path);
+    if (text2 === null) continue;
+    text2.split("\n").forEach((line, i) => {
+      const named = /* @__PURE__ */ new Set();
+      for (const m of line.matchAll(/`([^`]+)`/g)) {
+        if (/\/|:\/\//.test(m[1])) continue;
+        for (const w of m[1].match(/[A-Za-z_][\w-]*/g) ?? []) if (keys.has(w)) named.add(w);
+      }
+      if (named.size) out.push({ file: f.path, line: i + 1, keys: [...named] });
+    });
+  }
+  return out;
+}
 function importFindings(core) {
   const out = [];
   const recordPaths = new Set(core.adr.records.map((r) => r.path));
@@ -3567,12 +3646,15 @@ function importFindings(core) {
       seenEager.add(key);
       const site = importSite(core.root, f.importedBy, f.path);
       const kind = history ? "decision history or an archive" : data ? "a data file" : "a large document";
+      const relying = DATA_EXT.test(f.path) ? linesRelyingOn(core, d, f.path, dataKeys(readText(core.root, f.path) ?? "")) : [];
+      const relyKeys = [...new Set(relying.flatMap((r) => r.keys))].slice(0, 3);
+      const relyNote = relying.length ? ` ${plural(relying.length, "start-file line")} ${relying.length === 1 ? "names" : "name"} its keys (${relyKeys.map((k) => `\`${k}\``).join(", ")}): ${relying.length === 1 ? "it loses" : "they lose"} that data when the import goes; move what ${relying.length === 1 ? "it needs" : "they need"} into the start file.` : "";
       out.push({ ...finding("PB001", {
         key: f.path,
         file: f.importedBy,
         line: site.line,
-        message: `${f.importedBy} imports ${f.path} (${kind}) with @: its ${fmt(f.tokens)} estimated tokens load at every session start, and an import does not defer loading.`,
-        evidence: `${f.importedBy}${site.line ? `:${site.line}` : ""}: @${site.target} → ${f.path}, ${fmt(f.chars)} chars, hop ${f.hop}`,
+        message: `${f.importedBy} imports ${f.path} (${kind}) with @: its ${fmt(f.tokens)} estimated tokens load at every session start, and an import does not defer loading.${relyNote}`,
+        evidence: `${f.importedBy}${site.line ? `:${site.line}` : ""}: @${site.target} → ${f.path}, ${fmt(f.chars)} chars, hop ${f.hop}${relying.length ? `; relies on its keys: ${relying.slice(0, MAX_RELYING_LINES).map((r) => `${r.file}:${r.line}`).join(", ")}${relying.length > MAX_RELYING_LINES ? ` and ${relying.length - MAX_RELYING_LINES} more` : ""}` : ""}`,
         tokens: f.tokens,
         severity: big ? "high" : "medium"
       }), importedPath: f.path });
@@ -3785,7 +3867,7 @@ var LINE_END = String.raw`[\s.,:;!?…)]*$`;
 var PLACEHOLDER_AT_START = new RegExp(String.raw`^(?:[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX]\]\s+)?${PLACEHOLDER2}(?:${LINE_END}|\s*[:—–-]\s)`);
 var PLACEHOLDER_AFTER_COLON = new RegExp(String.raw`:\s*${PLACEHOLDER2}${LINE_END}`);
 var PERSONAL_FILE = /(?:^|\/)(?:CLAUDE\.local\.md|\.claude\/settings\.local\.json)$/;
-var CODE_SPAN = /(`+)(.+?)\1(?!`)/g;
+var CODE_SPAN2 = /(`+)(.+?)\1(?!`)/g;
 var isBare = (target) => !target.replace(/^\.\//, "").includes("/");
 var GENERATED_WORDS = /\b(?:generated|auto-?generated|autogenerated|gitignored|git-ignored|build output|build artifacts?)\b|\bcreated (?:by|at build)\b|\bproduced by\b/i;
 var EXAMPLE_BEFORE = /(?:\be\.g\.|\bi\.e\.|\bfor (?:example|instance)|\bsuch as|\blike|\bpor ejemplo|\bzum Beispiel|наприклад|напр\.|например)[,:]?\s*(?:X(?:,\s*|\s+(?:and|or)\s+))*\W{0,2}$/i;
@@ -3818,7 +3900,7 @@ var OUTPUT_DIRS = /* @__PURE__ */ new Set(["target", ".gradle", ".cache", ".turb
 var PLACEHOLDER_SEGMENT = /^(?:X{1,3}|foo|bar|baz|my-[\w-]+|your-[\w-]+|use[A-Z]\w*)$/;
 var CLAUSE_END = /[;()—–]|\.\s|:\s|\s-\s/;
 function clauseAround(lineText, at2, length) {
-  const collapse = (t) => t.replace(CODE_SPAN, "X");
+  const collapse = (t) => t.replace(CODE_SPAN2, "X");
   const beforeFull = collapse(lineText.slice(0, at2));
   let cut = -1;
   for (const m of beforeFull.matchAll(new RegExp(CLAUSE_END, "g"))) cut = m.index + m[0].length;
@@ -3987,7 +4069,7 @@ function pointerFindings(core) {
     if (!alwaysOn) continue;
     const seen = /* @__PURE__ */ new Map();
     for (const ph of placeholders(text2, core.loc)) {
-      const visible = ph.text.replace(CODE_SPAN, (m) => " ".repeat(m.length)).trim();
+      const visible = ph.text.replace(CODE_SPAN2, (m) => " ".repeat(m.length)).trim();
       if (!PLACEHOLDER_AT_START.test(visible) && !PLACEHOLDER_AFTER_COLON.test(visible)) continue;
       const n = seen.get(ph.text) ?? 0;
       seen.set(ph.text, n + 1);
@@ -4474,14 +4556,15 @@ function personalFindings(core) {
     switch (it.kind) {
       case "memory": {
         const shared = it.total - it.byType.user;
+        const stale = it.stale?.count ?? 0;
         if (shared === 0) break;
         const parts = ["project", "feedback", "reference", "other"].filter((t) => it.byType[t] > 0).map((t) => `${t} ${it.byType[t]}`);
         out.push(finding("PB029", {
           file: it.path,
           key: "memory",
           severity: "medium",
-          message: `${plural(shared, "note")} about this repository live only in your auto memory (${parts.join(", ")}); teammates' sessions never see them.`,
-          evidence: `${it.path}: ${fmt(it.total)} notes, ${fmt(it.chars)} characters; by type ${Object.entries(it.byType).filter(([, n]) => n > 0).map(([t, n]) => `${t} ${n}`).join(", ")}`
+          message: `${plural(shared, "note")} about this repository live only in your auto memory (${parts.join(", ")}); teammates' sessions never see them${stale ? `; ${fmt(stale)} of them ${stale === 1 ? "names" : "name"} paths the repository no longer has` : ""}.`,
+          evidence: `${it.path}: ${fmt(it.total)} notes, ${fmt(it.chars)} characters; by type ${Object.entries(it.byType).filter(([, n]) => n > 0).map(([t, n]) => `${t} ${n}`).join(", ")}${it.classes ? `; classes: team ${it.classes.team}, security ${it.classes.security}, personal ${it.classes.personal}` : ""}${stale ? `; stale: ${it.stale.names.join(", ")}${stale > it.stale.names.length ? ` and ${stale - it.stale.names.length} more` : ""}` : ""}`
         }));
         break;
       }
@@ -4610,6 +4693,54 @@ function sections2(text2) {
   });
   return out;
 }
+var MAX_NAME_MATCHES = 3;
+function ruleCoverageCandidates(core) {
+  const files = [...core.files.git ? core.files.tracked : core.files.all];
+  const byName = /* @__PURE__ */ new Map();
+  for (const f of files) {
+    const name = f.slice(f.lastIndexOf("/") + 1);
+    if (!byName.has(name)) byName.set(name, []);
+    byName.get(name).push(f);
+  }
+  const resolve6 = (t) => {
+    if (t.includes("/")) {
+      const hits2 = files.filter((f) => f === t || f.endsWith(`/${t}`));
+      return hits2.length <= MAX_NAME_MATCHES ? hits2 : [];
+    }
+    const hits = /\.[A-Za-z0-9]{1,6}$/.test(t) ? byName.get(t) ?? [] : [];
+    return hits.length <= MAX_NAME_MATCHES ? hits : [];
+  };
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const rule of core.startDirs.flatMap((d) => d.pathRules)) {
+    if (seen.has(rule.path) || rule.parseError || !rule.globs?.length) continue;
+    seen.add(rule.path);
+    const at2 = rule.path.indexOf(".claude/");
+    const base = at2 > 0 ? rule.path.slice(0, at2 - 1) : "";
+    const lines = (readText(core.root, rule.path) ?? "").replace(/\r\n/g, "\n").split("\n");
+    let start = 0;
+    if (lines[0]?.trim() === "---") start = lines.findIndex((l, i) => i > 0 && l.trim() === "---") + 1;
+    const missed = [];
+    let firstLine = null;
+    for (let i = Math.max(start, 0); i < lines.length; i++) {
+      for (const m of lines[i].matchAll(/`([^`\s]+)`/g)) {
+        const t = m[1].replace(/^\.\//, "");
+        const hits = resolve6(t).filter((f) => !base || f.startsWith(`${base}/`));
+        const covered = hits.some((f) => matchesAny(base ? f.slice(base.length + 1) : f, rule.globs));
+        if (covered) continue;
+        for (const f of hits) {
+          if (missed.includes(f)) continue;
+          missed.push(f);
+          firstLine ??= i + 1;
+        }
+      }
+    }
+    if (missed.length) {
+      out.push({ id: "PB113", file: rule.path, line: firstLine, detail: `${rule.path} names ${missed.slice(0, 5).join(", ")}${missed.length > 5 ? ` and ${missed.length - 5} more` : ""} but its paths (${rule.globs.join(", ")}) do not match ${missed.length === 1 ? "it" : "them"}` });
+    }
+  }
+  return out;
+}
 function candidatesOf(core) {
   const out = [];
   for (const o of core.overlap) {
@@ -4634,6 +4765,7 @@ function candidatesOf(core) {
   for (const b of blind.values()) {
     out.push({ id: "PB108", file: b.file, line: b.line, detail: `${b.targets.join(", ")} named without saying when to read: ${quote(b.text)}` });
   }
+  out.push(...ruleCoverageCandidates(core));
   for (const [file, { text: text2, alwaysOn }] of core.texts) {
     if (!alwaysOn) continue;
     for (const s of sections2(text2)) {

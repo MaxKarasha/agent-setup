@@ -62,7 +62,10 @@ other numbers are not part of it, so a `keep` verdict survives edits that move l
 
 **Checks:** an `@import` in a file that loads at session start, whose target is a data file (anything that is not
 `.md`, `.mdx`, `.markdown` or `.txt`), an ADR record, an archive, or 1,000 or more estimated tokens. High from 1,000
-tokens, medium below. A `CLAUDE.md` or `.claude/CLAUDE.md` whose import target is the `AGENTS.md` next to it (or, for
+tokens, medium below. For a YAML or JSON import, the finding also lists the lines of the same start files that name
+one of the file's keys in backticks (not a span that holds a path or a URL; keys of three or more characters; `name`, `path`, `type`, `id` and other generic
+keys are left out): rules that read the imported data and lose it when the import is replaced by a routing row. A
+`CLAUDE.md` or `.claude/CLAUDE.md` whose import target is the `AGENTS.md` next to it (or, for
 `.claude/CLAUDE.md`, in the repository directory it belongs to) is the bridge the documentation recommends for sharing
 one instruction file with other tools; it is not reported, however large the `AGENTS.md` is. Imports inside that
 `AGENTS.md` are still checked. In a field study of 60 public repositories 17 of 19 PB001 hits were this bridge and only 2
@@ -509,7 +512,15 @@ machine only:
 
 - notes in the project's auto memory, `~/.claude/projects/<project>/memory/*.md` (the index `MEMORY.md` excluded),
   counted by their frontmatter `type` (top-level or under `metadata:`); notes typed `user` do not count. One finding,
-  severity medium;
+  severity medium. The other notes are also sorted into classes: `security` (incidents, leaks, passwords, secrets,
+  credentials, private or SSH keys, API or access tokens and keys, in English, Ukrainian or Russian), `personal` (a `feedback` note that names no path of the repository) and
+  `team` (the rest). A note is stale when it names, in backticks, a path the repository does not have (not a file, a
+  folder above files, the tail of a file's or folder's path, or a path on disk; a `:line` or `#anchor` suffix is
+  dropped first): its facts need checking against the code before
+  anyone moves them. Only tokens with a `/` count, without spaces, glob or placeholder characters, outside dependency
+  folders, and with a known file extension or a first folder the repository has, so branch names, version tags, code
+  members and host names are not paths.
+  The finding gives the class counts and up to five stale note file names, never their text;
 - personal skills (`~/.claude/skills/*/SKILL.md`, except `synced/`), personal rules (`~/.claude/rules/`) and sections of
   `~/.claude/CLAUDE.md` that name the repository. A text names it when it contains one of the repository's names (its
   folder, its `origin` remote or the root `package.json` name, four characters or longer and not generic, matched as a
@@ -574,7 +585,8 @@ meant for the team is the user's call: a personal rule may be ignored on purpose
 
 ## Model-judged smells
 
-`PB101`–`PB112` are not computed by the scanner. The scanner lists `candidates` (config overlap for PB111, pointer
-lines without a trigger for PB108, large sections of always-on files for PB106), and the `audit` skill judges them
+`PB101`–`PB113` are not computed by the scanner. The scanner lists `candidates` (config overlap for PB111, pointer
+lines without a trigger for PB108, large sections of always-on files for PB106, path rules whose globs miss the
+repository files they name in backticks for PB113), and the `audit` skill judges them
 with the model, quoting the evidence line. Their definitions are in
 [plugin/skills/audit/references/smells.md](../plugin/skills/audit/references/smells.md).

@@ -169,3 +169,55 @@ test('a verdict with a fingerprint and smell or paths is validated as a glob ver
   assert.match(problem({ fingerprint: 'abc', smell: 'PB018', paths: 7, decision: 'keep', reason: 'x' }), /verdicts\[0\]\.paths/);
   assert.match(problem({ fingerprint: 'abc', smell: 'PB003', paths: '**', decision: 'keep', reason: 'x' }), /PB003 .*enforced by default/);
 });
+
+test('PB001: removing a data import names the start-file lines that rely on its keys', () => {
+  const yaml = `projects:\n${Array.from({ length: 40 }, (_, i) => `  - name: p${i}\n    location: repo\n    confidential: ${i % 2 === 0}\n    path: x/${i}`).join('\n')}\n`;
+  const r = run(makeRepo({
+    'CLAUDE.md': '# Root\n\n@hub/projects.yaml\n\nNever name a client marked `confidential: true` in a commit.\nEach project has a `name` and a `path`.\n',
+    'hub/projects.yaml': yaml,
+  }));
+  const [f] = ids(r, 'PB001');
+  assert.ok(f, 'control: the data import is reported');
+  assert.match(f.message, /1 start-file line names its keys \(`confidential`\): it loses that data when the import goes/);
+  assert.match(f.evidence, /relies on its keys: CLAUDE\.md:5/);
+  assert.doesNotMatch(f.evidence, /CLAUDE\.md:6/, 'generic keys (name, path) do not count');
+});
+
+const pb113 = (files) => run(makeRepo({ 'CLAUDE.md': '# Root\n', ...files })).candidates.filter((c) => c.id === 'PB113');
+const AUTH_FILES = {
+  'api/auth/ClaimsHandler.cs': 'x\n',
+  'api/users/UserRepository.cs': 'x\n',
+  'api/users/ContactRepository.cs': 'x\n',
+};
+
+test('PB113: a path rule whose globs miss a file the rule names is a candidate', () => {
+  const found = pb113({
+    ...AUTH_FILES,
+    '.claude/rules/auth.md': '---\npaths: ["api/auth/**"]\n---\n# Auth\n\nClaims come from `ClaimsHandler.cs`.\nUsers are read in `UserRepository.cs` and `api/users/ContactRepository.cs`.\n',
+  });
+  assert.equal(found.length, 1);
+  assert.equal(found[0].file, '.claude/rules/auth.md');
+  assert.equal(found[0].line, 7);
+  assert.match(found[0].detail, /names api\/users\/UserRepository\.cs, api\/users\/ContactRepository\.cs but its paths \(api\/auth\/\*\*\) do not match/);
+});
+
+test('PB113: no candidate when the globs cover every named file, or the names resolve to nothing', () => {
+  assert.deepEqual(pb113({ ...AUTH_FILES, '.claude/rules/auth.md': '---\npaths: ["api/**"]\n---\nSee `UserRepository.cs` and `ClaimsHandler.cs`.\n' }), []);
+  assert.deepEqual(pb113({ ...AUTH_FILES, '.claude/rules/auth.md': '---\npaths: ["api/auth/**"]\n---\nNever add `LegacyHandler.cs` again.\n' }), []);
+  assert.deepEqual(pb113({ ...AUTH_FILES, '.claude/rules/all.md': 'No paths: `UserRepository.cs`.\n' }), [], 'a rule without paths loads always');
+});
+
+test('PB001: naming the data file itself or a URL is not relying on its keys', () => {
+  const yaml = `projects:\n${Array.from({ length: 40 }, (_, i) => `  - site: https://example.com/${i}\n    confidential: true`).join('\n')}\n`;
+  const r = run(makeRepo({
+    'CLAUDE.md': '# Root\n\n@hub/projects.yaml\n\nThe list is in `hub/projects.yaml`; the portal is `https://example.com`.\n',
+    'hub/projects.yaml': yaml,
+  }));
+  const [f] = ids(r, 'PB001');
+  assert.ok(f);
+  assert.doesNotMatch(f.message, /start-file line/);
+});
+
+test('PB113: a bare name that also has a copy inside the globs is covered', () => {
+  assert.deepEqual(pb113({ 'api/auth/Handler.cs': 'x\n', 'web/auth/Handler.cs': 'x\n', '.claude/rules/auth.md': '---\npaths: ["api/auth/**"]\n---\nClaims are read in `Handler.cs`.\n' }), []);
+});
