@@ -16,6 +16,10 @@ Each scan finding gets a verdict:
   (a keyword in a code sample, a dated file name that is not history). Keep the finding in the report with
   `verdict: "keep"`, the reason as its conclusion, and "no change" as its proposal, so the validator sees it covered
   and the user can record the verdict.
+- Start-directory findings (PB018, PB027, PB028) assume sessions start in that directory. `sessions.json` `starts`
+  shows where this user's sessions started. A directory with no observed start is evidence for "When not to act",
+  not proof: the history is one person's, on one machine. Ask whether the team starts sessions there before a
+  `keep`, and when the answer covers a whole folder, offer one glob verdict (`apply.md`, Verdicts).
 
 ## Loading consequences
 
