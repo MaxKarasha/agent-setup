@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { extractSessions } from '../src/sessions.mjs';
 import { memorySlugs } from '../src/settings.mjs';
 import { main } from '../cli/agent-setup.mjs';
@@ -300,4 +301,31 @@ test('no history: starts is empty', () => {
   const root = tempDir('agent-setup-proj-');
   const home = tempDir('agent-setup-home-');
   assert.deepEqual(extractSessions(root, { home }), { sessions: 0, skipped: 0, starts: [], events: [] });
+});
+
+test('each transcript is placed by its own cwd: a folder shared with a sibling repository is split, not taken whole', () => {
+  const root = tempDir('agent-setup-proj-');
+  const { home } = fakeHome(root);
+  const folder = `${slugOf(root)}-old`; // <root>/old and the sibling <root>.old share one slug
+  writeSession(home, folder, 'inside', join(root, 'old'), { ageDays: 1 });
+  writeSession(home, folder, 'sibling', `${root}.old`, { ageDays: 0 });
+  const r = extractSessions(root, { home });
+  assert.deepEqual(r.starts, [{ dir: '.', sessions: 3 }, { dir: 'old', sessions: 1 }]);
+  assert.ok(r.events.some((e) => e.command === 'echo inside'));
+  assert.ok(!r.events.some((e) => e.command === 'echo sibling'));
+});
+
+test('sessions in a nested repository or worktree, or in a folder git ignores, are not this repository\'s', () => {
+  const root = tempDir('agent-setup-proj-');
+  execFileSync('git', ['init', '-q'], { cwd: root, stdio: 'ignore' });
+  writeFileSync(join(root, '.gitignore'), 'scratch/\n');
+  mkdirSync(join(root, 'scratch', 'tmp'), { recursive: true });
+  mkdirSync(join(root, 'tools', 'nested', '.git'), { recursive: true });
+  mkdirSync(join(root, 'web'), { recursive: true });
+  const { home } = fakeHome(root);
+  writeSession(home, `${slugOf(root)}-scratch-tmp`, 'scratch', join(root, 'scratch', 'tmp'));
+  writeSession(home, `${slugOf(root)}-tools-nested`, 'nested', join(root, 'tools', 'nested'));
+  writeSession(home, `${slugOf(root)}-web`, 'web', join(root, 'web'));
+  const r = extractSessions(root, { home });
+  assert.deepEqual(r.starts, [{ dir: '.', sessions: 3 }, { dir: 'web', sessions: 1 }]);
 });

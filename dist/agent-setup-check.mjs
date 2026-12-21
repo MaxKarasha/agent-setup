@@ -2273,6 +2273,12 @@ function gitOut2(root, args, input) {
   }
 }
 var splitZ2 = (out) => out.split("\0").filter(Boolean);
+var JUNK_DIRS = /* @__PURE__ */ new Set(["node_modules", "__pycache__", ".venv", "venv", ".cache", "dist", "build"]);
+function isInstruction(path) {
+  const segments = path.split("/");
+  if (segments.some((seg) => JUNK_DIRS.has(seg))) return false;
+  return /\.md$/i.test(path) || /(?:^|\/)\.claude\/settings\.json$/.test(path);
+}
 function patternsOf(root, rels) {
   const out = /* @__PURE__ */ new Map();
   if (rels.length === 0) return out;
@@ -2300,7 +2306,7 @@ function ignoredInstructions(root, files, dirs) {
   const hit = new Set(splitZ2(gitOut2(root, ["check-ignore", "-z", "--stdin"], probes.map((p) => p.probe).join("\0") + "\0")));
   const ignoredDirs = probes.filter((p) => hit.has(p.probe)).map((p) => p.dir);
   const specs = starts.flatMap((d) => [...CLAUDE_DIRS2.map((sub) => joinPath(d, `.claude/${sub}`)), ...SINGLE_FILES.map((f) => joinPath(d, f))]);
-  const found = [...new Set(splitZ2(gitOut2(root, ["ls-files", "-z", "-o", "-i", "--exclude-standard", "--", ...specs])))].sort();
+  const found = [...new Set(splitZ2(gitOut2(root, ["ls-files", "-z", "-o", "-i", "--exclude-standard", "--", ...specs])))].filter(isInstruction).sort();
   const byGroup = /* @__PURE__ */ new Map();
   for (const path of found) {
     const g = groupOf(path, starts);
@@ -2624,7 +2630,7 @@ var CLAIMS = [
 ];
 var RANGE_AFTER = /^(?:\s*\+|\s*[/|&–—-]\s*v?\d|\s*(?:,\s*)?(?:and|or|to)\s+v?\d|\s*,\s*\d)/i;
 var MAX_MAJOR = 99;
-var HISTORY = /\bfrom\b.*\bto\b|\b(?:migrat\w*|upgrad\w*|legacy|deprecated|previously|formerly|instead of|moved (?:off|away from)|any ?more|no longer|used to)\b|→|->|=>|міграц|мігру|оновлен|застар|раніше|замість|більше не|вже не|перейшли з|переїхали з/i;
+var HISTORY = /\bfrom\b.*\bto\b|\b(?:migrat\w*|upgrad\w*|legacy|deprecated|previously|formerly|instead of|moved (?:off|away from)|any ?more|no longer|(?<!\b(?:is|are|be|being|been|was|were)\s)used to)\b|→|->|=>|міграц|мігру|оновлен|застар|раніше|замість|більше не|вже не|перейшли з|переїхали з/i;
 var NEGATED = /\b(?:not|never|no longer|without|avoid|avoiding)\s+(?:use\s+|using\s+)?(?:the\s+)?$/i;
 var DEP_FIELDS = ["dependencies", "devDependencies", "optionalDependencies"];
 var MIN_DOTNET = 5;
@@ -3250,7 +3256,7 @@ var CATALOG = Object.freeze([
     "high",
     "An instruction file (a rule, skill, command, subagent, `CLAUDE.md`, `AGENTS.md` or the shared `.claude/settings.json`) exists on this machine, but git ignores it: teammates and CI never get it.",
     "Add a `.gitignore` exception for the folder (`!**/.claude/rules/`) and commit the files, or move what is personal to `~/.claude/` or `CLAUDE.local.md`.",
-    "Read on this machine only: files under `<dir>/.claude/{rules,skills,commands,agents}`, and `<dir>/CLAUDE.md`, `<dir>/.claude/CLAUDE.md`, `<dir>/AGENTS.md`, `<dir>/.claude/settings.json`, for the root and each start directory, that are on disk and that `git ls-files --others --ignored --exclude-standard` lists. One finding per folder or single file, with the `.gitignore` line that ignores it. The scan result also lists, in `gitignored.dirs`, the `.claude/rules` and `.claude/skills` folders where a new file would be ignored. `check` does not run it: the files exist only on this machine.",
+    "Read on this machine only: Markdown files under `<dir>/.claude/{rules,skills,commands,agents}` (not in `node_modules`, `__pycache__`, `.venv`, `.cache`, `dist` or `build`), and `<dir>/CLAUDE.md`, `<dir>/.claude/CLAUDE.md`, `<dir>/AGENTS.md`, `<dir>/.claude/settings.json`, for the root and each start directory, that are on disk and that `git ls-files --others --ignored --exclude-standard` lists. One finding per folder or single file, with the `.gitignore` line that ignores it. The scan result also lists, in `gitignored.dirs`, the `.claude/rules` and `.claude/skills` folders where a new file would be ignored. `check` does not run it: the files exist only on this machine.",
     "The file is personal on purpose: move it to `~/.claude/` or `CLAUDE.local.md`, or record a `keep` verdict."
   ),
   llm(
@@ -3707,8 +3713,7 @@ var TLD = /* @__PURE__ */ new Set(["com", "org", "net", "io", "dev", "app", "des
 var URL_WORD = /\b(?:URL|URLs|endpoint|serves?|served|route)\b|віддає|роздає|маршрут/i;
 function isHostName(seg) {
   const labels = seg.split(".");
-  if (labels.length < 2 || labels.some((l) => !/^[a-z0-9-]+$/i.test(l))) return false;
-  return labels.length >= 3 || TLD.has(labels[1].toLowerCase());
+  return labels.length >= 2 && labels.every((l) => /^[a-z0-9-]+$/.test(l)) && TLD.has(labels[labels.length - 1]);
 }
 var READ_CUE = new RegExp(
   String.raw`\b(?:see(?:\s+also)?|read|reads|refer(?:\s+to)?|consult|check|open|per|via|(?:details?|documented|described|defined|listed|more)\s+in|(?:is|are)\s+(?:in|at|defined\s+in|described\s+in|documented\s+in|listed\s+in)|edit|update|modify|follow|copy|add\s+to|див(?:\.|итись)?|читай)\s*(?:the\s+|file\s+)?(?:\[[^\]]*\]\()?\W{0,3}$`,

@@ -177,8 +177,8 @@ at the root, `target`, `.gradle`, `.cache` anywhere) only when it is at the root
 without an extension (a module specifier such as `./lib`) or a dot directory without an extension; a target followed
 by "in owner/repo" or "in the … repo", or preceded in the same sentence by "a separate (another, other) repository"
 or "окремий (інший) репозиторій"; a segment of a route template (`users/:id`); a first segment that is a host name
-(three dot-separated labels, or two ending in a common top-level domain such as `.com` or `.design`) and is not a
-top-level entry of the repository; a path starting with `/` on a line that says URL, endpoint, serves, route, віддає or
+(lower-case labels ending in a common top-level domain such as `.com` or `.design`; `Acme.Loans.Api` is a project
+folder) and is not a top-level entry of the repository; a path starting with `/` on a line that says URL, endpoint, serves, route, віддає or
 маршрут; a code symbol (`utils.rs::strip()`); a path with `$VAR`, `%VAR%` or `~`; a
 machine-local file (`*.local.*`); a placeholder segment, case-sensitive (`X`, `XX`, `foo`, `my-feature`, `useX`; `ux`,
 `linux`, `index` and `matrix` are real names); an abbreviated path (`a/.../b.java`); a template date or bracket
@@ -262,7 +262,8 @@ A record without a readable status cannot be placed in a current-decisions view.
 
 **Checks:** an explicit "<Framework> <major>" claim (Nuxt, Vue, React, Next.js, Angular, TypeScript, Vite, .NET) in
 instruction prose whose major is not the one installed or declared for that directory. Ranges, lists, lines about
-migrations or a past state ("moved off", "no longer", "any more", "used to", "більше не", "перейшли з" and the like) and
+migrations or a past state ("moved off", "no longer", "any more", "used to" but not "is used to", "більше не",
+"перейшли з" and the like) and
 negated mentions are skipped. The whole line is skipped, so a stale claim on a line that also talks about the past is
 missed.
 
@@ -536,8 +537,9 @@ personal. The finding says where the item is; the user decides whether to move i
 
 ## PB030 ignored-instruction-file
 
-**Checks:** instruction files that exist on the machine running the scan but that git ignores: files under
-`.claude/{rules,skills,commands,agents}` and the files `CLAUDE.md`, `.claude/CLAUDE.md`, `AGENTS.md` and
+**Checks:** instruction files that exist on the machine running the scan but that git ignores: Markdown files under
+`.claude/{rules,skills,commands,agents}` (outside `node_modules`, `__pycache__`, `.venv`, `venv`, `.cache`, `dist` and
+`build`, so OS files, caches and a skill's installed dependencies do not count) and the files `CLAUDE.md`, `.claude/CLAUDE.md`, `AGENTS.md` and
 `.claude/settings.json`, at the root and in each start directory, listed by `git ls-files --others --ignored
 --exclude-standard`. One finding per folder or single file, severity high, with the `.gitignore` source, line and
 pattern from `git check-ignore -v`. Git repositories only. Default mode `warn`, but `check` drops PB030 before gating,

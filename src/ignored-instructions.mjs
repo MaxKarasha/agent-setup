@@ -25,6 +25,20 @@ function gitOut(root, args, input) {
 
 const splitZ = (out) => out.split('\0').filter(Boolean);
 
+/** Folders inside a skill or rule folder that hold dependencies, caches or build output, not instructions. */
+const JUNK_DIRS = new Set(['node_modules', '__pycache__', '.venv', 'venv', '.cache', 'dist', 'build']);
+
+/**
+ * True for a file that carries instructions: Markdown (rules, skills and their references, commands, subagents,
+ * `CLAUDE.md`, `AGENTS.md`) or the shared settings, outside dependency and cache folders. OS files (`.DS_Store`),
+ * caches and a skill's installed dependencies are ignored on purpose and lose nothing.
+ */
+function isInstruction(path) {
+  const segments = path.split('/');
+  if (segments.some((seg) => JUNK_DIRS.has(seg))) return false;
+  return /\.md$/i.test(path) || /(?:^|\/)\.claude\/settings\.json$/.test(path);
+}
+
 /** Path → `<source>:<line>: <pattern>` of the rule that ignores it, for every path of `rels` git ignores (one git call). */
 function patternsOf(root, rels) {
   const out = new Map();
@@ -68,7 +82,7 @@ export function ignoredInstructions(root, files, dirs) {
   const ignoredDirs = probes.filter((p) => hit.has(p.probe)).map((p) => p.dir);
 
   const specs = starts.flatMap((d) => [...CLAUDE_DIRS.map((sub) => joinPath(d, `.claude/${sub}`)), ...SINGLE_FILES.map((f) => joinPath(d, f))]);
-  const found = [...new Set(splitZ(gitOut(root, ['ls-files', '-z', '-o', '-i', '--exclude-standard', '--', ...specs])))].sort();
+  const found = [...new Set(splitZ(gitOut(root, ['ls-files', '-z', '-o', '-i', '--exclude-standard', '--', ...specs])))].filter(isInstruction).sort();
   const byGroup = new Map();
   for (const path of found) {
     const g = groupOf(path, starts);

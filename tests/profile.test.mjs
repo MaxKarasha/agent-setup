@@ -425,3 +425,8 @@ test('frameworkDrift: a line about a version the repository moved off is history
   );
   assert.deepEqual(drift(root), [{ path: 'CLAUDE.md', line: 7, name: '.NET', claimed: 7, actual: 9 }]);
 });
+
+test('frameworkDrift: "is used to" is the present tense, not history', () => {
+  const root = makeRepo({ 'package.json': '{"devDependencies":{"vite":"^6.0.0"}}', 'CLAUDE.md': 'Vite 4 is used to build the frontend.\n' }, { git: false });
+  assert.deepEqual(drift(root), [{ path: 'CLAUDE.md', line: 1, name: 'vite', claimed: 4, actual: 6 }]);
+});

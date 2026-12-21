@@ -93,5 +93,8 @@ test('PB007: a dotted folder that is not a domain, and a relative path near a UR
   assert.equal(broken('See `app.web/src/missing.md`.', { 'app.web/src/a.md': 'x\n' }).length, 1);
   assert.equal(broken('See `docs/missing.md` for the served pages.').length, 1, 'a relative path is not a URL path');
   assert.equal(broken('See `/docs/missing.md`.').length, 1, 'a root-relative path without a URL word is a pointer');
+  assert.equal(broken('See [the controller](Acme.Loans.Api/Controllers/LoanController.cs).').length, 1, 'a .NET project folder is not a host name');
+  assert.equal(broken('See [x](System.IO/x.cs).').length, 1, 'labels with capitals are not a host name');
+  assert.equal(broken('See [x](loans.api/x.md).').length, 1, 'a lower-case dotted folder without a top-level domain is not a host name');
   assert.equal(broken('The separate repository is gone; see `docs/missing.md` here instead, and more words follow to pass twelve.').length, 1);
 });

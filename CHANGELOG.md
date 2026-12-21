@@ -4,14 +4,15 @@
 
 Fixes found by a full audit of a large monorepo.
 
-- PB030 ignored-instruction-file: rules, skills, commands, subagents, `CLAUDE.md`, `AGENTS.md` and the shared
+- PB030 ignored-instruction-file: Markdown rules, skills, commands, subagents, `CLAUDE.md`, `AGENTS.md` and the shared
   `.claude/settings.json` that exist on this machine but that git ignores, so teammates and CI never get them. One
   finding per folder or file, with the `.gitignore` line that ignores it. `check` drops it like PB029. The scan result
   also lists in `gitignored.dirs` the `.claude/rules` and `.claude/skills` folders where git would ignore a new file,
   and the audit checks it before it moves text into a new file.
 - `agent-setup sessions` also reads sessions started in a subdirectory of the repository (Claude Code keeps them in a
-  separate history folder) and counts sessions per start directory in a new `starts` field. A sibling folder whose
-  name only extends the repository's is left out.
+  separate history folder) and counts sessions per start directory in a new `starts` field. Each transcript is placed
+  by its own working directory, so a sibling repository whose folder name only extends this one's is left out, and so
+  are sessions in a nested repository or worktree and in folders git ignores.
 - PB007 no longer reports route templates (`users/:id`), paths that start with a host name (`cdn.example.com/x.json`),
   URL paths the application serves (`/widget/index.js` on a line about a URL or a route), or a path that a sentence
   places in a separate repository, in English or Ukrainian.

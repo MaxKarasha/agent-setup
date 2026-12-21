@@ -48,16 +48,18 @@ const SEPARATE_REPO_BEFORE = /(?:\b(?:separate|another|other|different|its own)\
 const MD_LINK = /!?\[[^\]]*\]\([^)]*\)/g;
 /** A path segment of a route or URL template: `users/:id`, `:prefix.json`. */
 const ROUTE_SEGMENT = /^:[A-Za-z_]/;
-/** Top-level domains that make a two-label first segment a host name (`example.com/x`); three labels always do. */
+/** Top-level domains that end a host name in a path (`example.com/x`). */
 const TLD = new Set(['com', 'org', 'net', 'io', 'dev', 'app', 'design', 'cloud', 'ai', 'co', 'edu', 'gov']);
 /** Words that make a path starting with `/` a URL the application serves, not a file of the repository. */
 const URL_WORD = /\b(?:URL|URLs|endpoint|serves?|served|route)\b|віддає|роздає|маршрут/i;
 
-/** True when `seg`, the first segment of a path, is a host name: `api.example.design`, `example.com`. */
+/**
+ * True when `seg`, the first segment of a path, is a host name: lower-case labels ending in a common top-level domain
+ * (`api.example.design`, `example.com`). .NET and Java project folders (`Acme.Loans.Api`, `System.IO`) have capitals.
+ */
 function isHostName(seg) {
   const labels = seg.split('.');
-  if (labels.length < 2 || labels.some((l) => !/^[a-z0-9-]+$/i.test(l))) return false;
-  return labels.length >= 3 || TLD.has(labels[1].toLowerCase());
+  return labels.length >= 2 && labels.every((l) => /^[a-z0-9-]+$/.test(l)) && TLD.has(labels[labels.length - 1]);
 }
 
 /** A cue right before a bare file name that it is something to read or open, not a thing the sentence talks about. */

@@ -3,9 +3,10 @@
 // assistant prose, thinking and tool results never reach the output. Text is masked before it is cut: known token formats
 // and values of keys such as password, secret, token, api_key, private_key are masked; other secrets may not be.
 // Runtime imports: node:* and sibling modules only.
-import { closeSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { isIgnored } from './files.mjs';
 import { tildePath } from './paths.mjs';
 import { memorySlugs } from './settings.mjs';
 import { safeText } from './safe-text.mjs';
@@ -90,33 +91,56 @@ function startDirOf({ root, realRoot }, cwd) {
   return null;
 }
 
+/** True when `rel` (a POSIX start directory below the root) lies in a nested git work tree: its own repository. */
+function inNestedWorkTree(base, rel) {
+  const parts = rel.split('/');
+  for (let i = 1; i <= parts.length; i++) {
+    if (existsSync(join(base, ...parts.slice(0, i), '.git'))) return true;
+  }
+  return false;
+}
+
 /**
- * Folders under `<home>/.claude/projects/` that hold this project's sessions, as `{dir, start}`. Claude Code names a
- * session's folder after its working directory, so the root's own folder (the first slug spelling that exists) holds
- * the sessions started at the root, and `<slug>-<more>` folders those started below it. Such a folder counts only when
- * the `cwd` of its newest transcript lies inside the root: a sibling repository whose name extends this one's
- * (`app` and `app-old`) has the same prefix.
+ * The transcripts of this project's sessions, newest first, each with its start directory: `{files, skipped}`.
+ * Claude Code names a session's folder after its working directory, turning every character that is not a letter or
+ * digit into `-`, so the root's folder holds the sessions started at the root and `<slug>-<more>` folders those started
+ * below it, but one folder can also hold another directory's sessions (`<root>/old` and a sibling `<root>.old`). Each
+ * transcript is therefore placed by its own `cwd`: kept when it lies inside the root, with no `cwd` only in the root's
+ * own folder. A start directory inside a nested work tree (a repository or worktree of its own) or in a folder git
+ * ignores is not this repository's work and is left out.
  */
-function projectFolders(where, home, opts) {
+function projectTranscripts(where, home, opts) {
   const base = join(home, '.claude', 'projects');
   let names;
   try {
     names = readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
   } catch {
-    return [];
+    return { files: [], skipped: 0 };
   }
   const slugs = memorySlugs(where.root);
   const own = slugs.find((s) => names.includes(s));
-  const out = own === undefined ? [] : [{ dir: join(base, own), start: '.' }];
-  for (const name of names.sort()) {
-    if (slugs.includes(name) || !slugs.some((s) => name.startsWith(`${s}-`))) continue;
-    const dir = join(base, name);
-    const newest = transcriptsOf(dir, opts).files[0];
-    const cwd = newest ? cwdOf(newest.file) : null;
-    const start = cwd === null ? null : startDirOf(where, cwd);
-    if (start !== null) out.push({ dir, start });
+  const folders = [...(own === undefined ? [] : [own]), ...names.filter((n) => !slugs.includes(n) && slugs.some((s) => n.startsWith(`${s}-`))).sort()];
+  const verdict = new Map(); // start directory → kept?
+  const keep = (start) => {
+    if (start === '.') return true;
+    if (!verdict.has(start)) {
+      const nested = [where.root, where.realRoot].some((b) => existsSync(join(b, ...start.split('/'))) && inNestedWorkTree(b, start));
+      verdict.set(start, !nested && !isIgnored(where.root, `${start}/`));
+    }
+    return verdict.get(start);
+  };
+  const files = [];
+  let skipped = 0;
+  for (const name of folders) {
+    const found = transcriptsOf(join(base, name), opts);
+    skipped += found.skipped;
+    for (const f of found.files) {
+      const cwd = cwdOf(f.file);
+      const start = cwd === null ? (name === own ? '.' : null) : startDirOf(where, cwd);
+      if (start !== null && keep(start)) files.push({ ...f, start });
+    }
   }
-  return out;
+  return { files: files.sort((a, b) => b.mtimeMs - a.mtimeMs || (a.name < b.name ? -1 : 1)), skipped };
 }
 
 const isOutside = (rel) => rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel);
@@ -194,15 +218,8 @@ export function extractSessions(projectDir, { since, max = DEFAULT_MAX_SESSIONS,
   const sinceMs = since === undefined || since === null ? null : since instanceof Date ? since.getTime() : Date.parse(`${since}T00:00:00Z`);
   if (sinceMs !== null && Number.isNaN(sinceMs)) throw new TypeError(`since must be YYYY-MM-DD, got ${String(since)}`);
   const where = { root, realRoot, home };
-  const opts = { sinceMs, maxBytes };
-  const files = [];
-  let skipped = 0;
-  for (const folder of projectFolders(where, home, opts)) {
-    const found = transcriptsOf(folder.dir, opts);
-    skipped += found.skipped;
-    files.push(...found.files.map((f) => ({ ...f, start: folder.start })));
-  }
-  files.sort((a, b) => b.mtimeMs - a.mtimeMs || (a.name < b.name ? -1 : 1));
+  const { files, skipped: notRead } = projectTranscripts(where, home, { sinceMs, maxBytes });
+  let skipped = notRead;
 
   const events = [];
   const starts = new Map();

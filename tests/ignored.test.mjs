@@ -60,3 +60,17 @@ test('PB030: check never reports it (the files exist only on this machine)', () 
   const r = check(root, { home: HOME });
   assert.ok(![...r.errors, ...r.warnings].some((f) => f.id === 'PB030'));
 });
+
+test('PB030: OS junk and dependency or cache folders inside .claude are not instructions', () => {
+  const root = makeRepo({
+    '.gitignore': '.DS_Store\nnode_modules/\n__pycache__/\n',
+    'CLAUDE.md': '# Root\n',
+    '.claude/skills/s/SKILL.md': '---\nname: s\ndescription: d\n---\nBody.\n',
+    '.claude/skills/.DS_Store': 'x',
+    '.claude/skills/s/node_modules/dep/index.js': 'x',
+    '.claude/skills/s/scripts/__pycache__/a.pyc': 'x',
+  });
+  const r = scan(root, { home: HOME });
+  assert.deepEqual(r.gitignored.files, []);
+  assert.deepEqual(pb030(r), []);
+});
