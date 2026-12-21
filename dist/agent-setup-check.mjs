@@ -3148,7 +3148,7 @@ var CATALOG = Object.freeze([
     "high",
     "What every session loads before the first prompt exceeds the budget for the repository's class.",
     "Move task-only material out of the start path (see PB001, PB002, PB005, PB011 findings for the largest pieces).",
-    "Estimated tokens of committed startup files exceed the class budget (S 2,000, M 3,500, L 5,000, XL 6,000). High beyond 20% over the budget, medium within that margin, an assumed estimate error that is not measured. `check` warns on it by default.",
+    "Estimated tokens of committed startup files exceed the class budget (S 2,000, M 3,500, L 5,000, XL 6,000). High beyond 20% over the budget, medium within that margin, an assumed estimate error that is not measured. One finding per start directory whose own files cause the overrun: a directory below a start directory that is already over, whose own files stay within the budget, is named in that ancestor's finding instead of getting its own. `check` warns on it by default.",
     "The team pinned a larger budget in `.agent-setup.json` after measuring."
   ),
   det(
@@ -3657,21 +3657,55 @@ function ruleFindings(core) {
   }
   return out;
 }
+var MAX_BELOW_NAMED = 5;
+var isAncestor = (dir, other) => dir !== other && (dir === "" || other.startsWith(`${dir}/`));
 function budgetFindings(core) {
-  const out = [];
+  const committedOf = (d) => d.startup.filter((f) => f.status === "ok" && !f.personal && (!core.files.git || core.files.tracked.has(f.path)));
+  const over = core.startDirs.filter((d) => d.budget.limit !== null && d.budget.tokens > d.budget.limit);
+  const parentOf = /* @__PURE__ */ new Map();
   for (const d of core.startDirs) {
+    const ancestors = core.startDirs.filter((p) => isAncestor(p.dir, d.dir));
+    parentOf.set(d.dir, ancestors.sort((x, y) => y.dir.length - x.dir.length)[0] ?? null);
+  }
+  const reported = /* @__PURE__ */ new Set();
+  for (const d of over) {
+    const parent = parentOf.get(d.dir);
+    if (parent === null) {
+      reported.add(d.dir);
+      continue;
+    }
+    const fromParent = new Set(committedOf(parent).map((f) => f.path));
+    const inherited = committedOf(d).filter((f) => fromParent.has(f.path)).reduce((n, f) => n + f.tokens, 0);
+    const own = d.budget.tokens - inherited;
+    if (inherited <= d.budget.limit || own > d.budget.limit) reported.add(d.dir);
+  }
+  const below2 = new Map([...reported].map((dir) => [dir, []]));
+  for (const d of over) {
+    if (reported.has(d.dir)) continue;
+    let up = parentOf.get(d.dir);
+    while (up !== null && !reported.has(up.dir)) up = parentOf.get(up.dir);
+    if (up === null) {
+      reported.add(d.dir);
+      below2.set(d.dir, []);
+    } else below2.get(up.dir).push(d.dir);
+  }
+  const out = [];
+  for (const d of over) {
+    if (!reported.has(d.dir)) continue;
     const b = d.budget;
-    if (b.limit === null || b.tokens <= b.limit) continue;
-    const committed = d.startup.filter((f) => f.status === "ok" && !f.personal && (!core.files.git || core.files.tracked.has(f.path)));
+    const committed = committedOf(d);
     const own = joinPath(d.dir, "CLAUDE.md");
     const file = committed.some((f) => f.path === own) ? own : committed[0]?.path ?? null;
     const top = [...committed].sort((a, b2) => b2.tokens - a.tokens).slice(0, 3).map((f) => `${f.path} ${fmt(f.tokens)}`);
     const clear = b.tokens > b.limit * 1.2;
+    const dirs = (below2.get(d.dir) ?? []).sort();
+    const named = dirs.slice(0, MAX_BELOW_NAMED).map(showDir).join(", ") + (dirs.length > MAX_BELOW_NAMED ? ` and ${dirs.length - MAX_BELOW_NAMED} more` : "");
+    const tail = dirs.length ? ` The same files also load in ${plural(dirs.length, "start directory", "start directories")} below it (${named}), which add their own files on top.` : "";
     out.push(finding("PB018", {
       key: `start:${d.dir}`,
       file,
       line: null,
-      message: `A session started in ${showDir(d.dir)} loads ${fmt(b.tokens)} estimated tokens of committed instructions before the first prompt; the class ${b.class} budget is ${fmt(b.limit)}${clear ? "" : " (over by less than the estimate's 20% error margin)"}.`,
+      message: `A session started in ${showDir(d.dir)} loads ${fmt(b.tokens)} estimated tokens of committed instructions before the first prompt; the class ${b.class} budget is ${fmt(b.limit)}${clear ? "" : " (over by less than the estimate's 20% error margin)"}.${tail}`,
       evidence: `largest startup files (estimated tokens): ${top.join("; ")}`,
       tokens: b.tokens - b.limit,
       severity: clear ? "high" : "medium",

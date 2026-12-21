@@ -314,6 +314,12 @@ estimated tokens of committed files that load at session start against the class
 XL 6,000). Personal files (`CLAUDE.local.md`, `~/.claude`) and the skill listing are reported separately and not
 counted. High when more than 20% over the budget; medium within that margin, an assumed error of the estimate.
 
+The overrun is reported where it is caused. For a start directory over its budget, the files that the nearest ancestor
+start directory of the scan also loads are inherited, the rest are its own. It gets its own finding when it has no
+such ancestor, when its inherited files fit the budget (its own files push it over), or when its own files alone exceed
+the budget. Otherwise it is named in the finding of its nearest reported ancestor ("the same files also load in N
+start directories below it"), so a short `CLAUDE.md` under an area that is already over adds no finding.
+
 **Basis (vendor documentation, summary):** the feature comparison lists CLAUDE.md and rules without paths as loading at
 "session start" at the cost of "every request" (https://code.claude.com/docs/en/features-overview).
 

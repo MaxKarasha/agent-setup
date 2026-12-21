@@ -1,0 +1,43 @@
+// 0.4.0: less noise on large repositories (PB018 attribution, template folders, PB108 tables, glob verdicts, PB002
+// for lazy files, the next maturity level). Every repository here is synthetic.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { scan } from '../src/scan.mjs';
+import { makeRepo, tempDir } from './helpers.mjs';
+
+const HOME = tempDir('agent-setup-home-');
+const run = (root, opts = {}) => scan(root, { home: HOME, ...opts });
+const ids = (r, id) => r.findings.filter((f) => f.id === id);
+/** A CLAUDE.md of about `tokens` estimated tokens (3.5 Latin chars per token), in 100-char lines. */
+const sized = (title, tokens) => `# ${title}\n\n${Array.from({ length: Math.ceil((tokens * 3.5) / 100) }, (_, i) => `Line ${String(i).padStart(4, '0')} ${'x'.repeat(89)}`).join('\n')}\n`;
+const XL = JSON.stringify({ registries: [{ path: 'registry.yaml' }] }); // class XL: budget 6,000
+
+/** svc/ is over by itself; svc/a and svc/b only add a little on top; svc/big is over by its own file. */
+const budgetRepo = (extra = {}) => makeRepo({
+  '.agent-setup.json': XL,
+  'CLAUDE.md': '# Root\n\nShort.\n',
+  'svc/CLAUDE.md': sized('Service', 8000),
+  'svc/a/CLAUDE.md': '# A\n\nShort.\n',
+  'svc/b/CLAUDE.md': '# B\n\nShort.\n',
+  'svc/big/CLAUDE.md': sized('Big', 7000),
+  ...extra,
+});
+
+test('PB018: one finding on the start directory whose own files cause the overrun, naming the directories below', () => {
+  const r = run(budgetRepo());
+  const found = ids(r, 'PB018');
+  assert.deepEqual(found.map((f) => f.file).sort(), ['svc/CLAUDE.md', 'svc/big/CLAUDE.md']);
+  const svc = found.find((f) => f.file === 'svc/CLAUDE.md');
+  assert.match(svc.message, /also load in 2 start directories below it \(svc\/a, svc\/b\)/);
+  assert.doesNotMatch(found.find((f) => f.file === 'svc/big/CLAUDE.md').message, /also load in/);
+});
+
+test('PB018: own files over the budget are reported on their own, even below an ancestor that is over', () => {
+  const r = run(budgetRepo());
+  assert.ok(ids(r, 'PB018').some((f) => f.file === 'svc/big/CLAUDE.md'));
+});
+
+test('PB018: with no ancestor start directory in the scan, each start directory is reported as before', () => {
+  const r = run(budgetRepo(), { startDirs: ['svc/a'] });
+  assert.deepEqual(ids(r, 'PB018').map((f) => f.file), ['svc/a/CLAUDE.md']);
+});

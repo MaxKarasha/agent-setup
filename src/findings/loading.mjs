@@ -289,21 +289,66 @@ function ruleFindings(core) {
   return out;
 }
 
+const MAX_BELOW_NAMED = 5;
+/** `dir` is a strict ancestor of `other` ('' is the root). */
+const isAncestor = (dir, other) => dir !== other && (dir === '' || other.startsWith(`${dir}/`));
+
+/**
+ * PB018, attributed: a start directory over its budget gets its own finding when nothing it inherits is already over
+ * (its own files push it over) or when its own files alone are over. Otherwise the overrun is the same files' as the
+ * nearest ancestor start directory's, and the directory is named in that ancestor's finding instead: a short
+ * `CLAUDE.md` under an area that is already over adds no finding of its own. Inherited = the committed startup files
+ * that the nearest ancestor start directory of the scan also loads; with no such ancestor, everything is own.
+ */
 function budgetFindings(core) {
-  const out = [];
+  const committedOf = (d) => d.startup.filter((f) => f.status === 'ok' && !f.personal && (!core.files.git || core.files.tracked.has(f.path)));
+  const over = core.startDirs.filter((d) => d.budget.limit !== null && d.budget.tokens > d.budget.limit);
+  const parentOf = new Map();
   for (const d of core.startDirs) {
+    const ancestors = core.startDirs.filter((p) => isAncestor(p.dir, d.dir));
+    parentOf.set(d.dir, ancestors.sort((x, y) => y.dir.length - x.dir.length)[0] ?? null);
+  }
+  const reported = new Set();
+  for (const d of over) {
+    const parent = parentOf.get(d.dir);
+    if (parent === null) {
+      reported.add(d.dir);
+      continue;
+    }
+    const fromParent = new Set(committedOf(parent).map((f) => f.path));
+    const inherited = committedOf(d).filter((f) => fromParent.has(f.path)).reduce((n, f) => n + f.tokens, 0);
+    const own = d.budget.tokens - inherited;
+    if (inherited <= d.budget.limit || own > d.budget.limit) reported.add(d.dir);
+  }
+  // each directory not reported joins the finding of its nearest reported ancestor
+  const below = new Map([...reported].map((dir) => [dir, []]));
+  for (const d of over) {
+    if (reported.has(d.dir)) continue;
+    let up = parentOf.get(d.dir);
+    while (up !== null && !reported.has(up.dir)) up = parentOf.get(up.dir);
+    if (up === null) {
+      reported.add(d.dir); // no reported ancestor: keep its own finding
+      below.set(d.dir, []);
+    } else below.get(up.dir).push(d.dir);
+  }
+
+  const out = [];
+  for (const d of over) {
+    if (!reported.has(d.dir)) continue;
     const b = d.budget;
-    if (b.limit === null || b.tokens <= b.limit) continue;
-    const committed = d.startup.filter((f) => f.status === 'ok' && !f.personal && (!core.files.git || core.files.tracked.has(f.path)));
+    const committed = committedOf(d);
     const own = joinPath(d.dir, 'CLAUDE.md');
     const file = committed.some((f) => f.path === own) ? own : (committed[0]?.path ?? null);
     const top = [...committed].sort((a, b2) => b2.tokens - a.tokens).slice(0, 3).map((f) => `${f.path} ${fmt(f.tokens)}`);
     const clear = b.tokens > b.limit * 1.2;
+    const dirs = (below.get(d.dir) ?? []).sort();
+    const named = dirs.slice(0, MAX_BELOW_NAMED).map(showDir).join(', ') + (dirs.length > MAX_BELOW_NAMED ? ` and ${dirs.length - MAX_BELOW_NAMED} more` : '');
+    const tail = dirs.length ? ` The same files also load in ${plural(dirs.length, 'start directory', 'start directories')} below it (${named}), which add their own files on top.` : '';
     out.push(finding('PB018', {
       key: `start:${d.dir}`,
       file,
       line: null,
-      message: `A session started in ${showDir(d.dir)} loads ${fmt(b.tokens)} estimated tokens of committed instructions before the first prompt; the class ${b.class} budget is ${fmt(b.limit)}${clear ? '' : ' (over by less than the estimate\'s 20% error margin)'}.`,
+      message: `A session started in ${showDir(d.dir)} loads ${fmt(b.tokens)} estimated tokens of committed instructions before the first prompt; the class ${b.class} budget is ${fmt(b.limit)}${clear ? '' : ' (over by less than the estimate\'s 20% error margin)'}.${tail}`,
       evidence: `largest startup files (estimated tokens): ${top.join('; ')}`,
       tokens: b.tokens - b.limit,
       severity: clear ? 'high' : 'medium',

@@ -246,7 +246,7 @@ Severity high, found by the scanner; effort M (a few hours to a day, estimated).
 
 What every session loads before the first prompt exceeds the budget for the repository's class.
 
-- **Signal:** Estimated tokens of committed startup files exceed the class budget (S 2,000, M 3,500, L 5,000, XL 6,000). High beyond 20% over the budget, medium within that margin, an assumed estimate error that is not measured. `check` warns on it by default.
+- **Signal:** Estimated tokens of committed startup files exceed the class budget (S 2,000, M 3,500, L 5,000, XL 6,000). High beyond 20% over the budget, medium within that margin, an assumed estimate error that is not measured. One finding per start directory whose own files cause the overrun: a directory below a start directory that is already over, whose own files stay within the budget, is named in that ancestor's finding instead of getting its own. `check` warns on it by default.
 - **Fix:** Move task-only material out of the start path (see PB001, PB002, PB005, PB011 findings for the largest pieces).
 - **When not to act:** The team pinned a larger budget in `.agent-setup.json` after measuring.
 - **Why it matters:** [docs/semantics.md#pb018-budget-exceeded](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb018-budget-exceeded)
