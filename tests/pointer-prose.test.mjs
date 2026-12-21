@@ -78,3 +78,19 @@ test('PB007: optional files, files of the past, abbreviated paths, other reposit
 test('extractPointers: a bare extension is not a file', () => {
   assert.deepEqual(extractPointers('The `.md` and `.yml` files; `a.md` is one.\n').map((p) => p.target), ['a.md']);
 });
+
+test('PB007: URL patterns, host names, served URL paths and separate repositories are not pointers', () => {
+  assert.deepEqual(broken('The mock answers `cdn.example.design/:prefix.json`.'), []);
+  assert.deepEqual(broken('Handlers: `api/:tenant/users.json`.', { 'api/x.md': 'x\n' }), []);
+  assert.deepEqual(broken('The server serves the bundle at `/widget/index.js`.'), []);
+  assert.deepEqual(broken('Сервер віддає збірку за `/widget/index.js`.'), []);
+  assert.deepEqual(broken('The portal is a separate repository (`web/apps/portal/README.md`).', { 'web/x.md': 'x\n' }), []);
+  assert.deepEqual(broken('Портал живе в окремому репозиторії (`web/apps/portal/README.md`).', { 'web/x.md': 'x\n' }), []);
+});
+
+test('PB007: a dotted folder that is not a domain, and a relative path near a URL word, are still pointers', () => {
+  assert.equal(broken('See `app.web/src/missing.md`.', { 'app.web/src/a.md': 'x\n' }).length, 1);
+  assert.equal(broken('See `docs/missing.md` for the served pages.').length, 1, 'a relative path is not a URL path');
+  assert.equal(broken('See `/docs/missing.md`.').length, 1, 'a root-relative path without a URL word is a pointer');
+  assert.equal(broken('The separate repository is gone; see `docs/missing.md` here instead, and more words follow to pass twelve.').length, 1);
+});

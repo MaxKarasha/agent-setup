@@ -175,7 +175,11 @@ of a tracked path); a `node_modules` segment; a build or output directory (`dist
 at the root, `target`, `.gradle`, `.cache` anywhere) only when it is at the root among the known ones or gitignored, so
 `docs/release/build/steps.md` and `docs/target/plan.md` are checked; a bare extension such as `.md`; a single-segment name
 without an extension (a module specifier such as `./lib`) or a dot directory without an extension; a target followed
-by "in owner/repo" or "in the … repo"; a code symbol (`utils.rs::strip()`); a path with `$VAR`, `%VAR%` or `~`; a
+by "in owner/repo" or "in the … repo", or preceded in the same sentence by "a separate (another, other) repository"
+or "окремий (інший) репозиторій"; a segment of a route template (`users/:id`); a first segment that is a host name
+(three dot-separated labels, or two ending in a common top-level domain such as `.com` or `.design`) and is not a
+top-level entry of the repository; a path starting with `/` on a line that says URL, endpoint, serves, route, віддає or
+маршрут; a code symbol (`utils.rs::strip()`); a path with `$VAR`, `%VAR%` or `~`; a
 machine-local file (`*.local.*`); a placeholder segment, case-sensitive (`X`, `XX`, `foo`, `my-feature`, `useX`; `ux`,
 `linux`, `index` and `matrix` are real names); an abbreviated path (`a/.../b.java`); a template date or bracket
 (`YYYY-MM-DD`, `use[Name].ts`); a path in a dot directory the repository does not have (a tool creates it at run time;
