@@ -405,3 +405,23 @@ test('configOverlap: a config in an ancestor directory applies to a nested instr
     [['web/CLAUDE.md', '.prettierrc semi = false']],
   );
 });
+
+test('frameworkDrift: a line about a version the repository moved off is history, in English and Ukrainian', () => {
+  const lines = [
+    'The services moved off .NET 7 last year.',
+    'No image is on Vue 2 any more.',
+    'React 16 is no longer used.',
+    'We used to pin Nuxt 3 here.',
+    'Сервіси більше не на .NET 7.',
+    'Ми перейшли з Nuxt 3 на поточну версію.',
+  ];
+  const root = makeRepo(
+    {
+      'package.json': '{"dependencies":{"nuxt":"^4.0.0","vue":"^3.4.0","react":"^19.0.0"}}',
+      'Api.csproj': '<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup></Project>\n',
+      'CLAUDE.md': `${lines.join('\n')}\nThe API runs on .NET 7.\n`,
+    },
+    { git: false },
+  );
+  assert.deepEqual(drift(root), [{ path: 'CLAUDE.md', line: 7, name: '.NET', claimed: 7, actual: 9 }]);
+});

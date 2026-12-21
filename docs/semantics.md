@@ -258,7 +258,9 @@ A record without a readable status cannot be placed in a current-decisions view.
 
 **Checks:** an explicit "<Framework> <major>" claim (Nuxt, Vue, React, Next.js, Angular, TypeScript, Vite, .NET) in
 instruction prose whose major is not the one installed or declared for that directory. Ranges, lists, lines about
-migrations and negated mentions are skipped.
+migrations or a past state ("moved off", "no longer", "any more", "used to", "більше не", "перейшли з" and the like) and
+negated mentions are skipped. The whole line is skipped, so a stale claim on a line that also talks about the past is
+missed.
 
 **Basis (study, summary):** the research note records: "When CLAUDE.md contradicts the code, agents followed the stale
 file in 90.1% of choices, even after noticing the conflict." (https://arxiv.org/abs/2610.30571)
