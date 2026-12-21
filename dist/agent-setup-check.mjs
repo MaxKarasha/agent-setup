@@ -2286,14 +2286,18 @@ function maturity(scan2, { root = null, judged } = {}) {
     const reached = total === 0 ? null : passed * 100 >= total * REACH_PERCENT;
     return { n: i + 1, name: names[i], passed, total, reached, checks };
   });
-  if (L1[0][1] === false) return { level: 0, levels };
-  if (root === null) return { level: null, reason: REASON_NO_ROOT, levels };
+  if (L1[0][1] === false) return { level: 0, levels, next: nextLevel(levels, 0) };
+  if (root === null) return { level: null, reason: REASON_NO_ROOT, levels, next: null };
   let level = 0;
   for (const l of levels) {
     if (l.reached === false) break;
     if (l.reached === true) level = l.n;
   }
-  return { level, levels };
+  return { level, levels, next: nextLevel(levels, level) };
+}
+function nextLevel(levels, level) {
+  const l = levels.find((x) => x.n > level && x.reached === false);
+  return l ? { n: l.n, name: l.name, missing: l.checks.filter((c) => c.pass === false).map((c) => c.name) } : null;
 }
 
 // src/safe-text.mjs

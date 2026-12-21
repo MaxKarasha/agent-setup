@@ -109,3 +109,13 @@ test('PB002: a long CLAUDE.md is medium at session start and low when it loads o
   const sev = Object.fromEntries(ids(r, 'PB002').map((f) => [f.file, f.severity]));
   assert.deepEqual(sev, { 'CLAUDE.md': 'medium', 'api/CLAUDE.md': 'low' });
 });
+
+test('the summary and the page say what the next maturity level needs', async () => {
+  const { renderSummary } = await import('../src/summary.mjs');
+  const { renderHtml } = await import('../src/html-report.mjs');
+  const root = budgetRepo();
+  const r = run(root);
+  const text = renderSummary(r, undefined, { root });
+  assert.match(text, /^To reach level 2 \(Start fits the budget, nothing truncated\): Every start directory fits its token budget$/m);
+  assert.match(renderHtml(r, { root }), /To reach level 2: Every start directory fits its token budget\./);
+});

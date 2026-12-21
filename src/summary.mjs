@@ -39,6 +39,7 @@ export function renderSummary(scan, cost = DEFAULTS.cost, { prices = loadPricing
   lines.push(mat.level === null
     ? 'Maturity: needs the repository path'
     : `Maturity: level ${mat.level} of 5${mat.level > 0 ? ` (${mat.levels[mat.level - 1].name})` : ' (no instruction file)'}`);
+  if (mat.next?.missing.length) lines.push(`To reach level ${mat.next.n} (${mat.next.name}): ${mat.next.missing.join('; ')}`);
 
   const counts = SEVERITIES.filter((s) => m.counts[s]).map((s) => `${m.counts[s]} ${s}`).join(', ');
   lines.push(`Findings: ${m.findingCount}${counts ? ` (${counts})` : ''}`);

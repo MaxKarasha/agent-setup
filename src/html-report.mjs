@@ -462,11 +462,13 @@ function maturityTile(m) {
   const value = mat.level === null
     ? '<p class="value">needs the repository path</p><p>Some checks read CI files and <code>.agent-setup/</code>; without the repository path they are skipped and no level is given, because a level from part of the evidence could be too high.</p>'
     : `<p class="value">Level ${mat.level} of 5 <span class="unit">${mat.level === 0 ? 'no instruction file' : h(mat.levels[mat.level - 1].name)}</span></p>`;
+  const next = mat.next?.missing.length ? `<p>To reach level ${mat.next.n}: ${mat.next.missing.map(h).join('; ')}.</p>` : '';
   const rows = mat.levels.map((l) => `<div class="lvl"><b>L${l.n}</b><span>${h(l.name)}</span><span>${l.total ? `${l.passed}/${l.total}` : ''} ${levelState(l)}</span></div>`).join('');
   const checks = mat.levels.map((l) => `<li>L${l.n}<ul>${l.checks.map((c) => `<li>${h(c.name)}: ${checkMark(c.pass)}</li>`).join('')}</ul></li>`).join('');
   return `<article class="tile">
 <h3>Maturity</h3>
 ${value}
+${next}
 <div>${rows}</div>
 <details><summary>Checks</summary><ul>${checks}</ul><p class="small">A level is reached when 80% of its applicable checks pass and every lower level is reached. A skipped check has nothing to judge yet and counts neither way.</p></details>
 <p class="small">Informational: it shows where the team is; nothing here pushes it upward.</p>
