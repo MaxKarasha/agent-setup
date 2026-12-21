@@ -408,6 +408,7 @@ function moneyTile(m) {
     : '';
   const assumptions = [
     `<li>Excess = the larger of (tokens over the class budget, tokens of eager imports and decision history at start) plus tokens behind pointers that fire for almost any work, counted once each. Only imports and pointers in files that a session started at the repository root loads at start count. Those pointer targets are priced as if every session read them.</li>`,
+    '<li>Instructions that load later, when a session reads or edits a file (nested <code>CLAUDE.md</code> files, path rules), are not counted: they depend on the work done. <code>agent-setup measure</code> records them.</li>',
     ...excess.cost.assumptions.map((a) => `<li>${md(a)}</li>`),
   ].join('');
   const source = m.pricing.source ? ` from <a href="${h(m.pricing.source)}">${h(m.pricing.source)}</a>` : '';
