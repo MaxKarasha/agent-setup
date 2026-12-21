@@ -41,9 +41,11 @@ const EXAMPLE_BEFORE = /(?:\be\.g\.|\bi\.e\.|\bfor (?:example|instance)|\bsuch a
 const OTHER_REPO = /^\W*\s+(?:in|from|of)\s+(?:`?[\w.-]+\/[\w.-]+`?(?=[\s.,;:)]|$)|(?:the\s+)?[\w.-]+\s+repo(?:sitory)?\b)/i;
 /**
  * The line calls the place a separate repository and the target follows in the same sentence, often in parentheses:
- * "the portal is a separate repository (`web/apps/portal`)". A sentence end or a semicolon in between breaks the tie.
+ * "the portal is a separate repository (`web/apps/portal`)". A sentence end or a semicolon in between breaks the tie;
+ * a markdown link in between (the repository's URL, dots and all) counts as one word.
  */
 const SEPARATE_REPO_BEFORE = /(?:\b(?:separate|another|other|different|its own)\s+repo(?:sitory)?\b|окрем\p{L}*\s+репозитор\p{L}*|інш\p{L}*\s+репозитор\p{L}*)[^;.!?]{0,60}?\W{0,3}$/iu;
+const MD_LINK = /!?\[[^\]]*\]\([^)]*\)/g;
 /** A path segment of a route or URL template: `users/:id`, `:prefix.json`. */
 const ROUTE_SEGMENT = /^:[A-Za-z_]/;
 /** Top-level domains that make a two-label first segment a host name (`example.com/x`); three labels always do. */
@@ -172,7 +174,7 @@ function proseReason(p, index, ctx) {
     if (EXAMPLE_BEFORE.test(before)) return 'example';
     if (CREATE_CUE.test(before)) return 'to be created';
     if (OTHER_REPO.test(p.lineText.slice(at + p.target.length).replace(/^[`)\]]*/, ''))) return 'another repository';
-    if (SEPARATE_REPO_BEFORE.test(beforeAll)) return 'another repository';
+    if (SEPARATE_REPO_BEFORE.test(beforeAll.replace(MD_LINK, 'L'))) return 'another repository';
   }
   const hasExt = /\.[A-Za-z0-9]+$/.test(t);
   if (!hasExt && !t.includes('/')) return 'module specifier or name';

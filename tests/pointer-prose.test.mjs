@@ -86,6 +86,7 @@ test('PB007: URL patterns, host names, served URL paths and separate repositorie
   assert.deepEqual(broken('Сервер віддає збірку за `/widget/index.js`.'), []);
   assert.deepEqual(broken('The portal is a separate repository (`web/apps/portal/README.md`).', { 'web/x.md': 'x\n' }), []);
   assert.deepEqual(broken('Портал живе в окремому репозиторії (`web/apps/portal/README.md`).', { 'web/x.md': 'x\n' }), []);
+  assert.deepEqual(broken('Since May the portal lives in a separate repository [org/portal](https://git.example.com/org/portal) (`web/apps/portal/README.md`).', { 'web/x.md': 'x\n' }), []);
 });
 
 test('PB007: a dotted folder that is not a domain, and a relative path near a URL word, are still pointers', () => {
