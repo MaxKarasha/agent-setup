@@ -11,6 +11,7 @@ import { locales } from './locales/index.mjs';
 import { lazyAreas, pathRules, startupSet } from './loadmodel.mjs';
 import { listSkills } from './skills.mjs';
 import { personalKnowledge } from './personal-knowledge.mjs';
+import { ignoredInstructions } from './ignored-instructions.mjs';
 import { findSecrets, hooksOf, personalLayer, readSettings, redactSecretsStrict, runSessionStartHooks, settingsGotchas, mergePermissions } from './settings.mjs';
 import { extractPointers, isArchivePointer, isOverBroad, resolvePointerPath } from './pointers.mjs';
 import { detectAdrs } from './adr.mjs';
@@ -253,6 +254,7 @@ export function collect(root, { runHooks = false, startDirs = null, area = null,
   const adr = detectAdrs(root, files, config, loc);
 
   const settings = settingsDirs(root, dirs.map((d) => d.dir));
+  const ignored = ignoredInstructions(root, files, ['', ...areas, ...dirs.map((d) => d.dir)]);
 
   return {
     root,
@@ -267,6 +269,9 @@ export function collect(root, { runHooks = false, startDirs = null, area = null,
     personal: personalLayer(root, { home }),
     // PB029 reads personal files; `check` turns it off, since it never reports machine-only findings.
     personalKnowledge: !machineOnly ? { ids: null, items: [] } : personalKnowledge(root, { home, files, dirs: dirs.map((d) => d.dir), settings, texts: plainTexts }),
+    // PB030: files that exist only here; `check` turns it off like PB029. The directory facts stay for the audit.
+    gitignored: { dirs: ignored.dirs, files: machineOnly ? ignored.files : [] },
+    ignoredGroups: machineOnly ? ignored.groups : [],
     skills: skillsOf(root, files),
     texts,
     pointers: pointersOf(root, files, texts, loc),
@@ -370,6 +375,7 @@ export function scan(root, opts = {}) {
     drift: core.drift,
     interop: core.interop,
     overlap: core.overlap,
+    gitignored: core.gitignored,
     findings,
     candidates,
   });

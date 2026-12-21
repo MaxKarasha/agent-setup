@@ -39,6 +39,7 @@ Effort is the estimated cost to apply the usual fix: S under an hour, M a few ho
 | [PB027](#pb027-guardrail-lost-in-subdirectory) | guardrail-lost-in-subdirectory | high | S | scanner | The shared root `.claude/settings.json` has deny rules or hooks, but a session started in a subdirectory with its own `CLAUDE.md` runs without them. High when deny rules or hooks that can block are lost; low when only other hooks (trackers, loggers, `PostToolUse` checks) are. |
 | [PB028](#pb028-ancestor-import-lost) | ancestor-import-lost | medium | M | scanner | A `CLAUDE.md` at the root or in an ancestor directory holds `@imports`, but a session started in a subdirectory does not receive them. |
 | [PB029](#pb029-personal-only-knowledge) | personal-only-knowledge | medium | S | scanner | Knowledge about this repository lives only on this machine: auto-memory notes, a personal skill, rule or `~/.claude/CLAUDE.md` section that names it, `.claude/` files git does not track, local-only hooks, or an MCP server the instructions name that only this user configured. Teammates' sessions never get it. |
+| [PB030](#pb030-ignored-instruction-file) | ignored-instruction-file | high | S | scanner | An instruction file (a rule, skill, command, subagent, `CLAUDE.md`, `AGENTS.md` or the shared `.claude/settings.json`) exists on this machine, but git ignores it: teammates and CI never get it. |
 | [PB101](#pb101-lint-leakage) | lint-leakage | medium | M | model | Prose states a rule a linter or formatter could enforce. |
 | [PB102](#pb102-skill-leakage) | skill-leakage | medium | M | model | A step-by-step procedure sits in an always-on file instead of a skill. |
 | [PB103](#pb103-conflicting-instructions) | conflicting-instructions | high | S | model | Two loaded instructions contradict each other; the model may follow either. |
@@ -370,6 +371,17 @@ Knowledge about this repository lives only on this machine: auto-memory notes, a
 - **Fix:** Move what the team needs into the repository: a line in `CLAUDE.md`, a rule in `.claude/rules/`, a skill in `.claude/skills/`, hooks in the shared `.claude/settings.json`, the server in `.mcp.json` (credentials from the environment, never in the file). Keep what is truly personal and record a `keep` verdict.
 - **When not to act:** The note, skill or rule is about you, not the repository (preferences, your own shortcuts), or it holds a credential: keep it personal.
 - **Why it matters:** [docs/semantics.md#pb029-personal-only-knowledge](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb029-personal-only-knowledge)
+
+## PB030 ignored-instruction-file
+
+Severity high, found by the scanner; effort S (under an hour, estimated).
+
+An instruction file (a rule, skill, command, subagent, `CLAUDE.md`, `AGENTS.md` or the shared `.claude/settings.json`) exists on this machine, but git ignores it: teammates and CI never get it.
+
+- **Signal:** Read on this machine only: files under `<dir>/.claude/{rules,skills,commands,agents}`, and `<dir>/CLAUDE.md`, `<dir>/.claude/CLAUDE.md`, `<dir>/AGENTS.md`, `<dir>/.claude/settings.json`, for the root and each start directory, that are on disk and that `git ls-files --others --ignored --exclude-standard` lists. One finding per folder or single file, with the `.gitignore` line that ignores it. The scan result also lists, in `gitignored.dirs`, the `.claude/rules` and `.claude/skills` folders where a new file would be ignored. `check` does not run it: the files exist only on this machine.
+- **Fix:** Add a `.gitignore` exception for the folder (`!**/.claude/rules/`) and commit the files, or move what is personal to `~/.claude/` or `CLAUDE.local.md`.
+- **When not to act:** The file is personal on purpose: move it to `~/.claude/` or `CLAUDE.local.md`, or record a `keep` verdict.
+- **Why it matters:** [docs/semantics.md#pb030-ignored-instruction-file](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb030-ignored-instruction-file)
 
 ## PB101 lint-leakage
 

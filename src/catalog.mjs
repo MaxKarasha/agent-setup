@@ -8,7 +8,7 @@
 const EFFORT = {
   PB001: 'S', PB002: 'M', PB003: 'M', PB004: 'S', PB005: 'S', PB006: 'S', PB007: 'S', PB008: 'S', PB009: 'M', PB010: 'S',
   PB011: 'M', PB012: 'M', PB013: 'S', PB014: 'S', PB015: 'S', PB016: 'S', PB017: 'S', PB018: 'M', PB019: 'S', PB020: 'S',
-  PB021: 'M', PB022: 'S', PB023: 'S', PB024: 'S', PB025: 'M', PB026: 'S', PB027: 'S', PB028: 'M', PB029: 'S',
+  PB021: 'M', PB022: 'S', PB023: 'S', PB024: 'S', PB025: 'M', PB026: 'S', PB027: 'S', PB028: 'M', PB029: 'S', PB030: 'S',
   PB101: 'M', PB102: 'M', PB103: 'S', PB104: 'S', PB105: 'S', PB106: 'M', PB107: 'S', PB108: 'S', PB109: 'S', PB110: 'M',
   PB111: 'S', PB112: 'L',
 };
@@ -165,6 +165,11 @@ export const CATALOG = Object.freeze([
     'Move what the team needs into the repository: a line in `CLAUDE.md`, a rule in `.claude/rules/`, a skill in `.claude/skills/`, hooks in the shared `.claude/settings.json`, the server in `.mcp.json` (credentials from the environment, never in the file). Keep what is truly personal and record a `keep` verdict.',
     'Read on this machine only: notes in `~/.claude/projects/<project>/memory/` (index `MEMORY.md` excluded), counted by type; a personal skill, rule or `~/.claude/CLAUDE.md` section that names the repository (its folder, remote or root package name, or two of its distinctive paths and npm scripts); a personal rule whose `paths` glob is rooted in a non-generic folder of the repository; files under `.claude/{skills,rules,commands,agents}` that git neither tracks nor ignores; hook events in an untracked `.claude/settings.local.json` that the shared settings lack; an MCP server in `~/.claude.json` (user or local scope) that an instruction file names and `.mcp.json` lacks. Only names, counts, lines and the matched repository identifiers are reported, never personal text. `check` does not run it: the result depends on the machine.',
     'The note, skill or rule is about you, not the repository (preferences, your own shortcuts), or it holds a credential: keep it personal.'),
+  det('PB030', 'ignored-instruction-file', 'high',
+    'An instruction file (a rule, skill, command, subagent, `CLAUDE.md`, `AGENTS.md` or the shared `.claude/settings.json`) exists on this machine, but git ignores it: teammates and CI never get it.',
+    'Add a `.gitignore` exception for the folder (`!**/.claude/rules/`) and commit the files, or move what is personal to `~/.claude/` or `CLAUDE.local.md`.',
+    'Read on this machine only: files under `<dir>/.claude/{rules,skills,commands,agents}`, and `<dir>/CLAUDE.md`, `<dir>/.claude/CLAUDE.md`, `<dir>/AGENTS.md`, `<dir>/.claude/settings.json`, for the root and each start directory, that are on disk and that `git ls-files --others --ignored --exclude-standard` lists. One finding per folder or single file, with the `.gitignore` line that ignores it. The scan result also lists, in `gitignored.dirs`, the `.claude/rules` and `.claude/skills` folders where a new file would be ignored. `check` does not run it: the files exist only on this machine.',
+    'The file is personal on purpose: move it to `~/.claude/` or `CLAUDE.local.md`, or record a `keep` verdict.'),
   llm('PB101', 'lint-leakage', 'medium',
     'Prose states a rule a linter or formatter could enforce.',
     'Enforce it with the tool and delete the prose, or keep one line that names the command.',

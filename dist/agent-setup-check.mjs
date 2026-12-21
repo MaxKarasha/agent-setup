@@ -2257,6 +2257,61 @@ function personalKnowledge(root, { home, files, dirs, settings, texts }) {
   return { ids: { names: ids.names.length, paths: ids.paths.length, scripts: ids.scripts.length }, items };
 }
 
+// src/ignored-instructions.mjs
+import { execFileSync as execFileSync4 } from "node:child_process";
+var CLAUDE_DIRS2 = ["rules", "skills", "commands", "agents"];
+var SINGLE_FILES = ["CLAUDE.md", ".claude/CLAUDE.md", "AGENTS.md", ".claude/settings.json"];
+var PROBES = [
+  ["rules", "agent-setup-probe.md"],
+  ["skills", "agent-setup-probe/SKILL.md"]
+];
+function gitOut2(root, args, input) {
+  try {
+    return execFileSync4("git", args, { cwd: root, encoding: "utf8", input, maxBuffer: 64 * 1024 * 1024, stdio: ["pipe", "pipe", "ignore"] });
+  } catch (e) {
+    return e.status === 1 && typeof e.stdout === "string" ? e.stdout : "";
+  }
+}
+var splitZ2 = (out) => out.split("\0").filter(Boolean);
+function patternsOf(root, rels) {
+  const out = /* @__PURE__ */ new Map();
+  if (rels.length === 0) return out;
+  const parts = splitZ2(gitOut2(root, ["check-ignore", "-v", "-z", "--stdin"], `${rels.join("\0")}\0`));
+  for (let i = 0; i + 3 < parts.length; i += 4) {
+    const [source, line, pattern, path] = parts.slice(i, i + 4);
+    out.set(path, `${source}:${line}: ${pattern}`);
+  }
+  return out;
+}
+function groupOf(path, dirs) {
+  for (const d of dirs) {
+    for (const sub of CLAUDE_DIRS2) {
+      const folder = joinPath(d, `.claude/${sub}`);
+      if (path.startsWith(`${folder}/`)) return folder;
+    }
+  }
+  return path;
+}
+function ignoredInstructions(root, files, dirs) {
+  const none = { dirs: [], files: [], groups: [] };
+  if (!files.git) return none;
+  const starts = [...new Set(dirs)].sort();
+  const probes = starts.flatMap((d) => PROBES.map(([sub, name]) => ({ dir: joinPath(d, `.claude/${sub}`), probe: joinPath(d, `.claude/${sub}/${name}`) })));
+  const hit = new Set(splitZ2(gitOut2(root, ["check-ignore", "-z", "--stdin"], probes.map((p) => p.probe).join("\0") + "\0")));
+  const ignoredDirs = probes.filter((p) => hit.has(p.probe)).map((p) => p.dir);
+  const specs = starts.flatMap((d) => [...CLAUDE_DIRS2.map((sub) => joinPath(d, `.claude/${sub}`)), ...SINGLE_FILES.map((f) => joinPath(d, f))]);
+  const found = [...new Set(splitZ2(gitOut2(root, ["ls-files", "-z", "-o", "-i", "--exclude-standard", "--", ...specs])))].sort();
+  const byGroup = /* @__PURE__ */ new Map();
+  for (const path of found) {
+    const g = groupOf(path, starts);
+    if (!byGroup.has(g)) byGroup.set(g, []);
+    byGroup.get(g).push(path);
+  }
+  const patterns = patternsOf(root, found);
+  const groups = [...byGroup].sort(([a], [b]) => a < b ? -1 : 1).map(([path, list3]) => ({ path, count: list3.length, files: list3, pattern: patterns.get(list3[0]) ?? null }));
+  return { dirs: ignoredDirs, files: found.map((path) => ({ path, pattern: patterns.get(path) ?? null })), groups };
+}
+
 // src/pointers.mjs
 import { readdirSync as readdirSync6, statSync as statSync7 } from "node:fs";
 import { join as join8, posix as posix2 } from "node:path";
@@ -2393,7 +2448,7 @@ function placeholders(text2, loc) {
 }
 
 // src/profile.mjs
-import { execFileSync as execFileSync4 } from "node:child_process";
+import { execFileSync as execFileSync5 } from "node:child_process";
 import { readFileSync as readFileSync4, statSync as statSync8 } from "node:fs";
 import { basename as basename4, join as join9, posix as posix3 } from "node:path";
 var CLASS_THRESHOLDS = Object.freeze({
@@ -2469,7 +2524,7 @@ function codeLines(buf) {
 function contributors(root, isGit) {
   if (!isGit) return null;
   try {
-    const out = execFileSync4("git", ["shortlog", "-sn", "HEAD"], {
+    const out = execFileSync5("git", ["shortlog", "-sn", "HEAD"], {
       cwd: root,
       encoding: "utf8",
       maxBuffer: 64 * 1024 * 1024,
@@ -2910,6 +2965,7 @@ var EFFORT = {
   PB027: "S",
   PB028: "M",
   PB029: "S",
+  PB030: "S",
   PB101: "M",
   PB102: "M",
   PB103: "S",
@@ -3187,6 +3243,15 @@ var CATALOG = Object.freeze([
     "Move what the team needs into the repository: a line in `CLAUDE.md`, a rule in `.claude/rules/`, a skill in `.claude/skills/`, hooks in the shared `.claude/settings.json`, the server in `.mcp.json` (credentials from the environment, never in the file). Keep what is truly personal and record a `keep` verdict.",
     "Read on this machine only: notes in `~/.claude/projects/<project>/memory/` (index `MEMORY.md` excluded), counted by type; a personal skill, rule or `~/.claude/CLAUDE.md` section that names the repository (its folder, remote or root package name, or two of its distinctive paths and npm scripts); a personal rule whose `paths` glob is rooted in a non-generic folder of the repository; files under `.claude/{skills,rules,commands,agents}` that git neither tracks nor ignores; hook events in an untracked `.claude/settings.local.json` that the shared settings lack; an MCP server in `~/.claude.json` (user or local scope) that an instruction file names and `.mcp.json` lacks. Only names, counts, lines and the matched repository identifiers are reported, never personal text. `check` does not run it: the result depends on the machine.",
     "The note, skill or rule is about you, not the repository (preferences, your own shortcuts), or it holds a credential: keep it personal."
+  ),
+  det(
+    "PB030",
+    "ignored-instruction-file",
+    "high",
+    "An instruction file (a rule, skill, command, subagent, `CLAUDE.md`, `AGENTS.md` or the shared `.claude/settings.json`) exists on this machine, but git ignores it: teammates and CI never get it.",
+    "Add a `.gitignore` exception for the folder (`!**/.claude/rules/`) and commit the files, or move what is personal to `~/.claude/` or `CLAUDE.local.md`.",
+    "Read on this machine only: files under `<dir>/.claude/{rules,skills,commands,agents}`, and `<dir>/CLAUDE.md`, `<dir>/.claude/CLAUDE.md`, `<dir>/AGENTS.md`, `<dir>/.claude/settings.json`, for the root and each start directory, that are on disk and that `git ls-files --others --ignored --exclude-standard` lists. One finding per folder or single file, with the `.gitignore` line that ignores it. The scan result also lists, in `gitignored.dirs`, the `.claude/rules` and `.claude/skills` folders where a new file would be ignored. `check` does not run it: the files exist only on this machine.",
+    "The file is personal on purpose: move it to `~/.claude/` or `CLAUDE.local.md`, or record a `keep` verdict."
   ),
   llm(
     "PB101",
@@ -3848,7 +3913,7 @@ function pointerFindings(core) {
 }
 
 // src/findings/knowledge.mjs
-import { execFileSync as execFileSync5 } from "node:child_process";
+import { execFileSync as execFileSync6 } from "node:child_process";
 var KNOWN_STATUS = /^(?:accepted|proposed|rejected|deprecated|superseded)/;
 var INIT_HEADER = /This file provides guidance to Claude Code \(claude\.ai\/code\) when working with code in this repository/;
 var FOSSIL_LATER_COMMITS = 20;
@@ -3957,7 +4022,7 @@ function registryFindings(core) {
   );
 }
 function git2(root, args) {
-  return execFileSync5("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5e3 }).trim();
+  return execFileSync6("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5e3 }).trim();
 }
 function fossilFindings(core) {
   if (!core.files.git || !core.files.tracked.has("CLAUDE.md")) return [];
@@ -4396,6 +4461,20 @@ function personalFindings(core) {
   return out;
 }
 
+// src/findings/ignored.mjs
+function ignoredFindings(core) {
+  return (core.ignoredGroups ?? []).map((g) => {
+    const why = g.pattern ? ` (${g.pattern})` : "";
+    const what = g.count === 1 && g.files[0] === g.path ? `${g.path} exists here but git ignores it${why}` : g.count === 1 ? `1 file under ${g.path} exists here but git ignores it${why}` : `${g.count} files under ${g.path} exist here but git ignores them${why}`;
+    return finding("PB030", {
+      file: g.path,
+      key: g.path,
+      message: `${what}: teammates and CI never get ${g.count === 1 ? "it" : "them"}.`,
+      evidence: `${g.files.slice(0, 3).join(", ")}${g.count > 3 ? ` and ${g.count - 3} more` : ""}`
+    });
+  });
+}
+
 // src/findings.mjs
 var CONTENT_SMELLS = /* @__PURE__ */ new Set(["PB001", "PB002", "PB004", "PB005", "PB007", "PB008", "PB011", "PB014", "PB021", "PB023", "PB024"]);
 var rank = (s) => SEVERITIES.indexOf(s);
@@ -4403,7 +4482,7 @@ function deterministicFindings(core, ctx = {}) {
   const config = ctx.config ?? core.config;
   const generated = new Set(core.interop?.generated ?? []);
   const kept = new Set((config.verdicts ?? []).filter((v) => v && v.decision === "keep").map((v) => v.fingerprint));
-  const all = [...loadingFindings(core), ...pointerFindings(core), ...knowledgeFindings(core), ...settingsFindings(core), ...subdirectoryFindings(core), ...personalFindings(core)];
+  const all = [...loadingFindings(core), ...pointerFindings(core), ...knowledgeFindings(core), ...settingsFindings(core), ...subdirectoryFindings(core), ...personalFindings(core), ...ignoredFindings(core)];
   const seen = /* @__PURE__ */ new Set();
   const out = [];
   for (const f of all) {
@@ -4630,6 +4709,7 @@ function collect(root, { runHooks = false, startDirs = null, area = null, home =
   const plainTexts = new Map([...texts].map(([p, v]) => [p, v.text]));
   const adr = detectAdrs(root, files, config, loc);
   const settings = settingsDirs(root, dirs.map((d) => d.dir));
+  const ignored = ignoredInstructions(root, files, ["", ...areas, ...dirs.map((d) => d.dir)]);
   return {
     root,
     config,
@@ -4643,6 +4723,9 @@ function collect(root, { runHooks = false, startDirs = null, area = null, home =
     personal: personalLayer(root, { home }),
     // PB029 reads personal files; `check` turns it off, since it never reports machine-only findings.
     personalKnowledge: !machineOnly ? { ids: null, items: [] } : personalKnowledge(root, { home, files, dirs: dirs.map((d) => d.dir), settings, texts: plainTexts }),
+    // PB030: files that exist only here; `check` turns it off like PB029. The directory facts stay for the audit.
+    gitignored: { dirs: ignored.dirs, files: machineOnly ? ignored.files : [] },
+    ignoredGroups: machineOnly ? ignored.groups : [],
     skills: skillsOf(root, files),
     texts,
     pointers: pointersOf(root, files, texts, loc),
@@ -4729,6 +4812,7 @@ function scan(root, opts = {}) {
     drift: core.drift,
     interop: core.interop,
     overlap: core.overlap,
+    gitignored: core.gitignored,
     findings,
     candidates
   });
@@ -4749,7 +4833,7 @@ function resultFindings(core) {
 var BASELINE_FILE = ".agent-setup-baseline.json";
 var BASELINE_VERSION = 1;
 var DEFAULT_ENFORCE = ["PB003", "PB008", "PB010", "PB015", "PB019"];
-var MACHINE_ONLY = /* @__PURE__ */ new Set(["PB029"]);
+var MACHINE_ONLY = /* @__PURE__ */ new Set(["PB029", "PB030"]);
 var MAX_LEVEL = 5;
 var CheckError = class extends Error {
 };

@@ -534,6 +534,28 @@ session was run to confirm it. Whether a matched note, skill or rule is knowledg
 scanner does not make: the identifiers are a heuristic, and a personal text that names the repository may still be
 personal. The finding says where the item is; the user decides whether to move it or record a `keep` verdict.
 
+## PB030 ignored-instruction-file
+
+**Checks:** instruction files that exist on the machine running the scan but that git ignores: files under
+`.claude/{rules,skills,commands,agents}` and the files `CLAUDE.md`, `.claude/CLAUDE.md`, `AGENTS.md` and
+`.claude/settings.json`, at the root and in each start directory, listed by `git ls-files --others --ignored
+--exclude-standard`. One finding per folder or single file, severity high, with the `.gitignore` source, line and
+pattern from `git check-ignore -v`. Git repositories only. Default mode `warn`, but `check` drops PB030 before gating,
+like PB029 (`MACHINE_ONLY` in `src/check.mjs`): a CI checkout never has ignored files.
+
+The scan result also records `gitignored.dirs`: the `.claude/rules` and `.claude/skills` folders of the root and each
+start directory where git would ignore a new file (probed with `git check-ignore`, nothing is written). The audit reads
+it before it moves text into a new file.
+
+**Basis (git documentation):** "A gitignore file specifies intentionally untracked files that Git should ignore. Files
+already tracked by Git are not affected" (https://git-scm.com/docs/gitignore). An ignored file is not added by `git add`
+without `--force`, so it is not in the commits teammates and CI check out. Claude Code reads `.claude/rules/`, skills
+and `CLAUDE.md` from the working tree (https://code.claude.com/docs/en/memory), so a teammate's session cannot load a
+file their checkout lacks.
+
+**Not measured:** no session was run to confirm the teammate's side; it follows from git. Whether an ignored file is
+meant for the team is the user's call: a personal rule may be ignored on purpose.
+
 ## Model-judged smells
 
 `PB101`–`PB112` are not computed by the scanner. The scanner lists `candidates` (config overlap for PB111, pointer
