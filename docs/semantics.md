@@ -80,7 +80,9 @@ they load (loading facts, caveat 2).
 ## PB002 context-bloat
 
 **Checks:** a `CLAUDE.md`, or any file that loads at session start, with more than 200 lines (`claudeMdLineWarn`); a
-lazily loaded file over 30,000 characters (`lazyCharWarn`) that is not already cut (that is PB003).
+lazily loaded file over 30,000 characters (`lazyCharWarn`) that is not already cut (that is PB003). The line count is
+severity medium for a file that a session started at the root loads at start, and low for an area `CLAUDE.md`: its
+length costs only the sessions that start in or touch that area, and its share of a start directory's budget is PB018.
 
 **Basis (vendor documentation):** "target under 200 lines per CLAUDE.md file. Longer files consume more context and
 reduce adherence." (https://code.claude.com/docs/en/memory)

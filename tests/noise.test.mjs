@@ -102,3 +102,10 @@ test('a glob verdict needs a reason, a known id, and an id that only warns by de
   assert.match(problem({ ...GLOB_KEEP, paths: 7 }), /verdicts\[0\]\.paths/);
   assert.match(problem({ decision: 'keep', reason: 'x' }), /verdicts\[0\] needs a fingerprint, or smell and paths/);
 });
+
+test('PB002: a long CLAUDE.md is medium at session start and low when it loads on first touch of its area', () => {
+  const long = (t) => `# ${t}\n\n${Array.from({ length: 250 }, (_, i) => `- line ${i}`).join('\n')}\n`;
+  const r = run(makeRepo({ 'CLAUDE.md': long('Root'), 'api/CLAUDE.md': long('Api') }));
+  const sev = Object.fromEntries(ids(r, 'PB002').map((f) => [f.file, f.severity]));
+  assert.deepEqual(sev, { 'CLAUDE.md': 'medium', 'api/CLAUDE.md': 'low' });
+});

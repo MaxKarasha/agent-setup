@@ -34,7 +34,7 @@ export const CATALOG = Object.freeze([
   det('PB002', 'context-bloat', 'medium',
     'An instruction file is longer than the documented target: a start file over 200 lines, or a lazily loaded file over 30,000 characters.',
     'Move task-only sections behind routing rows, path rules or nested `CLAUDE.md` files; delete what the code already says.',
-    'A startup file (`CLAUDE.md`, rule without `paths`, import) has more than `claudeMdLineWarn` lines (200), or a lazy file has more than `lazyCharWarn` characters (30,000) and is not cut.',
+    'A startup file (`CLAUDE.md`, rule without `paths`, import) has more than `claudeMdLineWarn` lines (200), or a lazy file has more than `lazyCharWarn` characters (30,000) and is not cut. The line count is medium for a file a root session loads at start and low for an area `CLAUDE.md`, which costs only the sessions that start in or touch its area.',
     'The extra lines are a table or list that every session needs and that cannot be found from the code.'),
   det('PB003', 'truncation-loss', 'high',
     'A lazily loaded file is longer than the size cap, so the model receives only its start; the rest, rules included, never reaches it.',

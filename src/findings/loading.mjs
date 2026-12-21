@@ -176,6 +176,10 @@ function bloatFindings(core, cuts) {
     for (const f of d.startup) if (f.status === 'ok' && !f.personal && PROSE_EXT.test(f.path)) startup.set(f.path, f);
     for (const a of d.lazy) for (const f of a.files) if (f.status === 'ok' && !f.personal && f.reason !== 'skill-listing') lazy.set(f.path, f);
   }
+  // A file a root session loads at start costs every session; an area's CLAUDE.md costs only the sessions that start
+  // in or touch that area (its share of a start directory's budget is PB018's), so its length is low.
+  const root = core.startDirs.find((d) => d.dir === '');
+  const everySession = root ? new Set(root.startup.map((f) => f.path)) : new Set(startup.keys());
   const done = new Set();
   for (const [path, f] of [...startup, ...lazy]) {
     if (done.has(path) || cuts.has(path)) continue;
@@ -187,8 +191,9 @@ function bloatFindings(core, cuts) {
         file: path,
         line: null,
         message: `${path} has ${fmt(f.lines)} lines (${fmt(f.tokens)} estimated tokens); the documented target is under ${claudeMdLineWarn} lines per CLAUDE.md file.`,
-        evidence: `${path}: ${fmt(f.lines)} lines, ${fmt(f.chars)} chars as delivered${startup.has(path) ? ', loaded at session start' : ', loaded on first touch of its area'}`,
+        evidence: `${path}: ${fmt(f.lines)} lines, ${fmt(f.chars)} chars as delivered${everySession.has(path) ? ', loaded at session start' : startup.has(path) ? ', loaded at session start only in its area, and on first touch of it' : ', loaded on first touch of its area'}`,
         tokens: f.tokens,
+        severity: everySession.has(path) ? 'medium' : 'low',
       }));
     } else if (!startup.has(path) && f.chars > lazyCharWarn) {
       out.push(finding('PB002', {

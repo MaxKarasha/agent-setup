@@ -70,7 +70,7 @@ Severity medium, found by the scanner; effort M (a few hours to a day, estimated
 
 An instruction file is longer than the documented target: a start file over 200 lines, or a lazily loaded file over 30,000 characters.
 
-- **Signal:** A startup file (`CLAUDE.md`, rule without `paths`, import) has more than `claudeMdLineWarn` lines (200), or a lazy file has more than `lazyCharWarn` characters (30,000) and is not cut.
+- **Signal:** A startup file (`CLAUDE.md`, rule without `paths`, import) has more than `claudeMdLineWarn` lines (200), or a lazy file has more than `lazyCharWarn` characters (30,000) and is not cut. The line count is medium for a file a root session loads at start and low for an area `CLAUDE.md`, which costs only the sessions that start in or touch its area.
 - **Fix:** Move task-only sections behind routing rows, path rules or nested `CLAUDE.md` files; delete what the code already says.
 - **When not to act:** The extra lines are a table or list that every session needs and that cannot be found from the code.
 - **Why it matters:** [docs/semantics.md#pb002-context-bloat](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb002-context-bloat)
