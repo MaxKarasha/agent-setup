@@ -239,7 +239,7 @@ export const CATALOG = Object.freeze([
   llm('PB113', 'rule-misses-named-files', 'medium',
     'A path rule names files its own `paths` globs do not match, so the rule does not load while those files are edited.',
     'Widen the globs to the files the rule is about, or move the part about the other files to a rule whose globs match them.',
-    'A `.claude/rules` file with `paths` names, in backticks, repository files (by path, or by a file name shared by at most three files) that none of its globs match, relative to the folder that holds `.claude/`.',
+    'A `.claude/rules` file with `paths` names, in backticks, repository files (by path, or by a file name shared by at most three files, none of them matched) that none of its globs match, relative to the folder that holds `.claude/`.',
     'The rule names the file as an example, as something it does not cover, or as a file to read rather than to edit.'),
 ]);
 

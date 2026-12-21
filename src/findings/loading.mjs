@@ -129,7 +129,7 @@ const MAX_RELYING_LINES = 5;
 /** Keys of a YAML or JSON data file: `key:` at any indentation, `"key":`; 3+ characters, not generic. */
 function dataKeys(text) {
   const keys = new Set();
-  for (const m of text.matchAll(/^[ \t-]*([A-Za-z_][\w-]{2,})\s*:/gm)) keys.add(m[1]);
+  for (const m of text.matchAll(/^[ \t-]*([A-Za-z_][\w-]{2,})\s*:(?!\/\/)/gm)) keys.add(m[1]); // `https://…` is a value
   for (const m of text.matchAll(/"([A-Za-z_][\w-]{2,})"\s*:/g)) keys.add(m[1]);
   for (const k of [...keys]) if (GENERIC_KEYS.has(k.toLowerCase())) keys.delete(k);
   return keys;
@@ -148,7 +148,10 @@ function linesRelyingOn(core, d, importedPath, keys) {
     if (text === null) continue;
     text.split('\n').forEach((line, i) => {
       const named = new Set();
-      for (const m of line.matchAll(/`([^`]+)`/g)) for (const w of m[1].match(/[A-Za-z_][\w-]*/g) ?? []) if (keys.has(w)) named.add(w);
+      for (const m of line.matchAll(/`([^`]+)`/g)) {
+        if (/\/|:\/\//.test(m[1])) continue; // a path or a URL (the data file itself) is not a key
+        for (const w of m[1].match(/[A-Za-z_][\w-]*/g) ?? []) if (keys.has(w)) named.add(w);
+      }
       if (named.size) out.push({ file: f.path, line: i + 1, keys: [...named] });
     });
   }

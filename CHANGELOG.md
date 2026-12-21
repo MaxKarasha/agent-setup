@@ -8,7 +8,7 @@ Knowledge that moves into the repository is checked first.
   that name, in backticks, a repository path that no longer exists. The finding gives the counts and up to five stale
   note file names, never their text. The audit checks every fact against the code before it moves a note into the
   repository, and moves security notes only after the user's explicit yes. On a large monorepo it flagged 10 of 33
-  notes, the same notes a manual review had found wrong.
+  notes, about as many as a manual review had found out of date.
 - PB001 on a YAML or JSON import lists the start-file lines that name the file's keys in backticks: rules that read
   the imported data and lose it when the import is replaced by a routing row.
 - New model-judged smell PB113 rule-misses-named-files: the scanner lists, as candidates, path rules that name

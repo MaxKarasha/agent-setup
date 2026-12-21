@@ -63,7 +63,7 @@ other numbers are not part of it, so a `keep` verdict survives edits that move l
 **Checks:** an `@import` in a file that loads at session start, whose target is a data file (anything that is not
 `.md`, `.mdx`, `.markdown` or `.txt`), an ADR record, an archive, or 1,000 or more estimated tokens. High from 1,000
 tokens, medium below. For a YAML or JSON import, the finding also lists the lines of the same start files that name
-one of the file's keys in backticks (keys of three or more characters; `name`, `path`, `type`, `id` and other generic
+one of the file's keys in backticks (not a span that holds a path or a URL; keys of three or more characters; `name`, `path`, `type`, `id` and other generic
 keys are left out): rules that read the imported data and lose it when the import is replaced by a routing row. A
 `CLAUDE.md` or `.claude/CLAUDE.md` whose import target is the `AGENTS.md` next to it (or, for
 `.claude/CLAUDE.md`, in the repository directory it belongs to) is the bridge the documentation recommends for sharing
@@ -512,10 +512,11 @@ machine only:
 
 - notes in the project's auto memory, `~/.claude/projects/<project>/memory/*.md` (the index `MEMORY.md` excluded),
   counted by their frontmatter `type` (top-level or under `metadata:`); notes typed `user` do not count. One finding,
-  severity medium. The other notes are also sorted into classes: `security` (incidents, passwords, secrets,
-  credentials, API or access tokens and keys), `personal` (a `feedback` note that names no path of the repository) and
+  severity medium. The other notes are also sorted into classes: `security` (incidents, leaks, passwords, secrets,
+  credentials, private or SSH keys, API or access tokens and keys, in English, Ukrainian or Russian), `personal` (a `feedback` note that names no path of the repository) and
   `team` (the rest). A note is stale when it names, in backticks, a path the repository does not have (not a file, a
-  folder above files, the tail of a file's path, or a path on disk): its facts need checking against the code before
+  folder above files, the tail of a file's or folder's path, or a path on disk; a `:line` or `#anchor` suffix is
+  dropped first): its facts need checking against the code before
   anyone moves them. Only tokens with a `/` count, without spaces, glob or placeholder characters, outside dependency
   folders, and with a known file extension or a first folder the repository has, so branch names, version tags, code
   members and host names are not paths.

@@ -206,3 +206,18 @@ test('PB113: no candidate when the globs cover every named file, or the names re
   assert.deepEqual(pb113({ ...AUTH_FILES, '.claude/rules/auth.md': '---\npaths: ["api/auth/**"]\n---\nNever add `LegacyHandler.cs` again.\n' }), []);
   assert.deepEqual(pb113({ ...AUTH_FILES, '.claude/rules/all.md': 'No paths: `UserRepository.cs`.\n' }), [], 'a rule without paths loads always');
 });
+
+test('PB001: naming the data file itself or a URL is not relying on its keys', () => {
+  const yaml = `projects:\n${Array.from({ length: 40 }, (_, i) => `  - site: https://example.com/${i}\n    confidential: true`).join('\n')}\n`;
+  const r = run(makeRepo({
+    'CLAUDE.md': '# Root\n\n@hub/projects.yaml\n\nThe list is in `hub/projects.yaml`; the portal is `https://example.com`.\n',
+    'hub/projects.yaml': yaml,
+  }));
+  const [f] = ids(r, 'PB001');
+  assert.ok(f);
+  assert.doesNotMatch(f.message, /start-file line/);
+});
+
+test('PB113: a bare name that also has a copy inside the globs is covered', () => {
+  assert.deepEqual(pb113({ 'api/auth/Handler.cs': 'x\n', 'web/auth/Handler.cs': 'x\n', '.claude/rules/auth.md': '---\npaths: ["api/auth/**"]\n---\nClaims are read in `Handler.cs`.\n' }), []);
+});

@@ -522,7 +522,7 @@ Severity medium, judged by the model; effort S (under an hour, estimated).
 
 A path rule names files its own `paths` globs do not match, so the rule does not load while those files are edited.
 
-- **Signal:** A `.claude/rules` file with `paths` names, in backticks, repository files (by path, or by a file name shared by at most three files) that none of its globs match, relative to the folder that holds `.claude/`.
+- **Signal:** A `.claude/rules` file with `paths` names, in backticks, repository files (by path, or by a file name shared by at most three files, none of them matched) that none of its globs match, relative to the folder that holds `.claude/`.
 - **Fix:** Widen the globs to the files the rule is about, or move the part about the other files to a rule whose globs match them.
 - **When not to act:** The rule names the file as an example, as something it does not cover, or as a file to read rather than to edit.
 - **Why it matters:** [docs/semantics.md#model-judged-smells](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#model-judged-smells)

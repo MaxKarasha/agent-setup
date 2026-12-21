@@ -119,10 +119,12 @@ function ruleCoverageCandidates(core) {
     for (let i = Math.max(start, 0); i < lines.length; i++) {
       for (const m of lines[i].matchAll(/`([^`\s]+)`/g)) {
         const t = m[1].replace(/^\.\//, '');
-        for (const f of resolve(t)) {
-          if (base && !f.startsWith(`${base}/`)) continue;
-          const rel = base ? f.slice(base.length + 1) : f;
-          if (matchesAny(rel, rule.globs) || missed.includes(f)) continue;
+        // a name several files share is covered when any of them matches: the rule means that one
+        const hits = resolve(t).filter((f) => !base || f.startsWith(`${base}/`));
+        const covered = hits.some((f) => matchesAny(base ? f.slice(base.length + 1) : f, rule.globs));
+        if (covered) continue;
+        for (const f of hits) {
+          if (missed.includes(f)) continue;
           missed.push(f);
           firstLine ??= i + 1;
         }

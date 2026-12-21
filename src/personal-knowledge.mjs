@@ -167,7 +167,7 @@ const FILE_EXT = /\.(?:md|mdx|txt|json|jsonc|ya?ml|toml|xml|ini|env|mjs|cjs|js|j
 /** Glob, placeholder and template characters: such a token names a pattern, not one path. */
 const PATTERN_CHARS = /[*?<>{}()[\],|]/;
 // Credentials and incidents; a bare "token" is left out (in agent work it usually counts model tokens).
-const SECURITY = /\b(?:incidents?|passwords?|passwd|secrets?|credentials?|vulnerab\w*|(?:api|access|auth|bearer|refresh|deploy)[ _-]?(?:tokens?|keys?))\b|інцидент|парол|секрет|облікові дані/i;
+const SECURITY = /\b(?:incidents?|passwords?|passwd|secrets?|credentials?|vulnerab\w*|leak(?:s|ed|age)?|(?:private|ssh|signing)[ _-]?keys?|(?:api|access|auth|bearer|refresh|deploy)[ _-]?(?:tokens?|keys?))\b|інцидент|инцидент|парол|секрет|облікові дані|учетн\S* данн|витік|утечк|ключ\S* доступ|токен\S* доступ|приватн\S* ключ|ssh-ключ/i;
 const MAX_STALE_NAMES = 5;
 
 /**
@@ -179,7 +179,8 @@ const MAX_STALE_NAMES = 5;
 function notePaths(text, folderNames) {
   const out = [];
   for (const m of text.matchAll(CODE_SPAN)) {
-    const t = m[1].trim().replace(/^\.\//, '').replace(/\/+$/, '');
+    // `src/a.ts:42`, `docs/guide.md#setup`: the file is what the note names
+    const t = m[1].trim().replace(/^\.\//, '').replace(/#[\w-]*$/, '').replace(/:\d+(?::\d+)?$/, '').replace(/\/+$/, '');
     if (!t || /\s/.test(t) || PATTERN_CHARS.test(t) || /^(?:[~/$@]|\.\.\/)/.test(t) || /^[a-z][a-z0-9+.-]*:/i.test(t)) continue;
     if (t.split('/').some((seg) => EXCLUDED_DIRS.has(seg))) continue;
     if (!t.includes('/')) continue; // a bare file name could be anywhere, or nowhere on purpose
@@ -201,7 +202,8 @@ function pathIndex(root, files) {
     const parts = f.split('/');
     for (let i = 0; i < parts.length; i++) {
       known.add(parts.slice(i).join('/')); // the file and every tail of it
-      if (i > 0) known.add(parts.slice(0, i).join('/')); // every folder above it
+      // every folder above it, and every tail of that folder (`src/components` for `packages/web/src/components`)
+      for (let j = 0; j < i; j++) known.add(parts.slice(j, i).join('/'));
       if (i < parts.length - 1) folderNames.add(parts[i]);
     }
   }

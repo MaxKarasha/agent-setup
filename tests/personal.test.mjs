@@ -257,3 +257,18 @@ test('PB029 memory: notes that name paths the repository no longer has are stale
   assert.match(f.evidence, /stale: gone\.md/);
   assert.ok(!f.message.includes('old-stands') && !f.evidence.includes('old-stands'), 'the note text never enters the finding');
 });
+
+test('PB029 memory: a line suffix, an anchor or a folder named by its tail keeps a note fresh; security in any language', () => {
+  const root = makeRepo({ 'CLAUDE.md': '# X\n', 'packages/web/src/components/Button.tsx': 'x\n', 'docs/guide.md': 'x\n', 'src/client.ts': 'x\n' });
+  const dir = memoryDir(root);
+  const note = (type, body) => `---\nname: n\ntype: ${type}\n---\n${body}\n`;
+  const home = makeHome({
+    [`${dir}/a.md`]: note('project', 'See `src/client.ts:42` and `docs/guide.md#setup`; components live in `src/components`.'),
+    [`${dir}/b.md`]: note('project', 'Инцидент: утечка ключа доступа.'),
+    [`${dir}/c.md`]: note('project', 'A private key was committed once.'),
+    [`${dir}/d.md`]: note('project', 'Витік токена доступу в логах.'),
+  });
+  const [f] = scan(root, { home }).findings.filter((x) => x.id === 'PB029');
+  assert.doesNotMatch(f.message, /no longer has/);
+  assert.match(f.evidence, /classes: team 1, security 3, personal 0/);
+});

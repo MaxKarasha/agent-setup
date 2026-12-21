@@ -497,7 +497,7 @@ var CATALOG = Object.freeze([
     "medium",
     "A path rule names files its own `paths` globs do not match, so the rule does not load while those files are edited.",
     "Widen the globs to the files the rule is about, or move the part about the other files to a rule whose globs match them.",
-    "A `.claude/rules` file with `paths` names, in backticks, repository files (by path, or by a file name shared by at most three files) that none of its globs match, relative to the folder that holds `.claude/`.",
+    "A `.claude/rules` file with `paths` names, in backticks, repository files (by path, or by a file name shared by at most three files, none of them matched) that none of its globs match, relative to the folder that holds `.claude/`.",
     "The rule names the file as an example, as something it does not cover, or as a file to read rather than to edit."
   )
 ]);
@@ -2573,12 +2573,12 @@ function noteType(text2) {
 var CODE_SPAN = /`([^`\n]+)`/g;
 var FILE_EXT = /\.(?:md|mdx|txt|json|jsonc|ya?ml|toml|xml|ini|env|mjs|cjs|js|jsx|ts|tsx|vue|svelte|css|scss|less|html|cs|csproj|sln|props|fs|vb|py|rb|go|rs|java|kt|kts|swift|php|sh|ps1|sql|graphql|gql|proto|dockerfile|lock)$/i;
 var PATTERN_CHARS = /[*?<>{}()[\],|]/;
-var SECURITY = /\b(?:incidents?|passwords?|passwd|secrets?|credentials?|vulnerab\w*|(?:api|access|auth|bearer|refresh|deploy)[ _-]?(?:tokens?|keys?))\b|інцидент|парол|секрет|облікові дані/i;
+var SECURITY = /\b(?:incidents?|passwords?|passwd|secrets?|credentials?|vulnerab\w*|leak(?:s|ed|age)?|(?:private|ssh|signing)[ _-]?keys?|(?:api|access|auth|bearer|refresh|deploy)[ _-]?(?:tokens?|keys?))\b|інцидент|инцидент|парол|секрет|облікові дані|учетн\S* данн|витік|утечк|ключ\S* доступ|токен\S* доступ|приватн\S* ключ|ssh-ключ/i;
 var MAX_STALE_NAMES = 5;
 function notePaths(text2, folderNames) {
   const out = [];
   for (const m of text2.matchAll(CODE_SPAN)) {
-    const t = m[1].trim().replace(/^\.\//, "").replace(/\/+$/, "");
+    const t = m[1].trim().replace(/^\.\//, "").replace(/#[\w-]*$/, "").replace(/:\d+(?::\d+)?$/, "").replace(/\/+$/, "");
     if (!t || /\s/.test(t) || PATTERN_CHARS.test(t) || /^(?:[~/$@]|\.\.\/)/.test(t) || /^[a-z][a-z0-9+.-]*:/i.test(t)) continue;
     if (t.split("/").some((seg) => EXCLUDED_DIRS.has(seg))) continue;
     if (!t.includes("/")) continue;
@@ -2595,7 +2595,7 @@ function pathIndex(root, files) {
     const parts = f.split("/");
     for (let i = 0; i < parts.length; i++) {
       known.add(parts.slice(i).join("/"));
-      if (i > 0) known.add(parts.slice(0, i).join("/"));
+      for (let j = 0; j < i; j++) known.add(parts.slice(j, i).join("/"));
       if (i < parts.length - 1) folderNames.add(parts[i]);
     }
   }
@@ -3592,7 +3592,7 @@ var GENERIC_KEYS = /* @__PURE__ */ new Set(["name", "path", "type", "id", "title
 var MAX_RELYING_LINES = 5;
 function dataKeys(text2) {
   const keys = /* @__PURE__ */ new Set();
-  for (const m of text2.matchAll(/^[ \t-]*([A-Za-z_][\w-]{2,})\s*:/gm)) keys.add(m[1]);
+  for (const m of text2.matchAll(/^[ \t-]*([A-Za-z_][\w-]{2,})\s*:(?!\/\/)/gm)) keys.add(m[1]);
   for (const m of text2.matchAll(/"([A-Za-z_][\w-]{2,})"\s*:/g)) keys.add(m[1]);
   for (const k of [...keys]) if (GENERIC_KEYS.has(k.toLowerCase())) keys.delete(k);
   return keys;
@@ -3606,7 +3606,10 @@ function linesRelyingOn(core, d, importedPath, keys) {
     if (text2 === null) continue;
     text2.split("\n").forEach((line, i) => {
       const named = /* @__PURE__ */ new Set();
-      for (const m of line.matchAll(/`([^`]+)`/g)) for (const w of m[1].match(/[A-Za-z_][\w-]*/g) ?? []) if (keys.has(w)) named.add(w);
+      for (const m of line.matchAll(/`([^`]+)`/g)) {
+        if (/\/|:\/\//.test(m[1])) continue;
+        for (const w of m[1].match(/[A-Za-z_][\w-]*/g) ?? []) if (keys.has(w)) named.add(w);
+      }
       if (named.size) out.push({ file: f.path, line: i + 1, keys: [...named] });
     });
   }
@@ -4722,10 +4725,11 @@ function ruleCoverageCandidates(core) {
     for (let i = Math.max(start, 0); i < lines.length; i++) {
       for (const m of lines[i].matchAll(/`([^`\s]+)`/g)) {
         const t = m[1].replace(/^\.\//, "");
-        for (const f of resolve6(t)) {
-          if (base && !f.startsWith(`${base}/`)) continue;
-          const rel = base ? f.slice(base.length + 1) : f;
-          if (matchesAny(rel, rule.globs) || missed.includes(f)) continue;
+        const hits = resolve6(t).filter((f) => !base || f.startsWith(`${base}/`));
+        const covered = hits.some((f) => matchesAny(base ? f.slice(base.length + 1) : f, rule.globs));
+        if (covered) continue;
+        for (const f of hits) {
+          if (missed.includes(f)) continue;
           missed.push(f);
           firstLine ??= i + 1;
         }
