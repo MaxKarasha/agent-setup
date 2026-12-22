@@ -588,11 +588,11 @@ meant for the team is the user's call: a personal rule may be ignored on purpose
 **Checks:** a glob that matches no file in the repository (tracked, or new and not ignored), in the `paths` of a
 `.claude/rules` file, relative to the folder that holds `.claude/`, or in the scope column ("Applies to", "Scope") of
 the first table with an ID column in the decision index or the rule registry, relative to the repository root. One
-finding per rule file or row: medium when none of its globs match, low when others still do. Default mode `warn`.
+finding per glob: medium when no glob of that rule or row matches, low otherwise. Default mode `warn`.
 
 Not reported: decisions no longer in force, globs whose files git ignores (`git check-ignore` on a path the glob could
-match), paths inside a submodule, negated patterns, patterns with a backslash, and rules in a template folder. In a scope
-cell only tokens with `*`, `?` or a trailing `/` are read as globs. A bare folder path in `paths` counts as
+match), paths inside a submodule or a symlinked folder, negated patterns, patterns with a backslash, and rules in a template folder. In a scope
+cell only path patterns are read as globs (`api/**`, `api/`, `*.sql`). A bare folder path in `paths` counts as
 matching the files below it: the documentation does not say, so the check stays silent.
 
 **Basis (documentation, read 2026-12-22):** "A path-scoped rule loads when Claude uses the Read, Write, or Edit tool on a
@@ -601,8 +601,7 @@ matching file"; "Each pattern in `paths` is relative to the rule's base director
 load the rule on.
 
 **Heuristic part:** the scope columns are this project's convention: Claude Code does not read them as globs, a person or
-an agent does. The check is a floor: a folder that moved only in part still matches, and a sparse checkout can lack files
-the repository has. **Not measured:** the precision on public repositories.
+an agent does. The check is a floor: a folder that moved only in part still matches. **Not measured:** the precision on public repositories.
 
 ## Model-judged smells
 

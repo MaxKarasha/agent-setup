@@ -92,11 +92,57 @@ test('PB031: the rule registry scope column is checked too', () => {
 });
 
 test('PB031: a glob into a submodule is not dead', () => {
-  const root = makeRepo({ ...base, [RULE]: rule('lib/dep/src/**') });
+  const root = makeRepo({ ...base, [RULE]: rule('lib/dep/src/**', 'lib/*/src/**', '**/*.ts') });
   const sub = makeRepo({ 'src/a.js': '1\n' });
   execGit(sub, ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'x']);
   execGit(root, ['-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', sub, 'lib/dep']);
   assert.deepEqual(scan(root, { home: HOME }).findings.filter((f) => f.id === 'PB031'), []);
+});
+
+test('PB031: folders in the `ignore` configuration still hold files', () => {
+  assert.deepEqual(dead({ ...base, '.agent-setup.json': '{"ignore":["fix/"]}', 'fix/a.js': '1\n', [RULE]: rule('fix/**') }), []);
+});
+
+test('PB031: a scope cell may list globs with commas only, bare or in one pair of backticks', () => {
+  for (const cell of ['server/**,docs/**', '`server/**,docs/**`', '`server/*.{js,ts},docs/**`', '`./`']) {
+    assert.deepEqual(dead(adr(`| ADR-0007 | Money | accepted | ${cell} |`)), [], cell);
+  }
+  assert.equal(dead(adr('| ADR-0007 | Money | accepted | api/**,server/** |')).length, 1);
+});
+
+test('PB031: bold text and dotted code names are not globs', () => {
+  assert.deepEqual(dead(adr('| ADR-0007 | Money | accepted | **Node.js**, **API/UI**, and/or? |')), []);
+  assert.deepEqual(dead(adr('| ADR-0007 | Money | accepted | `System.Text.Json.*`, `process.env.*` |')), []);
+});
+
+test('PB031: an exclusion does not keep a rule alive', () => {
+  const [f, ...rest] = dead({ ...base, [RULE]: rule('api/**', '!api/gen/**') });
+  assert.equal(rest.length, 0);
+  assert.equal(f.severity, 'medium');
+  assert.match(f.message, /never loads/);
+});
+
+test('PB031: one finding per glob, so fixing one keeps the fingerprint of the other', () => {
+  const both = dead({ ...base, [RULE]: rule('api/**', 'old/**') });
+  assert.equal(both.length, 2);
+  const [left] = dead({ ...base, [RULE]: rule('server/**', 'old/**') });
+  assert.ok(both.some((f) => f.fingerprint === left.fingerprint));
+});
+
+test('PB031: ignored output is recognised by a bare folder name and by any brace alternative', () => {
+  assert.deepEqual(dead({ ...base, '.gitignore': 'dist/\n', [RULE]: rule('dist') }), []);
+  assert.deepEqual(dead({ ...base, '.gitignore': 'dist/\n', [RULE]: rule('{lib,dist}/**') }), []);
+});
+
+test('PB031: a status written only in the index counts', () => {
+  const files = adr('| ADR-0007 | Money | superseded by 0008 | `api/**` |');
+  files['docs/decisions/0007-money.md'] = '# ADR-0007 Money\n\n## Alternatives\n\nFloats.\n';
+  assert.deepEqual(dead(files), []);
+});
+
+test('PB031: the decision index is checked next to a rule registry that cites the decision', () => {
+  const found = dead({ ...adr('| ADR-0007 | Money | accepted | `api/**` |'), 'docs/rules/INDEX.md': '| ID | Rule | Scope | Source |\n|---|---|---|---|\n| R-1 | Cents | `server/**` | ADR-0007 |\n' });
+  assert.deepEqual(found.map((f) => f.file), [INDEX]);
 });
 
 test('PB031: check warns by default and fails when enforced', () => {

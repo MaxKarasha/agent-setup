@@ -391,9 +391,9 @@ Severity medium, found by the scanner; effort S (under an hour, estimated).
 
 A scope matches no file: the `paths` of a path rule, or the "Applies to" / "Scope" cell of a decision or a rule. A renamed folder is the usual cause: the path rule stops loading and nothing says so.
 
-- **Signal:** A glob in the `paths` of a `.claude/rules` file, or in the scope column of the first table with an ID column in the decision index or the rule registry, matches no tracked or new file. Medium when none of the globs match, low when others still do. Decisions no longer in force, files git ignores, submodules, and negated or escaped patterns are not reported. A folder that moved only in part still matches, so it is not found.
+- **Signal:** A glob in the `paths` of a `.claude/rules` file, or in the scope column of the first table with an ID column in the decision index or the rule registry, matches no tracked or new file. One finding per glob: medium when no glob of that rule or row matches, low otherwise. Decisions no longer in force, files git ignores, submodules, and negated or escaped patterns are not reported. A folder that moved only in part still matches, so it is not found.
 - **Fix:** Point the glob at the folder the code moved to, or delete the rule or the row when the code is gone.
-- **When not to act:** The files do not exist yet (a starter repository, a planned folder), or only a sparse checkout lacks them.
+- **When not to act:** The files do not exist yet (a starter repository, a planned folder).
 - **Why it matters:** [docs/semantics.md#pb031-dead-glob](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb031-dead-glob)
 
 ## PB101 lint-leakage

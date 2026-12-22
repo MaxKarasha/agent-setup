@@ -390,8 +390,8 @@ var CATALOG = Object.freeze([
     "medium",
     'A scope matches no file: the `paths` of a path rule, or the "Applies to" / "Scope" cell of a decision or a rule. A renamed folder is the usual cause: the path rule stops loading and nothing says so.',
     "Point the glob at the folder the code moved to, or delete the rule or the row when the code is gone.",
-    "A glob in the `paths` of a `.claude/rules` file, or in the scope column of the first table with an ID column in the decision index or the rule registry, matches no tracked or new file. Medium when none of the globs match, low when others still do. Decisions no longer in force, files git ignores, submodules, and negated or escaped patterns are not reported. A folder that moved only in part still matches, so it is not found.",
-    "The files do not exist yet (a starter repository, a planned folder), or only a sparse checkout lacks them."
+    "A glob in the `paths` of a `.claude/rules` file, or in the scope column of the first table with an ID column in the decision index or the rule registry, matches no tracked or new file. One finding per glob: medium when no glob of that rule or row matches, low otherwise. Decisions no longer in force, files git ignores, submodules, and negated or escaped patterns are not reported. A folder that moved only in part still matches, so it is not found.",
+    "The files do not exist yet (a starter repository, a planned folder)."
   ),
   llm(
     "PB101",
@@ -566,6 +566,19 @@ function listFiles(root) {
   const all = /* @__PURE__ */ new Set();
   walk(root, "", all);
   return { git: false, tracked: /* @__PURE__ */ new Set(), all };
+}
+function scopePaths(root) {
+  if (!isGitRepo(root)) return { files: [...listFiles(root).all], opaque: [] };
+  const files = [];
+  const opaque = [];
+  for (const entry of git(root, ["ls-files", "-s", "-z"]).split("\0")) {
+    const tab = entry.indexOf("	");
+    if (tab === -1) continue;
+    files.push(entry.slice(tab + 1));
+    if (/^(?:160000|120000) /.test(entry)) opaque.push(entry.slice(tab + 1));
+  }
+  files.push(...git(root, ["ls-files", "-z", "-o", "--exclude-standard"]).split("\0").filter(Boolean));
+  return { files, opaque };
 }
 function isIgnored(root, rel) {
   try {
@@ -2099,7 +2112,8 @@ var COLUMNS = [
   ["scope", /scope|applies to|область|охоплення|стосується|застосов/],
   ["tier", /tier|рівень/],
   ["enforcedBy", /enforce|check|перевірка|забезпеч/],
-  ["source", /source|adr|джерело/]
+  ["source", /source|adr|джерело/],
+  ["status", /^(?:status|статус)$/]
 ];
 var PROSE_WORD = /^(?:manual|ci|tests?|code[- ]?review|ревʼю|рев'ю|рев’ю|людина|вручну)$/iu;
 var ALWAYS_VALID = /^(?:review|human)$/i;
@@ -2149,7 +2163,7 @@ function parseRulesIndex(text2, { idColumn = null } = {}) {
         errors.push({ line, detail: "row has no id" });
         continue;
       }
-      rows.push({ id, rule: cell("rule"), scope: cell("scope"), tier: cell("tier"), enforcedBy: cell("enforcedBy"), source: cell("source"), line });
+      rows.push({ id, rule: cell("rule"), scope: cell("scope"), tier: cell("tier"), enforcedBy: cell("enforcedBy"), source: cell("source"), ...idColumn === null ? {} : { status: cell("status") }, line });
     }
     break;
   }
@@ -2341,7 +2355,7 @@ function safeText(s, { oneLine: oneLine2 = false } = {}) {
 
 // src/scan.mjs
 import { homedir as homedir3 } from "node:os";
-import { basename as basename8, posix as posix7 } from "node:path";
+import { basename as basename9, posix as posix8 } from "node:path";
 
 // src/package.mjs
 var PACKAGE = { "name": "@maxkarasha/agent-setup", "cli": "agent-setup", "version": "0.6.0", "homepage": "https://github.com/MaxKarasha/agent-setup" };
@@ -2818,9 +2832,9 @@ function ignoredInstructions(root, files, dirs) {
   const none = { dirs: [], files: [], groups: [] };
   if (!files.git) return none;
   const starts = [...new Set(dirs)].sort();
-  const probes = starts.flatMap((d) => PROBES.map(([sub, name]) => ({ dir: joinPath(d, `.claude/${sub}`), probe: joinPath(d, `.claude/${sub}/${name}`) })));
-  const hit = new Set(splitZ2(gitOut2(root, ["check-ignore", "-z", "--stdin"], probes.map((p) => p.probe).join("\0") + "\0")));
-  const ignoredDirs = probes.filter((p) => hit.has(p.probe)).map((p) => p.dir);
+  const probes2 = starts.flatMap((d) => PROBES.map(([sub, name]) => ({ dir: joinPath(d, `.claude/${sub}`), probe: joinPath(d, `.claude/${sub}/${name}`) })));
+  const hit = new Set(splitZ2(gitOut2(root, ["check-ignore", "-z", "--stdin"], probes2.map((p) => p.probe).join("\0") + "\0")));
+  const ignoredDirs = probes2.filter((p) => hit.has(p.probe)).map((p) => p.dir);
   const specs = starts.flatMap((d) => [...CLAUDE_DIRS2.map((sub) => joinPath(d, `.claude/${sub}`)), ...SINGLE_FILES.map((f) => joinPath(d, f))]);
   const found = [...new Set(splitZ2(gitOut2(root, ["ls-files", "-z", "-o", "-i", "--exclude-standard", "--", ...specs])))].filter(isInstruction).sort();
   const byGroup = /* @__PURE__ */ new Map();
@@ -4663,99 +4677,130 @@ function ignoredFindings(core) {
 }
 
 // src/findings/scope.mjs
+import { basename as basename8, posix as posix7 } from "node:path";
 var ADR_ID_COLUMN = /^(?:id|#|№|(?:adr|decision|rule)\s*(?:id|#|№)|adr)$/;
+var MAX_EXPANDED = 64;
 var joinDir = (dir, rel) => dir ? `${dir}/${rel}` : rel;
-var codeList = (globs) => globs.map((g) => `\`${g}\``).join(", ");
+function expandBraces(glob) {
+  let done = [glob];
+  for (; ; ) {
+    const next = done.flatMap((g) => {
+      const m = /\{([^{}]*)\}/.exec(g);
+      return m === null ? [g] : m[1].split(",").map((alt) => g.slice(0, m.index) + alt + g.slice(m.index + m[0].length));
+    });
+    if (next.length > MAX_EXPANDED) return null;
+    if (next.every((g, i) => g === done[i])) return next;
+    done = next;
+  }
+}
 function variants(glob) {
-  let g = glob.replace(/^\.\//, "");
-  const anchored = g.startsWith("/");
-  g = g.replace(/^\/+/, "");
-  const folder = g.replace(/\/+$/, "");
-  const at2 = anchored || folder.includes("/") ? folder : `**/${folder}`;
+  const g = glob.replace(/^(?:\.\/)+/, "");
+  const folder = g.replace(/^\/+|\/+$/g, "");
+  if (folder === "" || folder === ".") return ["**"];
+  const at2 = g.startsWith("/") || folder.includes("/") ? folder : `**/${folder}`;
   return g.endsWith("/") ? [`${at2}/**`] : [at2, `${at2}/**`];
 }
-var probe = (glob) => variants(glob)[0].replace(/\{([^{},]*)[^{}]*\}/g, "$1").replace(/\*\*\//g, "").replace(/\[[^\]]*\]|\*+|\?/g, "x");
-function literalPrefix(glob) {
-  const segs = glob.replace(/^\.?\/+/, "").split("/");
-  const n = segs.findIndex((s) => /[*?[{]/.test(s));
-  return (n === -1 ? segs : segs.slice(0, n)).filter(Boolean).join("/");
+function probes(pattern) {
+  const p = pattern.replace(/\*\*\//g, "").replace(/\[[^\]]*\]|\*+|\?/g, "x");
+  return [p, `${p}/x`];
 }
-function isDead(core, base, glob) {
-  if (glob.startsWith("!") || glob.includes("\\")) return false;
-  let res;
+function reachesBelow(pattern, dir) {
+  const segs = pattern.split("/");
+  const parts = dir.split("/");
+  for (let i = 0; i < parts.length; i++) {
+    if (segs[i] === "**") return true;
+    if (segs[i] === void 0 || !globToRegExp(segs[i]).test(parts[i])) return false;
+  }
+  return segs.length > parts.length;
+}
+function judge(core, paths, base, glob) {
+  const expanded = glob.includes("\\") ? null : expandBraces(glob);
+  if (expanded === null) return "unknown";
+  const patterns = expanded.flatMap(variants);
+  const inBase = (list3) => base ? list3.filter((f) => f.startsWith(`${base}/`)).map((f) => f.slice(base.length + 1)) : list3;
   try {
-    res = variants(glob).map(globToRegExp);
+    const res = patterns.map(globToRegExp);
+    if (inBase(paths.files).some((f) => res.some((re) => re.test(f)))) return "live";
+    if (inBase(paths.opaque).some((d) => patterns.some((p) => reachesBelow(p, d)))) return "unknown";
   } catch {
-    return false;
+    return "unknown";
   }
-  const prefix = literalPrefix(glob);
-  for (const f of core.files.all) {
-    if (base && !f.startsWith(`${base}/`)) continue;
-    const rel = base ? f.slice(base.length + 1) : f;
-    if (res.some((re) => re.test(rel)) || prefix === rel || prefix.startsWith(`${rel}/`)) return false;
-  }
-  return !(core.files.git && isIgnored(core.root, joinDir(base, probe(glob))));
+  if (!core.files.git) return /(?:^|\/)(?:node_modules|\.agent-setup)(?:\/|$)/.test(glob) ? "unknown" : "dead";
+  const asked = [...new Set(patterns.flatMap(probes))];
+  return asked.some((p) => isIgnored(core.root, joinDir(base, p))) ? "unknown" : "dead";
 }
-function pathRuleFindings(core) {
+function deadOf(core, paths, base, globs) {
+  const positive = [...new Set(globs)].filter((g) => !g.startsWith("!"));
+  const dead = positive.filter((g) => judge(core, paths, base, g) === "dead");
+  return { dead, all: dead.length === positive.length };
+}
+function pathRuleFindings(core, paths) {
   const out = [];
   const seen = /* @__PURE__ */ new Set();
   for (const r of core.startDirs.flatMap((d) => d.pathRules)) {
     if (seen.has(r.path) || r.parseError || inTemplateDir(core, r.path)) continue;
     seen.add(r.path);
     const at2 = r.path.indexOf(".claude/");
-    const base = at2 > 0 ? r.path.slice(0, at2 - 1) : "";
-    const dead = r.globs.filter((g) => isDead(core, base, g));
-    if (dead.length === 0) continue;
-    const all = dead.length === r.globs.length;
-    const line = lineOf(readText(core.root, r.path), /^paths\s*:/);
-    out.push(finding("PB031", {
-      key: `paths:${[...dead].sort().join("|")}`,
-      file: r.path,
-      line,
-      severity: all ? "medium" : "low",
-      message: all ? `${r.path} never loads: no file in the repository matches its paths (${codeList(dead)}).` : `${r.path}: no file in the repository matches ${codeList(dead)}; the rule loads only through its other ${plural(r.globs.length - dead.length, "glob")}.`,
-      evidence: `${r.path}${line ? `:${line}` : ""}: paths ${r.globs.join(", ")}; 0 files match ${dead.join(", ")}`
-    }));
+    const { dead, all } = deadOf(core, paths(), at2 > 0 ? r.path.slice(0, at2 - 1) : "", r.globs);
+    const line = dead.length > 0 ? lineOf(readText(core.root, r.path), /^paths\s*:/) : null;
+    for (const glob of dead) {
+      out.push(finding("PB031", {
+        key: `glob:${glob}`,
+        file: r.path,
+        line,
+        severity: all ? "medium" : "low",
+        message: `${r.path}: no file in the repository matches \`${glob}\`${all ? `${dead.length > 1 ? " or its other globs" : ""}, so the rule never loads` : ""}.`,
+        evidence: `${r.path}${line ? `:${line}` : ""}: paths ${r.globs.join(", ")}; 0 files match ${glob}`
+      }));
+    }
   }
   return out;
 }
 function scopeGlobs(cell) {
   const quoted = [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
-  const raw = quoted.length > 0 ? quoted : cell.split(/[,;]\s+|<br\s*\/?>|\s+/i);
-  return raw.map((t) => t.trim()).filter((t) => /^[^\s/@:]+$|^[^\s/@:][^\s:]*$/.test(t) && /[*?]|\/$/.test(t) && /[/.]/.test(t));
+  const text2 = cell.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/\*\*(?=[\p{L}\p{N}])([^*]*[^*/\s])\*\*/gu, "$1");
+  const bare = quoted.length === 0;
+  return (bare ? text2.split(/<br\s*\/?>|\s+/i) : quoted).flatMap((t) => t.split(/[,;](?![^{]*\})/)).map((t) => (bare ? t.replace(/^\(+|[).]+$/g, "") : t).trim()).filter((t) => !/^[/@]|[\s:<>]/.test(t) && (/\*|\/$/.test(t) || !bare && t.includes("?")) && (t.includes("/") || /^\*+\.[\w{]/.test(t)));
+}
+function decisionIndexes(core) {
+  const beside = [...core.files.all].filter((f) => core.adr.locations.includes(posix7.dirname(f)) && INDEX_NAMES.includes(basename8(f).toLowerCase()));
+  return [.../* @__PURE__ */ new Set([...beside.sort(), core.adr.decisionsView])].filter((f) => f !== null && f !== core.registry.path);
 }
 function scopedRows(core) {
   const out = core.registry.rows.map((r) => ({ path: core.registry.path, ...r }));
-  const view = core.adr.decisionsView;
-  if (view !== null && view !== core.registry.path) {
-    const inactive = new Set(core.adr.records.filter((r) => isInactiveStatus(r.status)).map((r) => parseInt(r.id.slice(4), 10)));
-    for (const r of parseRulesIndex(readText(core.root, view) ?? "", { idColumn: ADR_ID_COLUMN }).rows) {
+  const inactive = new Set(core.adr.records.filter((r) => isInactiveStatus(r.status)).map((r) => parseInt(r.id.slice(4), 10)));
+  for (const path of decisionIndexes(core)) {
+    for (const r of parseRulesIndex(readText(core.root, path) ?? "", { idColumn: ADR_ID_COLUMN }).rows) {
       const n = parseInt(/\d+/.exec(r.id)?.[0] ?? "", 10);
-      if (!inactive.has(n)) out.push({ path: view, ...r, id: Number.isNaN(n) ? r.id : `ADR-${String(n).padStart(4, "0")}` });
+      if (inactive.has(n) || isInactiveStatus(normaliseStatus(r.status))) continue;
+      out.push({ path, ...r, id: Number.isNaN(n) ? r.id : `ADR-${String(n).padStart(4, "0")}` });
     }
   }
   return out;
 }
-function indexFindings(core) {
+function indexFindings(core, paths) {
   const out = [];
   for (const r of scopedRows(core)) {
     const globs = scopeGlobs(r.scope);
-    const dead = globs.filter((g) => isDead(core, "", g));
-    if (dead.length === 0) continue;
-    const all = dead.length === globs.length;
-    out.push(finding("PB031", {
-      key: `row:${r.id}:${[...dead].sort().join("|")}`,
-      file: r.path,
-      line: r.line,
-      severity: all ? "medium" : "low",
-      message: `${r.path} row ${r.id}: no file in the repository matches ${codeList(dead)}${all ? ", so the row points at code that is not there" : ""}.`,
-      evidence: `${r.path}:${r.line}: ${quote(lineAt(readText(core.root, r.path), r.line))}`
-    }));
+    if (globs.length === 0) continue;
+    const { dead, all } = deadOf(core, paths(), "", globs);
+    for (const glob of dead) {
+      out.push(finding("PB031", {
+        key: `row:${r.id}:${glob}`,
+        file: r.path,
+        line: r.line,
+        severity: all ? "medium" : "low",
+        message: `${r.path} row ${r.id}: no file in the repository matches \`${glob}\`.`,
+        evidence: `${r.path}:${r.line}: ${quote(lineAt(readText(core.root, r.path), r.line))}`
+      }));
+    }
   }
   return out;
 }
 function scopeFindings(core) {
-  return [...pathRuleFindings(core), ...indexFindings(core)];
+  let listed = null;
+  const paths = () => listed ??= scopePaths(core.root);
+  return [...pathRuleFindings(core, paths), ...indexFindings(core, paths)];
 }
 
 // src/findings.mjs
@@ -4905,13 +4950,13 @@ function inventory(root, config, exclude = []) {
 function templateDirs(root, files) {
   const out = /* @__PURE__ */ new Set();
   for (const rel of files.all) {
-    if (basename8(rel) !== "CLAUDE.md" || isExcluded(rel) || !isTemplatePath(rel) || rel.split("/").includes(".claude")) continue;
+    if (basename9(rel) !== "CLAUDE.md" || isExcluded(rel) || !isTemplatePath(rel) || rel.split("/").includes(".claude")) continue;
     const text2 = readText(root, rel);
     if (text2 === null) continue;
     const dir = dirOf(rel);
     const missing = extractImports(stripHtmlComments(text2)).some(({ target }) => {
       if (target.startsWith("~/") || target.startsWith("/")) return false;
-      const path = posix7.normalize(posix7.join(dir, target));
+      const path = posix8.normalize(posix8.join(dir, target));
       return !files.all.has(path) && ![...files.all].some((f) => f.startsWith(`${path}/`));
     });
     if (missing) out.add(dir);
@@ -4922,7 +4967,7 @@ var inTemplates = (dirs, rel) => [...dirs].some((d) => rel === d || rel.startsWi
 function areaDirs(files, templates = /* @__PURE__ */ new Set()) {
   const out = /* @__PURE__ */ new Set();
   for (const rel of files.all) {
-    if (isExcluded(rel) || inTemplates(templates, rel) || basename8(rel) !== "CLAUDE.md") continue;
+    if (isExcluded(rel) || inTemplates(templates, rel) || basename9(rel) !== "CLAUDE.md") continue;
     const a = areaOf(rel);
     if (a !== "") out.add(a);
   }
@@ -4951,7 +4996,7 @@ function instructionTexts(root, files, dirs, generated) {
   const paths = /* @__PURE__ */ new Set();
   for (const rel of files.all) {
     if (isExcluded(rel)) continue;
-    if (basename8(rel) === "CLAUDE.md" || RULE_FILE.test(rel)) paths.add(rel);
+    if (basename9(rel) === "CLAUDE.md" || RULE_FILE.test(rel)) paths.add(rel);
   }
   const alwaysOn = /* @__PURE__ */ new Set();
   for (const d of dirs) {
@@ -5026,7 +5071,7 @@ function secretsOf(root, files, dirs) {
   const paths = /* @__PURE__ */ new Set();
   for (const rel of files.all) {
     if (isExcluded(rel)) continue;
-    const name = basename8(rel);
+    const name = basename9(rel);
     if (SETTINGS_FILE.test(rel) || name === ".mcp.json" || name === "CLAUDE.md" || name === "CLAUDE.local.md" || RULE_FILE.test(rel) || SKILL_FILE.test(rel)) paths.add(rel);
   }
   for (const d of dirs) for (const name of ["CLAUDE.local.md", ".claude/settings.local.json"]) paths.add(joinPath(d, name));

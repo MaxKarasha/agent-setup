@@ -7,7 +7,7 @@ import { parseFrontmatter } from './frontmatter.mjs';
 import { charCount } from './tokens.mjs';
 
 const CANDIDATE_DIRS = ['docs/adr', 'doc/adr', 'docs/decisions', 'docs/architecture/decisions', 'adr'];
-const INDEX_NAMES = ['readme.md', 'index.md', 'decisions.md'];
+export const INDEX_NAMES = ['readme.md', 'index.md', 'decisions.md'];
 const EMBEDDED_MIN = 3;
 const INDEX_SHARE = 0.5;
 
@@ -68,7 +68,7 @@ function rawStatus(lines) {
 }
 
 /** Lower-case English status for logic; the rest of a "superseded by" status is reduced to the record number. */
-function normaliseStatus(raw) {
+export function normaliseStatus(raw) {
   if (raw === null) return null;
   const s = raw.toLowerCase().replace(/[`*_]/g, '').trim();
   // "Accepted, superseded by 0005" is superseded: the later state wins, so this is checked before `accepted`.
