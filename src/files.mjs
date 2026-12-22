@@ -67,6 +67,24 @@ export function listFiles(root) {
   return { git: false, tracked: new Set(), all };
 }
 
+/**
+ * Every path a glob may be about, without the filters of `listFiles`: in git the whole index (files a sparse checkout lacks and
+ * tracked `node_modules` included) plus new files. `opaque` are index entries whose content git does not list: submodules and symlinks.
+ */
+export function scopePaths(root) {
+  if (!isGitRepo(root)) return { files: [...listFiles(root).all], opaque: [] };
+  const files = [];
+  const opaque = [];
+  for (const entry of git(root, ['ls-files', '-s', '-z']).split('\0')) {
+    const tab = entry.indexOf('\t');
+    if (tab === -1) continue;
+    files.push(entry.slice(tab + 1));
+    if (/^(?:160000|120000) /.test(entry)) opaque.push(entry.slice(tab + 1));
+  }
+  files.push(...git(root, ['ls-files', '-z', '-o', '--exclude-standard']).split('\0').filter(Boolean));
+  return { files, opaque };
+}
+
 /** True when git ignores `rel`. Always false outside a git work tree. */
 export function isIgnored(root, rel) {
   try {

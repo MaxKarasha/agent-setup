@@ -11,13 +11,14 @@ import { settingsFindings } from './findings/settings.mjs';
 import { subdirectoryFindings } from './findings/subdirectory.mjs';
 import { personalFindings } from './findings/personal.mjs';
 import { ignoredFindings } from './findings/ignored.mjs';
+import { scopeFindings } from './findings/scope.mjs';
 import { charCount } from './tokens.mjs';
 import { readText } from './files.mjs';
 
 export { fingerprint };
 
 /** Findings about the text of an instruction file. A generated file (Ruler, rulesync) gets none: its source is elsewhere. */
-export const CONTENT_SMELLS = new Set(['PB001', 'PB002', 'PB004', 'PB005', 'PB007', 'PB008', 'PB011', 'PB014', 'PB021', 'PB023', 'PB024']);
+export const CONTENT_SMELLS = new Set(['PB001', 'PB002', 'PB004', 'PB005', 'PB007', 'PB008', 'PB011', 'PB014', 'PB021', 'PB023', 'PB024', 'PB031']);
 
 const rank = (s) => SEVERITIES.indexOf(s);
 
@@ -31,7 +32,7 @@ export function deterministicFindings(core, ctx = {}) {
   const config = ctx.config ?? core.config;
   const generated = new Set(core.interop?.generated ?? []);
   const kept = keptBy(config);
-  const all = [...loadingFindings(core), ...pointerFindings(core), ...knowledgeFindings(core), ...settingsFindings(core), ...subdirectoryFindings(core), ...personalFindings(core), ...ignoredFindings(core)];
+  const all = [...loadingFindings(core), ...pointerFindings(core), ...knowledgeFindings(core), ...settingsFindings(core), ...subdirectoryFindings(core), ...personalFindings(core), ...ignoredFindings(core), ...scopeFindings(core)];
   const seen = new Set();
   const out = [];
   for (const f of all) {

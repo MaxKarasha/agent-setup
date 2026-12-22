@@ -583,6 +583,26 @@ file their checkout lacks.
 **Not measured:** no session was run to confirm the teammate's side; it follows from git. Whether an ignored file is
 meant for the team is the user's call: a personal rule may be ignored on purpose.
 
+## PB031 dead-glob
+
+**Checks:** a glob that matches no file in the repository (tracked, or new and not ignored), in the `paths` of a
+`.claude/rules` file, relative to the folder that holds `.claude/`, or in the scope column ("Applies to", "Scope") of
+the first table with an ID column in the decision index or the rule registry, relative to the repository root. One
+finding per glob: medium when no glob of that rule or row matches, low otherwise. Default mode `warn`.
+
+Not reported: decisions no longer in force, globs whose files git ignores (`git check-ignore` on a path the glob could
+match), paths inside a submodule or a symlinked folder, negated patterns, patterns with a backslash, and rules in a template folder. In a scope
+cell only path patterns are read as globs (`api/**`, `api/`, `*.sql`). A bare folder path in `paths` counts as
+matching the files below it: the documentation does not say, so the check stays silent.
+
+**Basis (documentation, read 2026-12-22):** "A path-scoped rule loads when Claude uses the Read, Write, or Edit tool on a
+matching file"; "Each pattern in `paths` is relative to the rule's base directory"; `*.md` matches at any depth and
+`/*.md` only in the base directory (https://code.claude.com/docs/en/memory). With no matching file there is nothing to
+load the rule on.
+
+**Heuristic part:** the scope columns are this project's convention: Claude Code does not read them as globs, a person or
+an agent does. The check is a floor: a folder that moved only in part still matches. **Not measured:** the precision on public repositories.
+
 ## Model-judged smells
 
 `PB101`–`PB113` are not computed by the scanner. The scanner lists `candidates` (config overlap for PB111, pointer

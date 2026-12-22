@@ -43,7 +43,7 @@ agent-setup-verify:
 
   # --yes: a CI job cannot answer the confirmation, and verify never asks when CI is set.
   script:
-    - npx --yes @maxkarasha/agent-setup@0.5 verify --yes --model haiku
+    - npx --yes @maxkarasha/agent-setup@0.6 verify --yes --model haiku
 
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
