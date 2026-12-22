@@ -62,9 +62,10 @@ documentation.
 
 Other checks cover what is documented but easy to miss: a rule file whose frontmatter does not parse loads in every
 session (PB010), an `@import` pulls a data file into every session (PB001), a pointer leads to a file that does not
-exist or exists only on the author's machine (PB007, PB008), knowledge about the repository sits only in your auto
+exist or exists only on the author's machine (PB007, PB008), a rule or a decision is scoped to a folder that was
+renamed, so its glob matches no file (PB031), knowledge about the repository sits only in your auto
 memory, a personal skill or rule, or a `.claude/` file git does not track (PB029, on your machine only). The [smell catalog](plugin/skills/audit/references/smells.md)
-lists all 30 deterministic checks, and [docs/semantics.md](docs/semantics.md) cites the documented or measured
+lists all 31 deterministic checks, and [docs/semantics.md](docs/semantics.md) cites the documented or measured
 behaviour each relies on.
 
 ## In the wild

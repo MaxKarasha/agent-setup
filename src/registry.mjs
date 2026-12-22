@@ -10,7 +10,7 @@ const SEPARATOR = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
 const COLUMNS = [
   ['id', /^(?:rule\s*)?(?:id|#|№)$/],
   ['rule', /rule|правило/],
-  ['scope', /scope|область|охоплення/],
+  ['scope', /scope|applies to|область|охоплення|стосується|застосов/],
   ['tier', /tier|рівень/],
   ['enforcedBy', /enforce|check|перевірка|забезпеч/],
   ['source', /source|adr|джерело/],
@@ -32,9 +32,9 @@ function cellsOf(line) {
 /**
  * Rows of the first table that has an ID column: {id, rule, scope, tier, enforcedBy, source, line}, `line` 1-based.
  * Columns are found by header name (any order). A row with the wrong number of cells is still returned and reported;
- * a row without an id is reported and dropped. `errors` is {line, detail}[].
+ * `idColumn` names the ID column of another index (a decision index calls it "ADR"). A row without an id is reported and dropped. `errors` is {line, detail}[].
  */
-export function parseRulesIndex(text) {
+export function parseRulesIndex(text, { idColumn = null } = {}) {
   const lines = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').split('\n');
   const rows = [];
   const errors = [];
@@ -53,7 +53,10 @@ export function parseRulesIndex(text) {
     if (!lines[i].includes('|') || !SEPARATOR.test(lines[i + 1] ?? '')) continue;
     const header = cellsOf(lines[i]).map((h) => h.toLowerCase().replace(/[*_`]/g, ''));
     const at = {};
+    const own = idColumn === null ? -1 : header.findIndex((h) => idColumn.test(h.trim()));
+    if (own !== -1) at.id = own;
     header.forEach((h, idx) => {
+      if (idx === own) return;
       const col = COLUMNS.find(([name, re]) => at[name] === undefined && re.test(h));
       if (col) at[col[0]] = idx;
     });

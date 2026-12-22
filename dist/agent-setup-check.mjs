@@ -94,6 +94,7 @@ var EFFORT = {
   PB028: "M",
   PB029: "S",
   PB030: "S",
+  PB031: "S",
   PB101: "M",
   PB102: "M",
   PB103: "S",
@@ -382,6 +383,15 @@ var CATALOG = Object.freeze([
     "Add a `.gitignore` exception for the folder (`!**/.claude/rules/`) and commit the files, or move what is personal to `~/.claude/` or `CLAUDE.local.md`.",
     "Read on this machine only: Markdown files under `<dir>/.claude/{rules,skills,commands,agents}` (not in `node_modules`, `__pycache__`, `.venv`, `.cache`, `dist` or `build`), and `<dir>/CLAUDE.md`, `<dir>/.claude/CLAUDE.md`, `<dir>/AGENTS.md`, `<dir>/.claude/settings.json`, for the root and each start directory, that are on disk and that `git ls-files --others --ignored --exclude-standard` lists. One finding per folder or single file, with the `.gitignore` line that ignores it. The scan result also lists, in `gitignored.dirs`, the `.claude/rules` and `.claude/skills` folders where a new file would be ignored. `check` does not run it: the files exist only on this machine.",
     "The file is personal on purpose: move it to `~/.claude/` or `CLAUDE.local.md`, or record a `keep` verdict."
+  ),
+  det(
+    "PB031",
+    "dead-glob",
+    "medium",
+    'A scope matches no file: the `paths` of a path rule, or the "Applies to" / "Scope" cell of a decision or a rule. A renamed folder is the usual cause: the path rule stops loading and nothing says so.',
+    "Point the glob at the folder the code moved to, or delete the rule or the row when the code is gone.",
+    "A glob in the `paths` of a `.claude/rules` file, or in the scope column of the first table with an ID column in the decision index or the rule registry, matches no tracked or new file. Medium when none of the globs match, low when others still do. Decisions no longer in force, files git ignores, submodules, and negated or escaped patterns are not reported. A folder that moved only in part still matches, so it is not found.",
+    "The files do not exist yet (a starter repository, a planned folder), or only a sparse checkout lacks them."
   ),
   llm(
     "PB101",
@@ -2086,7 +2096,7 @@ var SEPARATOR = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
 var COLUMNS = [
   ["id", /^(?:rule\s*)?(?:id|#|№)$/],
   ["rule", /rule|правило/],
-  ["scope", /scope|область|охоплення/],
+  ["scope", /scope|applies to|область|охоплення|стосується|застосов/],
   ["tier", /tier|рівень/],
   ["enforcedBy", /enforce|check|перевірка|забезпеч/],
   ["source", /source|adr|джерело/]
@@ -2100,7 +2110,7 @@ function cellsOf(line) {
   if (s.endsWith("|") && !s.endsWith("\\|")) s = s.slice(0, -1);
   return s.split(/(?<!\\)\|/).map((c) => c.replace(/\\\|/g, "|").trim());
 }
-function parseRulesIndex(text2) {
+function parseRulesIndex(text2, { idColumn = null } = {}) {
   const lines = text2.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").split("\n");
   const rows = [];
   const errors = [];
@@ -2119,7 +2129,10 @@ function parseRulesIndex(text2) {
     if (!lines[i].includes("|") || !SEPARATOR.test(lines[i + 1] ?? "")) continue;
     const header = cellsOf(lines[i]).map((h) => h.toLowerCase().replace(/[*_`]/g, ""));
     const at2 = {};
+    const own = idColumn === null ? -1 : header.findIndex((h) => idColumn.test(h.trim()));
+    if (own !== -1) at2.id = own;
     header.forEach((h, idx) => {
+      if (idx === own) return;
       const col = COLUMNS.find(([name, re]) => at2[name] === void 0 && re.test(h));
       if (col) at2[col[0]] = idx;
     });
@@ -4649,14 +4662,110 @@ function ignoredFindings(core) {
   });
 }
 
+// src/findings/scope.mjs
+var ADR_ID_COLUMN = /^(?:id|#|№|(?:adr|decision|rule)\s*(?:id|#|№)|adr)$/;
+var joinDir = (dir, rel) => dir ? `${dir}/${rel}` : rel;
+var codeList = (globs) => globs.map((g) => `\`${g}\``).join(", ");
+function variants(glob) {
+  let g = glob.replace(/^\.\//, "");
+  const anchored = g.startsWith("/");
+  g = g.replace(/^\/+/, "");
+  const folder = g.replace(/\/+$/, "");
+  const at2 = anchored || folder.includes("/") ? folder : `**/${folder}`;
+  return g.endsWith("/") ? [`${at2}/**`] : [at2, `${at2}/**`];
+}
+var probe = (glob) => variants(glob)[0].replace(/\{([^{},]*)[^{}]*\}/g, "$1").replace(/\*\*\//g, "").replace(/\[[^\]]*\]|\*+|\?/g, "x");
+function literalPrefix(glob) {
+  const segs = glob.replace(/^\.?\/+/, "").split("/");
+  const n = segs.findIndex((s) => /[*?[{]/.test(s));
+  return (n === -1 ? segs : segs.slice(0, n)).filter(Boolean).join("/");
+}
+function isDead(core, base, glob) {
+  if (glob.startsWith("!") || glob.includes("\\")) return false;
+  let res;
+  try {
+    res = variants(glob).map(globToRegExp);
+  } catch {
+    return false;
+  }
+  const prefix = literalPrefix(glob);
+  for (const f of core.files.all) {
+    if (base && !f.startsWith(`${base}/`)) continue;
+    const rel = base ? f.slice(base.length + 1) : f;
+    if (res.some((re) => re.test(rel)) || prefix === rel || prefix.startsWith(`${rel}/`)) return false;
+  }
+  return !(core.files.git && isIgnored(core.root, joinDir(base, probe(glob))));
+}
+function pathRuleFindings(core) {
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const r of core.startDirs.flatMap((d) => d.pathRules)) {
+    if (seen.has(r.path) || r.parseError || inTemplateDir(core, r.path)) continue;
+    seen.add(r.path);
+    const at2 = r.path.indexOf(".claude/");
+    const base = at2 > 0 ? r.path.slice(0, at2 - 1) : "";
+    const dead = r.globs.filter((g) => isDead(core, base, g));
+    if (dead.length === 0) continue;
+    const all = dead.length === r.globs.length;
+    const line = lineOf(readText(core.root, r.path), /^paths\s*:/);
+    out.push(finding("PB031", {
+      key: `paths:${[...dead].sort().join("|")}`,
+      file: r.path,
+      line,
+      severity: all ? "medium" : "low",
+      message: all ? `${r.path} never loads: no file in the repository matches its paths (${codeList(dead)}).` : `${r.path}: no file in the repository matches ${codeList(dead)}; the rule loads only through its other ${plural(r.globs.length - dead.length, "glob")}.`,
+      evidence: `${r.path}${line ? `:${line}` : ""}: paths ${r.globs.join(", ")}; 0 files match ${dead.join(", ")}`
+    }));
+  }
+  return out;
+}
+function scopeGlobs(cell) {
+  const quoted = [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+  const raw = quoted.length > 0 ? quoted : cell.split(/[,;]\s+|<br\s*\/?>|\s+/i);
+  return raw.map((t) => t.trim()).filter((t) => /^[^\s/@:]+$|^[^\s/@:][^\s:]*$/.test(t) && /[*?]|\/$/.test(t) && /[/.]/.test(t));
+}
+function scopedRows(core) {
+  const out = core.registry.rows.map((r) => ({ path: core.registry.path, ...r }));
+  const view = core.adr.decisionsView;
+  if (view !== null && view !== core.registry.path) {
+    const inactive = new Set(core.adr.records.filter((r) => isInactiveStatus(r.status)).map((r) => parseInt(r.id.slice(4), 10)));
+    for (const r of parseRulesIndex(readText(core.root, view) ?? "", { idColumn: ADR_ID_COLUMN }).rows) {
+      const n = parseInt(/\d+/.exec(r.id)?.[0] ?? "", 10);
+      if (!inactive.has(n)) out.push({ path: view, ...r, id: Number.isNaN(n) ? r.id : `ADR-${String(n).padStart(4, "0")}` });
+    }
+  }
+  return out;
+}
+function indexFindings(core) {
+  const out = [];
+  for (const r of scopedRows(core)) {
+    const globs = scopeGlobs(r.scope);
+    const dead = globs.filter((g) => isDead(core, "", g));
+    if (dead.length === 0) continue;
+    const all = dead.length === globs.length;
+    out.push(finding("PB031", {
+      key: `row:${r.id}:${[...dead].sort().join("|")}`,
+      file: r.path,
+      line: r.line,
+      severity: all ? "medium" : "low",
+      message: `${r.path} row ${r.id}: no file in the repository matches ${codeList(dead)}${all ? ", so the row points at code that is not there" : ""}.`,
+      evidence: `${r.path}:${r.line}: ${quote(lineAt(readText(core.root, r.path), r.line))}`
+    }));
+  }
+  return out;
+}
+function scopeFindings(core) {
+  return [...pathRuleFindings(core), ...indexFindings(core)];
+}
+
 // src/findings.mjs
-var CONTENT_SMELLS = /* @__PURE__ */ new Set(["PB001", "PB002", "PB004", "PB005", "PB007", "PB008", "PB011", "PB014", "PB021", "PB023", "PB024"]);
+var CONTENT_SMELLS = /* @__PURE__ */ new Set(["PB001", "PB002", "PB004", "PB005", "PB007", "PB008", "PB011", "PB014", "PB021", "PB023", "PB024", "PB031"]);
 var rank = (s) => SEVERITIES.indexOf(s);
 function deterministicFindings(core, ctx = {}) {
   const config = ctx.config ?? core.config;
   const generated = new Set(core.interop?.generated ?? []);
   const kept = keptBy(config);
-  const all = [...loadingFindings(core), ...pointerFindings(core), ...knowledgeFindings(core), ...settingsFindings(core), ...subdirectoryFindings(core), ...personalFindings(core), ...ignoredFindings(core)];
+  const all = [...loadingFindings(core), ...pointerFindings(core), ...knowledgeFindings(core), ...settingsFindings(core), ...subdirectoryFindings(core), ...personalFindings(core), ...ignoredFindings(core), ...scopeFindings(core)];
   const seen = /* @__PURE__ */ new Set();
   const out = [];
   for (const f of all) {

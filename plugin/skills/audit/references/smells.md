@@ -40,6 +40,7 @@ Effort is the estimated cost to apply the usual fix: S under an hour, M a few ho
 | [PB028](#pb028-ancestor-import-lost) | ancestor-import-lost | medium | M | scanner | A `CLAUDE.md` at the root or in an ancestor directory holds `@imports`, but a session started in a subdirectory does not receive them. |
 | [PB029](#pb029-personal-only-knowledge) | personal-only-knowledge | medium | S | scanner | Knowledge about this repository lives only on this machine: auto-memory notes, a personal skill, rule or `~/.claude/CLAUDE.md` section that names it, `.claude/` files git does not track, local-only hooks, or an MCP server the instructions name that only this user configured. Teammates' sessions never get it. |
 | [PB030](#pb030-ignored-instruction-file) | ignored-instruction-file | high | S | scanner | An instruction file (a rule, skill, command, subagent, `CLAUDE.md`, `AGENTS.md` or the shared `.claude/settings.json`) exists on this machine, but git ignores it: teammates and CI never get it. |
+| [PB031](#pb031-dead-glob) | dead-glob | medium | S | scanner | A scope matches no file: the `paths` of a path rule, or the "Applies to" / "Scope" cell of a decision or a rule. A renamed folder is the usual cause: the path rule stops loading and nothing says so. |
 | [PB101](#pb101-lint-leakage) | lint-leakage | medium | M | model | Prose states a rule a linter or formatter could enforce. |
 | [PB102](#pb102-skill-leakage) | skill-leakage | medium | M | model | A step-by-step procedure sits in an always-on file instead of a skill. |
 | [PB103](#pb103-conflicting-instructions) | conflicting-instructions | high | S | model | Two loaded instructions contradict each other; the model may follow either. |
@@ -383,6 +384,17 @@ An instruction file (a rule, skill, command, subagent, `CLAUDE.md`, `AGENTS.md` 
 - **Fix:** Add a `.gitignore` exception for the folder (`!**/.claude/rules/`) and commit the files, or move what is personal to `~/.claude/` or `CLAUDE.local.md`.
 - **When not to act:** The file is personal on purpose: move it to `~/.claude/` or `CLAUDE.local.md`, or record a `keep` verdict.
 - **Why it matters:** [docs/semantics.md#pb030-ignored-instruction-file](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb030-ignored-instruction-file)
+
+## PB031 dead-glob
+
+Severity medium, found by the scanner; effort S (under an hour, estimated).
+
+A scope matches no file: the `paths` of a path rule, or the "Applies to" / "Scope" cell of a decision or a rule. A renamed folder is the usual cause: the path rule stops loading and nothing says so.
+
+- **Signal:** A glob in the `paths` of a `.claude/rules` file, or in the scope column of the first table with an ID column in the decision index or the rule registry, matches no tracked or new file. Medium when none of the globs match, low when others still do. Decisions no longer in force, files git ignores, submodules, and negated or escaped patterns are not reported. A folder that moved only in part still matches, so it is not found.
+- **Fix:** Point the glob at the folder the code moved to, or delete the rule or the row when the code is gone.
+- **When not to act:** The files do not exist yet (a starter repository, a planned folder), or only a sparse checkout lacks them.
+- **Why it matters:** [docs/semantics.md#pb031-dead-glob](https://github.com/MaxKarasha/agent-setup/blob/main/docs/semantics.md#pb031-dead-glob)
 
 ## PB101 lint-leakage
 

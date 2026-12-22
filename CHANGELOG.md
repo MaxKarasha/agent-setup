@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- New check PB031 dead-glob: a scope that matches no file, usually after a folder was renamed. It reads the `paths` of path
+  rules, the "Applies to" column of the decision index and the "Scope" column of the rule registry. Medium when none of
+  the globs match, low when others still do; `check` warns by default. Suggested by a reader of the article.
+
 ## 0.5.0 (2026-12-21)
 
 Knowledge that moves into the repository is checked first.

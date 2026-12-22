@@ -138,6 +138,8 @@ registry lives in `docs/`, because in `.claude/rules/` without `paths:` it would
 reports [PB019](plugin/skills/audit/references/smells.md#pb019-registry-inconsistent) for a duplicate ID, a source ADR that
 has no record or is rejected, deprecated or superseded, and an "Enforced by" check found in no `package.json` script,
 CI file, shared hook command or file: a rule that claims enforcement by a lint task nobody kept.
+[PB031](plugin/skills/audit/references/smells.md#pb031-dead-glob) reports a scope glob that matches no file, here, in an
+"Applies to" column of the decision index and in the `paths` of a path rule: usually a folder that was renamed.
 
 The registry is a project heuristic and has not been tested on its own. The case for it is indirect: in a mining
 study of 3,602 context files, 18% of the 184 dependency rules were already broken on the day they were written, and
